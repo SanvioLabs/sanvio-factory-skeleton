@@ -7,6 +7,17 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-17 · The setup check reads branch protection
+
+`scripts/check_setup.py` now fails when the base branch (`base` in
+`loop.json`, else `main`) doesn't require a pull request and at least one
+check, since CI can report a failure without blocking the merge. It warns
+when it can't read the protection, and never passes then.
+
+Files: `scripts/check_setup.py`, `tests/test_check_setup.py`.
+
+**Do:** run `python3 scripts/check_setup.py` and fix any FAIL.
+
 ## 2026-12-17 · A dollar budget per issue
 
 `max_issue_cost_usd` in `loop.json` blocks an issue once its agents have

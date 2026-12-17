@@ -18,6 +18,6 @@ covers, and a step to [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
 
 The hook only runs after `git config core.hooksPath .githooks`, and anyone can
 skip it. CI only blocks a merge if the branch requires its check. Set both, and
-[`scripts/check_setup.py`](../scripts/check_setup.py) tells you if the first is missing.
+[`scripts/check_setup.py`](../scripts/check_setup.py) tells you if either is missing.
 
 Never edit a gate to make work pass. Fix the work.

@@ -1,4 +1,5 @@
 import io
+import json
 import subprocess
 import sys
 import tempfile
@@ -24,7 +25,7 @@ class CheckSetupTest(unittest.TestCase):
     def run_check(self, which=lambda tool: "/usr/bin/" + tool):
         out = io.StringIO()
         with redirect_stdout(out):
-            code = check_setup.run(self.root, which)
+            code = check_setup.run(self.root, which, protection=lambda base: ("PASS", "protection: stand-in", None))
         return code, out.getvalue()
 
     def test_an_unset_hooks_path_fails_and_names_the_fix(self):
@@ -52,6 +53,61 @@ class CheckSetupTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("FAIL  tools: gh not found", out)
 
+
+class ProtectionTest(unittest.TestCase):
+    """check_protection() asks gh what the base branch requires, through a stand-in runner."""
+
+    def runner(self, code, out):
+        calls = []
+
+        def run(cmd):
+            calls.append(cmd)
+            return code, out
+        run.calls = calls
+        return run
+
+    def test_a_branch_that_requires_a_pull_request_and_a_check_passes(self):
+        body = json.dumps({"required_pull_request_reviews": {"required_approving_review_count": 0},
+                           "required_status_checks": {"contexts": ["tests (3.9)"],
+                                                      "checks": [{"context": "tests (3.9)", "app_id": 15368}]}})
+        status, line, _ = check_setup.check_protection("main", self.runner(0, body))
+        self.assertEqual(status, "PASS")
+        self.assertIn("main requires a pull request and 1 check", line)
+
+    def test_no_required_check_fails_because_ci_cant_block_a_merge(self):
+        body = json.dumps({"required_pull_request_reviews": {"required_approving_review_count": 0},
+                           "required_status_checks": None})
+        status, line, fix = check_setup.check_protection("main", self.runner(0, body))
+        self.assertEqual(status, "FAIL")
+        self.assertIn("no required check", line)
+        self.assertIn("Require status checks", fix)
+
+    def test_no_pull_request_requirement_fails_because_a_push_skips_ci(self):
+        body = json.dumps({"required_status_checks": {"contexts": [], "checks": [{"context": "tests"}]}})
+        status, line, _ = check_setup.check_protection("main", self.runner(0, body))
+        self.assertEqual(status, "FAIL")
+        self.assertIn("doesn't require a pull request", line)
+
+    def test_an_unprotected_branch_fails(self):
+        out = json.dumps({"message": "Branch not protected", "status": "404"})
+        status, line, _ = check_setup.check_protection("main", self.runner(1, out))
+        self.assertEqual(status, "FAIL")
+        self.assertIn("main isn't protected", line)
+
+    def test_a_protection_that_cant_be_read_warns_and_never_passes(self):
+        out = json.dumps({"message": "Not Found", "status": "404"})
+        status, line, _ = check_setup.check_protection("main", self.runner(1, out))
+        self.assertEqual(status, "WARN")
+        self.assertIn("couldn't read", line)
+        status, _, _ = check_setup.check_protection("main", self.runner(0, "not json"))
+        self.assertEqual(status, "WARN")
+
+    def test_it_asks_about_the_base_branch_of_this_repo(self):
+        run = self.runner(1, "")
+        check_setup.check_protection("staging", run)
+        self.assertEqual(run.calls[0][:2], ["gh", "api"])
+        self.assertIn("branches/staging/protection", run.calls[0][2])
+        self.assertIn("{owner}/{repo}", run.calls[0][2])
 
 if __name__ == "__main__":
     unittest.main()

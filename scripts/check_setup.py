@@ -7,6 +7,7 @@ Usage:
 Prints one PASS, WARN or FAIL line per check, with the fix under each one that
 isn't PASS. Exits 1 if anything fails. Standard library only.
 """
+import json
 import shutil
 import subprocess
 import sys
@@ -53,8 +54,55 @@ def check_entry(root):
             "Put @AGENTS.md on the first line of CLAUDE.md.")
 
 
-def run(root=ROOT, which=shutil.which):
-    results = [check_python(), check_tools(which), check_hooks(root), check_entry(root)]
+def gh_api(cmd):
+    """(exit code, stdout) for a gh command. gh writes an API error's JSON to stdout, so the code decides."""
+    try:
+        done = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        return 1, ""
+    return done.returncode, done.stdout
+
+
+def base_branch(root):
+    try:
+        return json.loads((root / "loop.json").read_text()).get("base") or "main"
+    except (OSError, ValueError, AttributeError):
+        return "main"
+
+
+def check_protection(base, run=gh_api):
+    """Whether CI can block a merge into base: the branch must require a pull request and at least one check.
+    The hook can be skipped and a written rule relies on the agent, so this is what makes the tests binding."""
+    code, out = run(["gh", "api", "repos/{owner}/{repo}/branches/" + base + "/protection"])
+    try:
+        found = json.loads(out)
+    except ValueError:
+        found = None
+    fix = ("In the repo's Settings > Branches, protect {} with \"Require a pull request before merging\" and "
+           "\"Require status checks to pass\", naming the CI job.").format(base)
+    if code != 0:
+        if isinstance(found, dict) and found.get("message") == "Branch not protected":
+            return ("FAIL", "protection: {} isn't protected, so a change can merge without CI".format(base), fix)
+        return ("WARN", "protection: couldn't read {}'s protection (no access, no GitHub remote, or the plan "
+                        "doesn't offer it), so it isn't known whether CI blocks a merge".format(base), fix)
+    if not isinstance(found, dict):
+        return ("WARN", "protection: couldn't read {}'s protection from gh's answer".format(base), fix)
+    checks = found.get("required_status_checks") or {}
+    # GitHub lists each required check twice, in contexts and again in checks, so count names once.
+    named = len(set(checks.get("contexts") or []) |
+                {one.get("context") for one in checks.get("checks") or [] if isinstance(one, dict)})
+    if "required_pull_request_reviews" not in found:
+        return ("FAIL", "protection: {} doesn't require a pull request, so a push skips CI".format(base), fix)
+    if not named:
+        return ("FAIL", "protection: {} has no required check, so CI reports a failure but can't block "
+                        "the merge".format(base), fix)
+    return ("PASS", "protection: {} requires a pull request and {} check{}".format(
+        base, named, "" if named == 1 else "s"), None)
+
+
+def run(root=ROOT, which=shutil.which, protection=check_protection):
+    results = [check_python(), check_tools(which), check_hooks(root), check_entry(root),
+               protection(base_branch(root))]
     for status, line, fix in results:
         print("{:4}  {}".format(status, line))
         if fix:

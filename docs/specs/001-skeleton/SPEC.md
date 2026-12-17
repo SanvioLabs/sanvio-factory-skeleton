@@ -117,7 +117,7 @@ are restated here so this spec stands alone.
 | ID | Pattern | Requirement |
 |---|---|---|
 | REQ-017 | Unwanted | If an issue's reported agent cost is over `max_issue_cost_usd`, then the loop shall start no further agent for it and block it as in REQ-007. A loop that can spend without a ceiling isn't safe to hand anyone. Built 2026-12-17. |
-| REQ-018 | Unwanted | If `scripts/check_setup.py` finds `core.hooksPath` unset, or finds the base branch does not require the factory's CI check before a merge, then it shall report FAIL and name the command that fixes it. |
+| REQ-018 | Unwanted | If `scripts/check_setup.py` finds `core.hooksPath` unset, or finds the base branch does not require the factory's CI check before a merge, then it shall report FAIL and name the command that fixes it. Built 2026-12-17. |
 
 ### Extensions and pins
 
@@ -136,7 +136,7 @@ are restated here so this spec stands alone.
 |---|---|---|---|
 | AC-001 | REQ-001 to REQ-016 | The lightweight loop's acceptance tests pass against the skeleton's loop | the ported `tests/test_loop.py` cases, by name |
 | AC-002 | REQ-017 | An issue whose stand-in agent reports cost over the cap is blocked between agents | `test_an_issue_over_its_cost_budget_is_blocked_before_the_next_agent` |
-| AC-003 | REQ-018 | `check_setup.py` reports FAIL on a repo with no hooks path, and on a base branch with no required check | a unit test with a stand-in `git` and `gh` |
+| AC-003 | REQ-018 | `check_setup.py` reports FAIL on a repo with no hooks path, and on a base branch with no required check | `tests/test_check_setup.py` |
 | AC-004 | REQ-019, REQ-020 | A manifest with a range, or with a part missing its pin, is refused before any agent starts | a unit test |
 | AC-005 | REQ-021 | A run in a sandbox with no network beyond the agent and `gh` completes with every part read from the repo | a live run, recorded |
 | AC-006 | REQ-022, REQ-023 | An update against a factory with one adapted file opens a pull request that names that file and leaves it unchanged | a test against a temporary repo |
