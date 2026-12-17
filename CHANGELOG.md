@@ -7,6 +7,19 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-17 · A dollar budget per issue
+
+`max_issue_cost_usd` in `loop.json` blocks an issue once its agents have
+reported spending more than that, checked before each agent starts. `0`, the
+default, means no budget, and a value that isn't a number stops the loop
+before it starts. A `claude` agent now runs with `--output-format json` so it
+reports its cost, and each issue's spend shows as `cost_usd` in
+`.loop/status.json`.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`, `README.md`.
+
+**Do:** set `max_issue_cost_usd` in `loop.json`.
+
 ## 2026-12-17 · The first skeleton
 
 The folders, a README in each, the loop, a setup check, two skills, a reviewer

@@ -72,6 +72,34 @@ class TestPureParts(unittest.TestCase):
         for text in (build, again, review, loop.shape_prompt(issue(4))):
             self.assertNotIn(EM_DASH, text)
 
+    def test_cost_budget_is_off_at_zero_and_refuses_a_typo(self):
+        self.assertEqual(loop.cost_budget({}), (None, None))
+        self.assertEqual(loop.cost_budget({"max_issue_cost_usd": 0}), (None, None))
+        self.assertEqual(loop.cost_budget({"max_issue_cost_usd": 0.0}), (None, None))
+        self.assertEqual(loop.cost_budget({"max_issue_cost_usd": 15}), (15, None))
+        self.assertEqual(loop.cost_budget({"max_issue_cost_usd": 2.5}), (2.5, None))
+        for bad in ("15", True, -1, float("nan"), float("inf")):
+            limit, why = loop.cost_budget({"max_issue_cost_usd": bad})
+            self.assertIsNone(limit, bad)
+            self.assertIn("isn't a number of dollars above 0", why)
+
+    def test_a_claude_command_is_asked_for_json_and_others_are_left_alone(self):
+        self.assertEqual(loop.with_json(["claude", "-p"]), ["claude", "-p", "--output-format", "json"])
+        self.assertEqual(loop.with_json(["/usr/local/bin/claude", "-p"])[-2:], ["--output-format", "json"])
+        kept = ["claude", "-p", "--output-format", "text"]
+        self.assertEqual(loop.with_json(kept), kept)
+        self.assertEqual(loop.with_json(["claude", "-p", "--output-format=text"]), ["claude", "-p", "--output-format=text"])
+        self.assertEqual(loop.with_json(["codex", "exec"]), ["codex", "exec"])
+
+    def test_a_json_result_gives_its_reply_and_cost_and_plain_text_gives_no_cost(self):
+        line = json.dumps({"type": "result", "result": "Plan: do it.", "total_cost_usd": 0.42})
+        self.assertEqual(loop.reply_and_cost("noise\n" + line + "\n"), ("Plan: do it.", 0.42))
+        self.assertEqual(loop.reply_and_cost("Plan: do it.\n"), ("Plan: do it.\n", None))
+        no_cost = json.dumps({"type": "result", "result": "ok"})
+        self.assertEqual(loop.reply_and_cost(no_cost), ("ok", None))
+        self.assertEqual(loop.reply_and_cost(json.dumps({"type": "result", "result": "ok", "total_cost_usd": True})),
+                         ("ok", None))
+
     def test_a_long_test_output_keeps_its_end(self):
         long = "a" * 50_000 + "THE FAILURE"
         cut = loop.tail(long, 1000)
@@ -82,20 +110,27 @@ class TestPureParts(unittest.TestCase):
 
 # A stand-in agent and a stand-in gh, so a whole pass runs with no network and no model.
 AGENT = """#!/usr/bin/env python3
-import os, sys
+import json, os, sys
 prompt = sys.stdin.read()
 state = os.environ["LOOP_TEST_STATE"]
+out = []
 if "You are planning" in prompt:
-    print("Plan: add feature.txt.")
+    out.append("Plan: add feature.txt.")
 elif "You are the reviewer" in prompt:
     if os.path.exists(os.path.join(state, "reviewer-edits")):
         open("sneaky.txt", "w").write("x")
     verdict = open(os.path.join(state, "verdict")).read().strip()
-    print("Looks right." if verdict == "PASS" else "feature.txt is wrong.")
-    print("VERDICT: " + verdict)
+    out.append("Looks right." if verdict == "PASS" else "feature.txt is wrong.")
+    out.append("VERDICT: " + verdict)
 else:
     open("feature.txt", "w").write("done")
-    print("Added feature.txt.")
+    out.append("Added feature.txt.")
+cost = os.path.join(state, "cost")
+if os.path.exists(cost):
+    print(json.dumps({"type": "result", "result": "\\n".join(out),
+                      "total_cost_usd": float(open(cost).read())}))
+else:
+    print("\\n".join(out))
 """
 
 GH = """#!/usr/bin/env python3
@@ -359,6 +394,41 @@ class TestAPass(unittest.TestCase):
         self.assertEqual(self.status()["issues"][0]["state"], "stopped")
         self.assertFalse((loop_obj.dir / "STOP").exists())
 
+
+    def test_an_issue_over_its_cost_budget_is_blocked_before_the_next_agent(self):
+        (self.state / "cost").write_text("0.60")
+        self.cfg["max_issue_cost_usd"] = 1
+        self.go()
+        steps = [l.split()[2] for l in self.lines()]
+        self.assertEqual(steps, ["DISCOVER", "SHAPE", "BUILD", "BLOCKED"])
+        self.assertIn("spent $1.20 this run, over max_issue_cost_usd $1.00", self.lines()[-1])
+        calls = self.calls()
+        self.assertFalse(any(c.startswith("pr create") for c in calls))
+        self.assertLess(calls.index("issue edit 12 --remove-label loop-ready"),
+                        calls.index("issue edit 12 --add-label loop:blocked"))
+        row = self.status()["issues"][0]
+        self.assertEqual((row["state"], row["cost_usd"]), ("blocked", 1.2))
+        self.assertFalse((self.work / ".loop" / "issue-12" / "review.md").exists())
+
+    def test_with_no_budget_the_cost_is_recorded_and_nothing_stops(self):
+        (self.state / "cost").write_text("0.60")
+        self.assertEqual(self.go(), 0)
+        row = self.status()["issues"][0]
+        self.assertEqual((row["state"], row["cost_usd"]), ("pr", 1.8))
+        self.assertEqual((self.work / ".loop" / "issue-12" / "plan.md").read_text(), "Plan: add feature.txt.")
+
+    def test_a_budget_says_once_when_an_agent_reports_no_cost(self):
+        self.cfg["max_issue_cost_usd"] = 1
+        self.assertEqual(self.go(), 0)
+        budget = [l for l in self.lines() if l.split()[2] == "BUDGET"]
+        self.assertEqual(len(budget), 1)
+        self.assertIn("reported no cost, so max_issue_cost_usd can't see its spend", budget[0])
+
+    def test_a_budget_that_isnt_a_number_stops_the_loop_before_any_agent(self):
+        self.cfg["max_issue_cost_usd"] = "15"
+        self.assertEqual(self.go(), 1)
+        self.assertIn("max_issue_cost_usd isn't a number of dollars above 0", "\n".join(self.lines()))
+        self.assertFalse((self.work / ".loop" / "issue-12").exists())
 
 if __name__ == "__main__":
     unittest.main()

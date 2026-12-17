@@ -77,7 +77,14 @@ Settings go in a `loop.json` at the root. Every key is optional:
 | `test_command` | `python3 -m unittest discover -s tests` |
 | `base` | `main` |
 | `max_rounds` | `5` |
+| `max_issue_cost_usd` | `0` (no budget) |
 | `agent_timeout`, `test_timeout` | `1800` seconds each |
+
+**Set a budget.** `max_issue_cost_usd` is the most one issue may spend, added
+up from what each agent reports. It's checked before each agent starts, so an
+issue can go over by one agent's spend, and then it's blocked. Claude reports
+its cost: the loop asks it for JSON output to read it. An agent that reports
+none counts as $0, and the log says so once per issue.
 
 Label only issues you wrote or have read. A ticket is an instruction to an
 agent that runs without anyone watching. The `loop-control` skill checks one

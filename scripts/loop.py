@@ -25,6 +25,7 @@ Standard library only; needs git and the gh CLI, signed in.
 """
 import argparse
 import json
+import math
 import os
 import re
 import shlex
@@ -48,6 +49,10 @@ DEFAULTS = {
     "ready_label": "loop-ready",
     "blocked_label": "loop:blocked",
     "max_rounds": 5,
+    # Dollars one run of an issue may spend, summed over what its agents report as their cost. Checked
+    # before each agent starts: once a run is over, the issue is blocked. It can go over by one agent's
+    # spend. 0 means no budget. Only an agent that reports its cost is counted (claude does).
+    "max_issue_cost_usd": 0,
     "agent_timeout": 1800,
     "test_timeout": 1800,
     "poll_seconds": 60,
@@ -68,6 +73,49 @@ def load_config(root):
     if path.exists():
         cfg.update(json.loads(path.read_text()))
     return cfg
+
+
+def cost_budget(cfg):
+    """(limit, None) from max_issue_cost_usd: None for no budget (absent, 0 or 0.0), else dollars above 0.
+
+    (None, why) for anything else, text, a bool, NaN and infinity included, so a typo never turns it off unseen.
+    """
+    value = cfg.get("max_issue_cost_usd")
+    number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    if value is None or (number and value == 0):
+        return None, None
+    if number and math.isfinite(value) and value > 0:
+        return value, None
+    return None, "isn't a number of dollars above 0 ({!r})".format(value)
+
+
+def with_json(cmd):
+    """A claude command with --output-format json added, so it reports what it cost. Any other command,
+    or a claude command that already names an output format, is left as it is."""
+    if Path(cmd[0]).name != "claude":
+        return cmd
+    if any(word == "--output-format" or word.startswith("--output-format=") for word in cmd):
+        return cmd
+    return cmd + ["--output-format", "json"]
+
+
+def reply_and_cost(out):
+    """(what the agent said, dollars) from its output. claude's JSON result gives its reply and its
+    total_cost_usd. Anything else is the reply as it is, with no cost (None)."""
+    for line in reversed(out.splitlines()):
+        if not line.lstrip().startswith("{"):
+            continue
+        try:
+            found = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(found, dict) or found.get("type") != "result":
+            continue
+        text = found.get("result") if isinstance(found.get("result"), str) else ""
+        cost = found.get("total_cost_usd")
+        number = isinstance(cost, (int, float)) and not isinstance(cost, bool) and math.isfinite(cost)
+        return text, (cost if number else None)
+    return out, None
 
 
 def parse_verdict(text):
@@ -180,6 +228,9 @@ class Loop:
         self.dir.mkdir(exist_ok=True)
         self.me = None
         self.status = self.read_status()
+        self.current = None  # the issue whose agents are running, so their cost is charged to it
+        self.spent = {}  # dollars each issue's agents reported this run
+        self.costless = set()  # issues already told that an agent reported no cost
 
     # -- plumbing ---------------------------------------------------------
 
@@ -215,7 +266,7 @@ class Loop:
         row = next((r for r in rows if r["number"] == number), None)
         if row is None:
             row = {"number": number, "title": "", "step": "", "state": "", "round": 0,
-                   "tests": None, "review": None, "pr": None, "note": ""}
+                   "tests": None, "review": None, "pr": None, "note": "", "cost_usd": None}
         else:
             rows.remove(row)
         row.update(fields)
@@ -253,9 +304,30 @@ class Loop:
         return self.me
 
     def agent(self, which, prompt, cwd):
-        """Run a fresh agent session. Returns (exit code, what it said)."""
-        cmd = shlex.split(self.cfg[which])
-        return self.sh(cmd, cwd=cwd, stdin=prompt, timeout=self.cfg["agent_timeout"])
+        """Run a fresh agent session. Returns (exit code, what it said).
+
+        What it reports it cost is added to the current issue's spend. Under a budget, the first agent of an
+        issue that reports no cost gets one BUDGET line, since the budget can't see what it spent.
+        """
+        cmd = with_json(shlex.split(self.cfg[which]))
+        code, out = self.sh(cmd, cwd=cwd, stdin=prompt, timeout=self.cfg["agent_timeout"])
+        said, cost = reply_and_cost(out)
+        number = self.current
+        if number is not None and cost is not None:
+            self.spent[number] = self.spent.get(number, 0.0) + cost
+            self.mark(number, cost_usd=round(self.spent[number], 2))
+        elif number is not None and cost_budget(self.cfg)[0] is not None and number not in self.costless:
+            self.costless.add(number)
+            self.log("BUDGET", "{} reported no cost, so max_issue_cost_usd can't see its spend".format(which), number)
+        return code, said
+
+    def over_budget(self, number):
+        """Why the issue's next agent must not start, or None when it may."""
+        limit = cost_budget(self.cfg)[0]
+        spent = self.spent.get(number, 0.0)
+        if limit is None or spent <= limit:
+            return None
+        return "spent ${:,.2f} this run, over max_issue_cost_usd ${:,.2f}".format(spent, limit)
 
     # -- the flywheel -----------------------------------------------------
 
@@ -320,8 +392,10 @@ class Loop:
         (folder / "ticket.md").write_text("# #{}: {}\n\n{}\n".format(
             number, issue["title"], issue.get("body") or ""))
         self.log("DISCOVER", 'picked "{}"'.format(issue["title"]), number)
+        self.current = number
+        self.spent[number] = 0.0
         self.mark(number, title=issue["title"], step="SHAPE", state="working", round=0,
-                  tests=None, review=None, pr=None, note="", max_rounds=self.cfg["max_rounds"])
+                  tests=None, review=None, pr=None, note="", cost_usd=None, max_rounds=self.cfg["max_rounds"])
 
         code, plan = self.agent("reader_agent", shape_prompt(issue), self.root)
         if code != 0 or not plan.strip():
@@ -340,6 +414,9 @@ class Loop:
                 self.mark(number, state="stopped", note="stopped before round {}".format(round_no))
                 return self.log("STOPPED", "before round {}".format(round_no), number)
             self.mark(number, step="BUILD", round=round_no)
+            over = self.over_budget(number)
+            if over:
+                return self.block(number, over, rounds=round_no - 1)
 
             last_review = (folder / "review.md").read_text() if (folder / "review.md").exists() else ""
             last_tests = (folder / "test-output.txt").read_text() if (folder / "test-output.txt").exists() else ""
@@ -360,6 +437,9 @@ class Loop:
             diff = self.git("diff", "origin/{}...HEAD".format(self.cfg["base"]), cwd=tree)[1]
             (folder / "diff.patch").write_text(diff[:OUTPUT_CAP])
 
+            over = self.over_budget(number)
+            if over:
+                return self.block(number, over, rounds=round_no)
             rcode, review = self.agent("reader_agent", review_prompt(plan, diff, tout or "(no output)", tcode), tree)
             if self.git("status", "--porcelain", cwd=tree)[1].strip():
                 self.git("checkout", "--", ".", cwd=tree)
@@ -420,6 +500,10 @@ class Loop:
         return True
 
     def run(self, once=False, only=None, dry_run=False):
+        why = cost_budget(self.cfg)[1]
+        if why:
+            self.log("ERROR", "max_issue_cost_usd {}. Fix it in loop.json, or set 0 for no budget.".format(why))
+            return 1
         if not self.take_lock():
             print("The loop is already running here (see .loop/lock).", file=sys.stderr)
             return 1
