@@ -203,7 +203,8 @@ full factory's does is an Open Question below.
 - Licence is MIT (Pat, 2026-12-17, replacing FSL-1.1-MIT the same day).
   Parts vendored from elsewhere keep their licence and notices, which includes
   the skills copied from Stelliad under MIT.
-- No customer names, and no names of other vendors' products, in this repo.
+- No customer names, and no comparisons with other vendors' products, in this
+  repo. Citing the source of a format the factory reads is fine.
 
 ## Dependencies
 
