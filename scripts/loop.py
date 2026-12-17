@@ -64,6 +64,10 @@ DEFAULTS = {
 VERDICT = re.compile(r"^\s*VERDICT:\s*(PASS|FIX)\s*$", re.I | re.M)
 OUTPUT_CAP = 100_000
 STATUS_KEEP = 20  # issues kept in status.json, newest first
+# How many ready issues one look at GitHub may return. Only labelled issues are asked for, so this is a ceiling
+# on the queue, not on the repo: gh's default of 30, or the 50 this once asked for, let an old ready issue in a
+# busy repo go unseen.
+ISSUE_LIMIT = 1000
 
 
 def load_config(root):
@@ -332,8 +336,8 @@ class Loop:
     # -- the flywheel -----------------------------------------------------
 
     def discover(self, only=None):
-        code, out = self.gh("issue", "list", "--state", "open", "--limit", "50", "--json",
-                            "number,title,body,labels,assignees")
+        code, out = self.gh("issue", "list", "--state", "open", "--label", self.cfg["ready_label"],
+                            "--limit", str(ISSUE_LIMIT), "--json", "number,title,body,labels,assignees")
         if code != 0:
             self.log("ERROR", "could not list issues: " + out.strip()[:200])
             return None
@@ -486,6 +490,16 @@ class Loop:
 
     # -- running ----------------------------------------------------------
 
+    def recover(self):
+        """Mark every issue still shown as working as interrupted. Only one loop holds the lock, so a row left
+        working is from a run that ended without finishing: a crash, a kill or a reboot. The issue keeps its
+        ready label, so the next pass takes it again, on the same branch."""
+        for row in [r for r in self.status["issues"] if r.get("state") == "working"]:
+            note = ("the run on it ended without finishing at {} round {}; taken again while it carries {}".format(
+                row.get("step") or "?", row.get("round") or 0, self.cfg["ready_label"]))
+            self.log("ERROR", note, row["number"])
+            self.mark(row["number"], state="interrupted", note=note)
+
     def take_lock(self):
         lock = self.dir / "lock"
         if lock.exists():
@@ -509,6 +523,7 @@ class Loop:
             return 1
         try:
             (self.dir / "STOP").unlink(missing_ok=True)  # no other loop holds the lock, so an old stop is stale
+            self.recover()
             self.save_status(running=True, pid=os.getpid())
             idle = False
             while not self.stopped():

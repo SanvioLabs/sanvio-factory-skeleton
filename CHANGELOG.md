@@ -7,6 +7,18 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-17 · No issue goes unseen, and no issue stays "working"
+
+The loop asks GitHub only for open issues labelled `loop-ready`, up to 1,000,
+instead of the 50 newest open issues of any label, so an old ready issue in a
+busy repo is no longer missed. When the loop starts, any issue
+`.loop/status.json` still shows as working (from a run that crashed or was
+killed) is marked `interrupted`, with an ERROR line saying where it stopped.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`, `skills/loop-control/SKILL.md`.
+
+**Do:** nothing.
+
 ## 2026-12-17 · The setup check reads branch protection
 
 `scripts/check_setup.py` now fails when the base branch (`base` in

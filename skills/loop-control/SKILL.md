@@ -52,7 +52,9 @@ it gets read before it's labelled.
    folder: `.loop/issue-<N>/plan.md`, `review.md`, and the end of
    `test-output.txt`.
 2. Report, in this order:
-   - how it ended: a pull request (with its link), blocked, stopped or skipped
+   - how it ended: a pull request (with its link), blocked, stopped, skipped, or
+     interrupted (a run that ended without finishing, found when the loop next
+     started; the issue is taken again while it carries `loop-ready`)
    - how many rounds it took
    - what the review found, most important first
    - what the review couldn't check: the default reviewer reads, it doesn't

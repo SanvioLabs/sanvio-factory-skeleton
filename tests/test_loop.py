@@ -430,5 +430,24 @@ class TestAPass(unittest.TestCase):
         self.assertIn("max_issue_cost_usd isn't a number of dollars above 0", "\n".join(self.lines()))
         self.assertFalse((self.work / ".loop" / "issue-12").exists())
 
+    def test_discover_asks_github_for_ready_issues_alone_with_no_low_cap(self):
+        self.go(dry_run=True)
+        listing = next(c for c in self.calls() if c.startswith("issue list"))
+        self.assertIn("--label loop-ready", listing)
+        limit = int(listing.split("--limit ")[1].split()[0])
+        self.assertGreaterEqual(limit, 1000)
+
+    def test_an_issue_left_working_by_a_run_that_died_is_marked_interrupted(self):
+        runner = loop.Loop(self.work, self.cfg)
+        runner.mark(7, title="Half done", step="BUILD", state="working", round=2)
+        runner.mark(8, title="Finished", state="pr")
+        (self.state / "issues.json").write_text("[]")
+        self.go()
+        rows = {r["number"]: r for r in self.status()["issues"]}
+        self.assertEqual(rows[7]["state"], "interrupted")
+        self.assertIn("ended without finishing", rows[7]["note"])
+        self.assertEqual(rows[8]["state"], "pr")
+        self.assertIn("#7", "\n".join(l for l in self.lines() if l.split()[2] == "ERROR"))
+
 if __name__ == "__main__":
     unittest.main()
