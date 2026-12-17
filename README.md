@@ -17,11 +17,5 @@ you read before it changes anything.
 
 ## Licence
 
-Sanvio Labs' own code here is under the Functional Source License, Version 1.1,
-MIT Future License ([`LICENSE`](LICENSE)). You may use it, change it, run it for
-your own work and do services work with it. You may not offer it as a competing
-product or service. Each release becomes MIT two years after it is made
-available.
-
-Parts that came from elsewhere keep their own licence, and their folder says
-which.
+MIT ([`LICENSE`](LICENSE)). Parts that came from elsewhere keep their own
+licence, and their folder says which.
