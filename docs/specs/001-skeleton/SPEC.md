@@ -1,0 +1,236 @@
+---
+id: SPEC-001
+status: draft
+created: 2026-12-17
+updated: 2026-12-17
+owner: Pat
+---
+
+# SPEC-001: The skeleton factory
+
+The `status` field in the frontmatter above is the only copy of this spec's
+state. Its values, in order: `draft`, `ready`, `in-progress`, `complete`.
+
+A spec enters `plan-spec` only once it is `ready`, and `ready` means every Open
+Question below is resolved. A person sets it.
+
+## Summary
+
+The smallest Sanvio Factory that takes a labelled issue to a reviewed pull
+request, plus a way for a factory to take Sanvio's later improvements as
+pinned, versioned extensions instead of a copy merged back by hand. It is for a
+team starting out, and for every existing copy that needs updates it can read
+before they land.
+
+## Problem
+
+Sanvio Factory is taken by copying the whole repository. A copy then adapts its
+own files, and the `factory-updates` skill brings upstream changes back commit
+by commit, flagging each one that touches an adapted file. That was cheap while
+the factory was small. It isn't now:
+
+| | 2026-10-09 | 2026-12-16 |
+|---|---|---|
+| Tracked files in sanvio-factory | 97 | 925 |
+| Lines in `scripts/loop.py` | 475 | 13,710 |
+
+A team that wants tickets in and reviewed pull requests out now starts from
+925 files, and each copy carries all of them into every future merge. The
+lightweight loop spec in sanvio-factory (`docs/specs/lightweight-loop.md`)
+promised "one standard-library file, small enough to read in one sitting". The
+loop no longer is.
+
+## Goals
+
+1. A factory built from this repo takes a `loop-ready` issue to a pull request
+   through plan, build, test and a fresh review, and nothing else is required
+   to do that.
+2. The loop is one standard-library Python file that a person can read in one
+   sitting, under a line budget set in Open Questions.
+3. Anything beyond the core is an extension a factory switches on by name at a
+   pinned version.
+4. One pin fixes every part a factory runs. A factory's behaviour changes only
+   when a commit in the factory's own repo changes it.
+5. Nothing is fetched from Sanvio while a factory runs. An update arrives as a
+   pull request into the factory's repo.
+6. The layout of the files is Sanvio Factory's own, so an existing copy can
+   move to the skeleton without renaming its files.
+
+## Non-Goals
+
+- The Open Factory Spec format, or any other vendor's factory format. Ruled out
+  by Pat, 2026-12-17, because customers already have Sanvio Factory's layout.
+  An importer or exporter is possible later if a buyer asks.
+- A hosted service, a registry Sanvio runs, or anything that resolves a
+  component over the network while a run is in progress.
+- Merging by default. A person merges unless the owner turns on `auto_merge`,
+  which is an extension, not core.
+- Running many projects or many issues at once in core.
+
+## Affected Areas
+
+```
+Affected:
+- this repo: the loop, the harness files, the extension manifest, the update path
+- SanvioLabs/sanvio-factory: becomes a consumer of this repo (see Open Questions)
+- existing copies of Sanvio Factory: their move onto the skeleton
+```
+
+## User Stories
+
+| ID | Story |
+|---|---|
+| US-001 | As a team lead starting out, I want the smallest factory that turns issues into reviewed pull requests, so that I can read all of it before I trust it. |
+| US-002 | As the owner of an existing factory, I want Sanvio's improvements as a pull request I review, so that nothing changes my factory without a commit I approved. |
+| US-003 | As the owner of a factory, I want to switch a capability on or off by name at a version I choose, so that I carry only what I use. |
+| US-004 | As a customer leaving Sanvio, I want everything my factory runs to be in my own repo, so that it keeps working without Sanvio. |
+
+## Requirements
+
+### The core loop
+
+The core keeps the sixteen requirements of sanvio-factory's lightweight loop
+spec (`docs/specs/lightweight-loop.md`, REQ-001 to REQ-016, 2026-10-09). They
+are restated here so this spec stands alone.
+
+| ID | Pattern | Requirement |
+|---|---|---|
+| REQ-001 | Event-Driven | When `run` starts and no other loop holds the lock, the loop shall take the lowest-numbered open issue labelled `ready_label` that does not carry `blocked_label` and is unassigned or assigned to the signed-in user. |
+| REQ-002 | Event-Driven | When an issue is taken, the loop shall write `ticket.md`, then a fresh reader agent's plan to `plan.md`, under `.loop/issue-N/`. |
+| REQ-003 | Event-Driven | When a plan exists, the loop shall build in a git worktree on `loop/issue-N`, started from `origin/<base>`, outside the clone, using a fresh agent session whose prompt carries the plan and, after a failed round, the last review and test output. |
+| REQ-004 | Event-Driven | When a round is built, the loop shall run `test_command` itself in the worktree and save its output, then run a fresh reader agent on the plan, the diff and that output. |
+| REQ-005 | Ubiquitous | The loop shall count a round as passed only when the tests exit 0 and the last `VERDICT:` line of the review is PASS. A review with no verdict counts as FIX. |
+| REQ-006 | Unwanted | If the reader agent leaves uncommitted changes in the worktree, then the loop shall discard them and log it. |
+| REQ-007 | Unwanted | If a round fails `max_rounds` times, or an agent exits non-zero, then the loop shall remove `ready_label`, add `blocked_label`, append a lesson, log BLOCKED, and go on to the next issue. |
+| REQ-008 | Event-Driven | When a round passes, the loop shall push the branch, open a pull request against `base` without merging it, remove `ready_label`, and append a lesson if it took more than one round. |
+| REQ-009 | Ubiquitous | The loop shall append one line per event to `.loop/loop.log` as `time #issue STEP detail`, and shall write no agent output or credential to it. |
+| REQ-010 | Ubiquitous | The loop shall write each lesson to `.loop/lessons.md` as a heading, **What went wrong** and **What should have happened**, the shape the `learn` skill reads. |
+| REQ-011 | Unwanted | If another live process holds `.loop/lock`, then `run` shall refuse and exit 1. A lock whose process is gone is replaced. |
+| REQ-012 | Event-Driven | When `stop` is run, a running loop shall end at its next step and log STOPPED. |
+| REQ-013 | Optional | Where `--dry-run`, `--once` or `--issue N` is given, the loop shall only name the issue it would take, take one issue, or take only that issue. |
+| REQ-014 | Ubiquitous | The loop shall read its settings from `loop.json` at the repo root, each key defaulting when absent. |
+| REQ-015 | Unwanted | If the issue is no longer open when a round passes, then the loop shall not push or open a pull request, and shall log that it skipped. |
+| REQ-016 | Event-Driven | When the loop opens a pull request, its body shall say `Closes #N`, and the loop shall comment the link and the round count on the issue. When it blocks an issue, it shall comment the reason and how to put it back. |
+
+### Added to core
+
+| ID | Pattern | Requirement |
+|---|---|---|
+| REQ-017 | Unwanted | If an issue's reported agent cost reaches `max_issue_cost_usd`, then the loop shall stop the issue between agents and block it as in REQ-007. A loop that can spend without a ceiling isn't safe to hand anyone. |
+| REQ-018 | Unwanted | If `scripts/check_setup.py` finds `core.hooksPath` unset, or finds the base branch does not require the factory's CI check before a merge, then it shall report FAIL and name the command that fixes it. |
+
+### Extensions and pins
+
+| ID | Pattern | Requirement |
+|---|---|---|
+| REQ-019 | Ubiquitous | A factory shall declare each extension it uses by name and exact version in one manifest at its root. A version range shall be refused. |
+| REQ-020 | Ubiquitous | The manifest shall pin the core and every extension, and every part an extension depends on, so that one file fixes everything the factory runs. |
+| REQ-021 | Ubiquitous | Every file a run reads shall be in the factory's own repo. The loop shall open no network connection to fetch a part of the factory. |
+| REQ-022 | Event-Driven | When an update is asked for, the update path shall open a pull request in the factory's repo that changes the pins and the files they bring, with each upstream change listed, and shall change nothing until that pull request is merged. |
+| REQ-023 | Unwanted | If an update would change a file the factory has adapted, then the update pull request shall name that file and leave the factory's version in place for a person to reconcile. |
+| REQ-024 | Optional | Where an extension is switched off, the factory shall run with none of its files read, and removing the extension shall leave the core passing its tests. |
+
+## Acceptance Criteria
+
+| ID | Requirement | Criteria | Verification |
+|---|---|---|---|
+| AC-001 | REQ-001 to REQ-016 | The lightweight loop's acceptance tests pass against the skeleton's loop | the ported `tests/test_loop.py` cases, by name |
+| AC-002 | REQ-017 | An issue whose stand-in agent reports cost over the cap is blocked between agents | a unit test with a stand-in agent |
+| AC-003 | REQ-018 | `check_setup.py` reports FAIL on a repo with no hooks path, and on a base branch with no required check | a unit test with a stand-in `git` and `gh` |
+| AC-004 | REQ-019, REQ-020 | A manifest with a range, or with a part missing its pin, is refused before any agent starts | a unit test |
+| AC-005 | REQ-021 | A run in a sandbox with no network beyond the agent and `gh` completes with every part read from the repo | a live run, recorded |
+| AC-006 | REQ-022, REQ-023 | An update against a factory with one adapted file opens a pull request that names that file and leaves it unchanged | a test against a temporary repo |
+| AC-007 | REQ-024 | With every extension removed, the core's tests pass | the test suite run on the bare core |
+| AC-008 | Goal 2 | The loop file is under the line budget | a test that counts the lines |
+
+## Forbidden Shortcuts
+
+| ID | Shortcut | Fakes |
+|---|---|---|
+| FS-001 | Moving code out of the loop file into imported helpers to meet the line budget while core still needs them | Goal 2 |
+| FS-002 | An update that writes files directly and opens a pull request afterwards | REQ-022 |
+| FS-003 | Caching a fetched part on disk at run time and calling it "in the repo" | REQ-021 |
+| FS-004 | A reviewer that shares the builder's session or context | REQ-004, REQ-005 |
+
+## Security Requirements
+
+| ID | Requirement |
+|---|---|
+| SEC-001 | A ticket is an instruction to an agent. The loop acts only on issues carrying `ready_label`, and the README says to label only issues the team wrote or read. |
+| SEC-002 | The loop never holds or reads a credential. It runs on the person's own agent and `gh` sign-in. |
+| SEC-003 | The reader agent is told not to edit, and any edit it makes is discarded (REQ-006). |
+| SEC-004 | An update pull request comes only from the upstream the manifest names. A fork or another URL is refused. |
+
+## Privacy and Compliance Requirements
+
+| ID | Requirement |
+|---|---|
+| PRIV-001 | Ticket text, the plan, the diff and the test output go to the agent the team configured. The skeleton adds no other destination. |
+| PRIV-002 | The log carries issue numbers, step names and counts, never ticket text or agent output. |
+| PRIV-003 | Usage reporting to Sanvio, if any, is an extension, off unless switched on, and disclosed in the README. |
+
+## Infrastructure Requirements
+
+None identified for this spec.
+
+## Observability Requirements
+
+| ID | Requirement |
+|---|---|
+| OBS-001 | The log is the whole interface (REQ-009). The per-issue files are the second: `ticket.md`, `plan.md`, `test-output.txt`, `diff.patch`, `review.md`. |
+
+## Database Requirements
+
+None identified for this spec.
+
+## Evaluation Requirements
+
+None identified for this spec. Whether the skeleton's reviewer catches what the
+full factory's does is an Open Question below.
+
+## Non-Functional Requirements
+
+| ID | Requirement |
+|---|---|
+| NFR-001 | The loop is one Python file, standard library only, Python 3.9 or newer, needing only `git` and a signed-in `gh`. |
+| NFR-002 | Each agent call times out after `agent_timeout` seconds, and the tests after `test_timeout`. A timeout is a failed round, not a hang. |
+
+## Constraints
+
+- File layout follows Sanvio Factory's (Pat, 2026-12-17).
+- Updates are versioned extends with one pin for the whole tree, delivered as
+  a pull request (Pat, 2026-12-17).
+- Licence is FSL-1.1-MIT for Sanvio Labs' own code (Pat, 2026-12-17). Parts
+  vendored from elsewhere keep their licence and notices, which includes the
+  skills copied from Stelliad under MIT.
+- No customer names, and no names of other vendors' products, in this repo.
+
+## Dependencies
+
+- SanvioLabs/sanvio-factory, as the source of the core loop and the skills.
+- `git`, `gh`, and one agent tool that takes a prompt on stdin.
+
+## Out of Scope
+
+- Which of sanvio-factory's capabilities become extensions first, beyond the
+  list Q2 settles.
+- A catalog or hosted listing of extensions.
+
+## Open Questions
+
+- [ ] Q1. Does sanvio-factory itself become a consumer of the skeleton (core
+  plus every extension switched on), so the two can't drift? Proposed yes.
+  (ask: Pat)
+- [ ] Q2. Which skills and harness files are core? Proposed: `AGENTS.md` with
+  its `CLAUDE.md` and `GEMINI.md` pointers, one steering file, the reviewer
+  agent, `.githooks/`, one gate, `check_setup.py`, and the skills
+  `create-ticket`, `review-ticket`, `learn`, `verify-done`, `run-gates`,
+  `test-first`. (ask: Pat)
+- [ ] Q3. The line budget for the loop file. Proposed: 1,500. (ask: Pat)
+- [ ] Q4. The manifest: a new file, or a section of `loop.json`? (ask: Pat)
+- [ ] Q5. How an existing copy moves onto the skeleton: a one-time migration
+  pull request generated by an updated `factory-updates`, or by hand per copy?
+  (ask: Pat)
+- [ ] Q6. When the repo goes public. It is private until counsel has read
+  FSL's Competing Use clause against Sanvio's services and hosted plans, or Pat
+  waives that, and the content has passed an outbound check. (ask: Pat)

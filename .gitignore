@@ -1,0 +1,4 @@
+.loop/
+.sanvio/
+__pycache__/
+.DS_Store
