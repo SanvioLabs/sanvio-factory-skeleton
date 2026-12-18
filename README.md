@@ -25,7 +25,12 @@ point it there, the setting doesn't travel with a clone, and without it every
 check in the hook silently does nothing.
 
 You need Python 3.9 or newer, `git`, and the GitHub CLI signed in
-(`gh auth login`). No packages.
+(`gh auth login`). No packages. CI runs the tests on Linux, macOS and Windows.
+
+On Windows, a command installed as a `.cmd` file, such as `claude` installed
+with npm, has to be named with its extension in `loop.json`
+(`"agent": "claude.cmd -p --permission-mode acceptEdits"`): Windows only
+finds a bare name when it's an `.exe`.
 
 ## Where things live
 
