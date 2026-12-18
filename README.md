@@ -169,6 +169,14 @@ A round passes only when the tests pass **and** the reviewer says PASS. After
 `max_rounds` failures the issue is labelled `loop:blocked` and the loop moves
 on. Everything a round produced is in `.loop/issue-N/`.
 
+**Stopping it.** `stop` ends the loop at the next step. Ctrl-C, closing the
+terminal or a `kill` end it at once, and the agent or test command it was
+waiting on ends with it, along with anything that started. A run that dies
+outright, from `kill -9` or a power cut, can't do that, so it records the
+agent it's running in `.loop/child`. The next run ends that agent first, if it's
+still the same process, so nothing keeps editing the checkout. The issue keeps
+its label and is taken again.
+
 Settings go in a `loop.json` at the root. Every key is optional:
 
 | Key | Default |
