@@ -1,0 +1,41 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main, staging]
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: tests (${{ matrix.os }}, ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Pinned: ubuntu-latest moved to 26.04 on 2026-11-10, which has no Python 3.9 for setup-python.
+          # 3.9 is the oldest Python the README promises.
+          - { os: ubuntu-24.04, python: "3.9" }
+          - { os: ubuntu-24.04, python: "3.13" }
+          - { os: macos-latest, python: "3.13" }
+          - { os: windows-latest, python: "3.13" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false   # no job pushes
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      # The loop's tests commit in temporary repos, so git needs a name on runners that set none.
+      - shell: bash
+        run: git config --global user.name ci && git config --global user.email ci@example.invalid
+      # bash on every runner, Git Bash on Windows, so the step reads the same everywhere.
+      - shell: bash
+        run: |
+          python -m unittest discover -s tests -v
+          code=$?
+          echo "unittest exited $code"
+          exit $code

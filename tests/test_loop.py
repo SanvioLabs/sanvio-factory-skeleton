@@ -1,0 +1,543 @@
+"""Run with: python3 -m unittest discover -s tests"""
+import contextlib
+import io
+import json
+import os
+import stat
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+import loop  # noqa: E402
+
+CFG = dict(loop.DEFAULTS)
+EM_DASH = chr(0x2014)  # a code point, so this file passes its own check
+
+
+def issue(number, labels=("loop-ready",), assignees=(), title="Add the thing"):
+    return {"number": number, "title": title, "body": "body",
+            "labels": [{"name": n} for n in labels],
+            "assignees": [{"login": a} for a in assignees]}
+
+
+class TestPureParts(unittest.TestCase):
+    def test_verdict_is_the_last_line_and_defaults_to_fix(self):
+        self.assertEqual(loop.parse_verdict("ok\nVERDICT: PASS"), "PASS")
+        self.assertEqual(loop.parse_verdict("VERDICT: PASS\nbut wait\nVERDICT: FIX"), "FIX")
+        self.assertEqual(loop.parse_verdict("looks fine to me"), "FIX")
+        self.assertEqual(loop.parse_verdict(""), "FIX")
+
+    def test_findings_skip_the_verdict(self):
+        text = "Missing a test.\n\nHeader is wrong.\nVERDICT: FIX"
+        self.assertEqual(loop.findings(text), "Missing a test. / Header is wrong.")
+
+    def test_pick_takes_the_lowest_ready_issue_you_may_take(self):
+        issues = [issue(9), issue(3, assignees=("sam",)), issue(5, labels=("loop-ready", "loop:blocked")),
+                  issue(4, labels=("bug",)), issue(7)]
+        self.assertEqual(loop.pick(issues, "pat", CFG)["number"], 7)
+        self.assertEqual(loop.pick(issues, "sam", CFG)["number"], 3)
+        self.assertEqual(loop.pick(issues, "pat", CFG, only=9)["number"], 9)
+        self.assertIsNone(loop.pick(issues, "pat", CFG, only=5))
+        self.assertIsNone(loop.pick([], "pat", CFG))
+
+    def test_ready_lists_every_issue_the_loop_may_take_in_order(self):
+        issues = [issue(9), issue(3, assignees=("sam",)), issue(5, labels=("loop-ready", "loop:blocked")),
+                  issue(4, labels=("bug",)), issue(7)]
+        self.assertEqual([i["number"] for i in loop.ready(issues, "pat", CFG)], [7, 9])
+        self.assertEqual([i["number"] for i in loop.ready(issues, "sam", CFG)], [3, 7, 9])
+
+    def test_config_overlays_defaults_from_loop_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(loop.load_config(tmp), loop.DEFAULTS)
+            Path(tmp, "loop.json").write_text(json.dumps({"max_rounds": 2}))
+            cfg = loop.load_config(tmp)
+            self.assertEqual(cfg["max_rounds"], 2)
+            self.assertEqual(cfg["base"], "main")
+
+    def test_prompts_carry_their_inputs_so_the_agent_needs_no_file_access(self):
+        build = loop.build_prompt(4, "Plan: add feature.txt.")
+        self.assertIn("Plan: add feature.txt.", build)
+        self.assertIn("Don't run the test suite", build)
+        self.assertNotIn("earlier round failed", build)
+        again = loop.build_prompt(4, "Plan.", "feature.txt is wrong.", "FAILED test_x")
+        self.assertIn("feature.txt is wrong.", again)
+        self.assertIn("FAILED test_x", again)
+        review = loop.review_prompt("Plan.", "+++ feature.txt", "ok", 0)
+        for part in ("Plan.", "+++ feature.txt", "the tests exited 0", "VERDICT: PASS or VERDICT: FIX"):
+            self.assertIn(part, review)
+        self.assertIn("Do not edit", loop.shape_prompt(issue(4)))
+        for text in (build, again, review, loop.shape_prompt(issue(4))):
+            self.assertNotIn(EM_DASH, text)
+
+    def test_cost_budget_is_off_at_zero_and_refuses_a_typo(self):
+        self.assertEqual(loop.cost_budget({}), (None, None))
+        self.assertEqual(loop.cost_budget({"max_issue_cost_usd": 0}), (None, None))
+        self.assertEqual(loop.cost_budget({"max_issue_cost_usd": 0.0}), (None, None))
+        self.assertEqual(loop.cost_budget({"max_issue_cost_usd": 15}), (15, None))
+        self.assertEqual(loop.cost_budget({"max_issue_cost_usd": 2.5}), (2.5, None))
+        for bad in ("15", True, -1, float("nan"), float("inf")):
+            limit, why = loop.cost_budget({"max_issue_cost_usd": bad})
+            self.assertIsNone(limit, bad)
+            self.assertIn("isn't a number of dollars above 0", why)
+
+    def test_a_claude_command_is_asked_for_json_and_others_are_left_alone(self):
+        self.assertEqual(loop.with_json(["claude", "-p"]), ["claude", "-p", "--output-format", "json"])
+        self.assertEqual(loop.with_json(["/usr/local/bin/claude", "-p"])[-2:], ["--output-format", "json"])
+        kept = ["claude", "-p", "--output-format", "text"]
+        self.assertEqual(loop.with_json(kept), kept)
+        self.assertEqual(loop.with_json(["claude", "-p", "--output-format=text"]), ["claude", "-p", "--output-format=text"])
+        self.assertEqual(loop.with_json(["codex", "exec"]), ["codex", "exec"])
+
+    def test_a_json_result_gives_its_reply_and_cost_and_plain_text_gives_no_cost(self):
+        line = json.dumps({"type": "result", "result": "Plan: do it.", "total_cost_usd": 0.42})
+        self.assertEqual(loop.reply_and_cost("noise\n" + line + "\n"), ("Plan: do it.", 0.42))
+        self.assertEqual(loop.reply_and_cost("Plan: do it.\n"), ("Plan: do it.\n", None))
+        no_cost = json.dumps({"type": "result", "result": "ok"})
+        self.assertEqual(loop.reply_and_cost(no_cost), ("ok", None))
+        self.assertEqual(loop.reply_and_cost(json.dumps({"type": "result", "result": "ok", "total_cost_usd": True})),
+                         ("ok", None))
+
+    def test_a_long_test_output_keeps_its_end(self):
+        long = "a" * 50_000 + "THE FAILURE"
+        cut = loop.tail(long, 1000)
+        self.assertTrue(cut.endswith("THE FAILURE"))
+        self.assertLess(len(cut), 1100)
+        self.assertEqual(loop.tail("short"), "short")
+
+
+# A stand-in agent and a stand-in gh, so a whole pass runs with no network and no model.
+AGENT = """#!/usr/bin/env python3
+import json, os, sys
+prompt = sys.stdin.read()
+state = os.environ["LOOP_TEST_STATE"]
+out = []
+if "You are planning" in prompt:
+    out.append("Plan: add feature.txt.")
+elif "You are the reviewer" in prompt:
+    if os.path.exists(os.path.join(state, "reviewer-edits")):
+        open("sneaky.txt", "w").write("x")
+    verdict = open(os.path.join(state, "verdict")).read().strip()
+    out.append("Looks right." if verdict == "PASS" else "feature.txt is wrong.")
+    out.append("VERDICT: " + verdict)
+else:
+    open("feature.txt", "w").write("done")
+    out.append("Added feature.txt.")
+cost = os.path.join(state, "cost")
+if os.path.exists(cost):
+    print(json.dumps({"type": "result", "result": "\\n".join(out),
+                      "total_cost_usd": float(open(cost).read())}))
+else:
+    print("\\n".join(out))
+"""
+
+GH = """#!/usr/bin/env python3
+import os, sys
+state = os.environ["LOOP_TEST_STATE"]
+args = sys.argv[1:]
+with open(os.path.join(state, "gh-calls"), "a") as f:
+    f.write(" ".join(args) + "\\n")
+if args[:2] == ["api", "user"]:
+    print("pat")
+elif args[:2] == ["issue", "list"]:
+    print(open(os.path.join(state, "issues.json")).read())
+elif args[:2] == ["issue", "view"]:
+    path = os.path.join(state, "issue-state")
+    print(open(path).read().strip() if os.path.exists(path) else "OPEN")
+elif args[:2] == ["pr", "create"]:
+    print("https://example.test/pull/1")
+elif args[:2] == ["issue", "comment"] and os.path.exists(os.path.join(state, "comment-fails")):
+    print("HTTP 403: comments are locked", file=sys.stderr)
+    sys.exit(1)
+"""
+
+
+def exists_command(name):
+    """A test_command that exits 0 when name exists, in cmd.exe and a POSIX shell alike."""
+    return '"{}" -c "import os, sys; sys.exit(0 if os.path.exists(\'{}\') else 1)"'.format(sys.executable, name)
+
+
+def git(cwd, *args):
+    return subprocess.run(["git", "-C", str(cwd)] + list(args), capture_output=True, text=True, check=True)
+
+
+class TestAPass(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        tmp = Path(self.tmp.name)
+        self.state = tmp / "state"
+        self.state.mkdir()
+        bin_dir = tmp / "bin"
+        bin_dir.mkdir()
+        for name, body in (("gh", GH), ("agent", AGENT)):
+            path = bin_dir / name
+            path.write_text(body)
+            path.chmod(path.stat().st_mode | stat.S_IEXEC)
+        origin = tmp / "origin.git"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+        self.work = tmp / "work"
+        subprocess.run(["git", "clone", "-q", str(origin), str(self.work)], check=True, capture_output=True)
+        git(self.work, "config", "user.email", "t@example.test")
+        git(self.work, "config", "user.name", "Test")
+        (self.work / "README.md").write_text("hi")
+        git(self.work, "add", "-A")
+        git(self.work, "commit", "-q", "-m", "init")
+        git(self.work, "push", "-q", "-u", "origin", "main")
+        agent = '"{}" "{}"'.format(sys.executable, bin_dir / "agent")
+        self.cfg = dict(loop.DEFAULTS, agent=agent, reader_agent=agent, test_command=exists_command("feature.txt"),
+                        max_rounds=2, poll_seconds=0, worktree_dir=str(tmp / "trees"))
+        (self.state / "issues.json").write_text(json.dumps([issue(12)]))
+        (self.state / "verdict").write_text("PASS")
+        os.environ["LOOP_TEST_STATE"] = str(self.state)
+        self.gh = mock.patch.object(loop, "GH", [sys.executable, str(bin_dir / "gh")])
+        self.gh.start()
+        # The stand-ins read and print UTF-8, as gh and claude do, whatever this machine's locale is.
+        self.utf8 = mock.patch.dict(os.environ, {"PYTHONUTF8": "1"})
+        self.utf8.start()
+
+    def tearDown(self):
+        self.gh.stop()
+        self.utf8.stop()
+        os.environ.pop("LOOP_TEST_STATE", None)
+        self.tmp.cleanup()
+
+    def lines(self):
+        return (self.work / ".loop" / "loop.log").read_text().splitlines()
+
+    def status(self):
+        return json.loads((self.work / ".loop" / "status.json").read_text())
+
+    def calls(self):
+        return (self.state / "gh-calls").read_text().splitlines()
+
+    def comments(self):
+        """The text of each issue comment the loop posted (a body can run over several lines)."""
+        text = (self.state / "gh-calls").read_text()
+        return [chunk.split("--body ", 1)[1] for chunk in text.split("issue comment ")[1:]]
+
+    def go(self, **kwargs):
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return loop.Loop(self.work, self.cfg).run(once=True, **kwargs)
+
+    def test_a_good_change_opens_a_pull_request_in_five_steps(self):
+        self.assertEqual(self.go(), 0)
+        steps = [l.split()[2] for l in self.lines()]
+        self.assertEqual(steps, ["DISCOVER", "SHAPE", "BUILD", "VALIDATE", "SCALE"])
+        self.assertIn("#12", self.lines()[0])
+        self.assertTrue(any(c.startswith("pr create --base main --head loop/issue-12") for c in self.calls()))
+        self.assertIn("issue edit 12 --remove-label loop-ready", self.calls())
+        folder = self.work / ".loop" / "issue-12"
+        for name in ("ticket.md", "plan.md", "test-output.txt", "diff.patch", "review.md"):
+            self.assertTrue((folder / name).exists(), name)
+        self.assertIn("feature.txt", (folder / "diff.patch").read_text())
+        self.assertFalse((self.work / ".loop" / "lessons.md").exists())
+        self.assertFalse((self.work / ".loop" / "lock").exists())
+        remote = git(self.work, "ls-remote", "origin", "loop/issue-12").stdout
+        self.assertIn("refs/heads/loop/issue-12", remote)
+
+    def test_status_says_what_waited_and_where_the_issue_ended(self):
+        (self.state / "issues.json").write_text(json.dumps([issue(12), issue(15, title="Next one")]))
+        self.go()
+        status = self.status()
+        self.assertFalse(status["running"])
+        self.assertEqual(status["queue"], [{"number": 15, "title": "Next one"}])
+        row = status["issues"][0]
+        self.assertEqual((row["number"], row["state"], row["step"], row["round"]), (12, "pr", "SCALE", 1))
+        self.assertEqual((row["tests"], row["review"], row["pr"]), ("passed", "PASS", "https://example.test/pull/1"))
+        self.assertFalse((self.work / ".loop" / "status.json.part").exists())
+
+    def test_status_of_a_blocked_issue_keeps_its_last_round(self):
+        (self.state / "verdict").write_text("FIX")
+        self.go()
+        status = self.status()
+        row = status["issues"][0]
+        self.assertEqual((row["state"], row["round"], row["review"]), ("blocked", 2, "FIX"))
+        self.assertEqual(status["queue"], [])
+        self.assertIn("still failing after 2 rounds", row["note"])
+
+    def test_status_keeps_the_newest_issues_first_and_survives_a_bad_file(self):
+        (self.work / ".loop").mkdir(exist_ok=True)
+        (self.work / ".loop" / "status.json").write_text("{not json")
+        runner = loop.Loop(self.work, self.cfg)
+        for number in range(1, loop.STATUS_KEEP + 6):
+            runner.mark(number, title="t", state="pr")
+        runner.mark(3, state="blocked")
+        numbers = [r["number"] for r in self.status()["issues"]]
+        self.assertEqual(len(numbers), loop.STATUS_KEEP)
+        self.assertEqual(numbers[:2], [3, loop.STATUS_KEEP + 5])
+
+    def test_a_pull_request_closes_the_issue_and_the_issue_hears_about_it(self):
+        self.go()
+        text = (self.state / "gh-calls").read_text()
+        self.assertIn("Closes #12.", text)
+        self.assertNotIn("Refs #12", text)
+        comments = self.comments()
+        self.assertEqual(len(comments), 1)
+        self.assertIn("The loop opened https://example.test/pull/1 after 1 round:", comments[0])
+        self.assertIn("doesn't merge", comments[0])
+
+    def test_a_blocked_issue_says_why_and_how_to_retry(self):
+        (self.state / "verdict").write_text("FIX")
+        self.go()
+        comments = self.comments()
+        self.assertEqual(len(comments), 1)
+        self.assertIn("after 2 rounds: still failing after 2 rounds", comments[0])
+        self.assertIn("take loop:blocked off and put loop-ready back", comments[0])
+        calls = self.calls()
+        self.assertLess(calls.index("issue edit 12 --add-label loop:blocked"),
+                        next(i for i, c in enumerate(calls) if c.startswith("issue comment 12")))
+
+    def test_a_comment_that_fails_is_logged_and_the_pull_request_stands(self):
+        (self.state / "comment-fails").write_text("")
+        self.assertEqual(self.go(), 0)
+        log = "\n".join(self.lines())
+        self.assertIn("SCALE PR opened", log)
+        self.assertIn("could not comment on the issue: HTTP 403", log)
+        self.assertEqual(self.status()["issues"][0]["state"], "pr")
+
+    def test_a_change_that_keeps_failing_is_blocked_with_the_label_taken_off_first(self):
+        (self.state / "verdict").write_text("FIX")
+        self.go()
+        steps = [l.split()[2] for l in self.lines()]
+        self.assertEqual(steps.count("BUILD"), 2)
+        self.assertEqual(steps[-1], "BLOCKED")
+        calls = self.calls()
+        remove = calls.index("issue edit 12 --remove-label loop-ready")
+        add = calls.index("issue edit 12 --add-label loop:blocked")
+        self.assertLess(remove, add)
+        self.assertFalse(any(c.startswith("pr create") for c in calls))
+        lesson = (self.work / ".loop" / "lessons.md").read_text()
+        self.assertIn("**What went wrong:**", lesson)
+        self.assertIn("feature.txt is wrong.", lesson)
+        self.assertIn("**What should have happened:** unknown", lesson)
+
+    def test_a_change_for_an_issue_closed_meanwhile_opens_no_pull_request(self):
+        (self.state / "issue-state").write_text("CLOSED")
+        self.go()
+        self.assertEqual(self.lines()[-1].split()[2], "SCALE")
+        self.assertIn("skipped: issue is closed", self.lines()[-1])
+        self.assertEqual(self.status()["issues"][0]["state"], "skipped")
+        calls = self.calls()
+        self.assertFalse(any(c.startswith("pr create") for c in calls))
+        self.assertNotIn("issue edit 12 --remove-label loop-ready", calls)
+        self.assertFalse(any(c.startswith("issue comment") for c in calls))
+        remote = git(self.work, "ls-remote", "origin", "loop/issue-12").stdout
+        self.assertEqual(remote, "")
+
+    def test_failing_tests_block_even_when_the_reviewer_says_pass(self):
+        self.cfg["test_command"] = exists_command("never-exists.txt")
+        self.go()
+        self.assertEqual(self.lines()[-1].split()[2], "BLOCKED")
+        self.assertIn("tests failed", "\n".join(self.lines()))
+
+    def test_a_reviewer_that_edits_files_has_them_thrown_away(self):
+        (self.state / "reviewer-edits").write_text("")
+        self.go()
+        self.assertIn("reviewer edited files; discarded", "\n".join(self.lines()))
+        tree = Path(self.cfg["worktree_dir"]) / "issue-12"
+        self.assertFalse((tree / "sneaky.txt").exists())
+        self.assertNotIn("sneaky.txt", (self.work / ".loop" / "issue-12" / "diff.patch").read_text())
+
+    def test_checkouts_live_outside_the_clone(self):
+        self.go()
+        self.assertTrue((Path(self.cfg["worktree_dir"]) / "issue-12" / "feature.txt").exists())
+        self.assertFalse((self.work / ".loop" / "worktrees").exists())
+        default = loop.Loop(self.work, dict(loop.DEFAULTS)).worktrees()
+        self.assertEqual(default, Path.home() / ".sanvio-loop" / "work")
+
+    def test_a_lock_held_by_another_users_process_is_respected(self):
+        (self.work / ".loop").mkdir(exist_ok=True)
+        (self.work / ".loop" / "lock").write_text("1")
+        with mock.patch.object(loop, "pid_alive", return_value=True):
+            self.assertEqual(self.go(), 1)
+
+    def test_dry_run_names_the_issue_and_starts_no_agent(self):
+        self.go(dry_run=True)
+        self.assertEqual(len(self.lines()), 1)
+        self.assertIn("would pick", self.lines()[0])
+        self.assertFalse((self.work / ".loop" / "issue-12").exists())
+
+    def test_nothing_ready_logs_idle_once(self):
+        (self.state / "issues.json").write_text("[]")
+        self.go()
+        self.assertEqual([l.split()[2] for l in self.lines()], ["IDLE"])
+
+    def test_a_second_loop_is_refused_while_one_holds_the_lock(self):
+        (self.work / ".loop").mkdir(exist_ok=True)
+        (self.work / ".loop" / "lock").write_text(str(os.getpid()))
+        self.assertEqual(self.go(), 1)
+        self.assertFalse((self.work / ".loop" / "loop.log").exists())
+
+    def test_a_stale_lock_is_replaced(self):
+        (self.work / ".loop").mkdir(exist_ok=True)
+        (self.work / ".loop" / "lock").write_text("999999")
+        self.assertEqual(self.go(dry_run=True), 0)
+
+    def test_a_stop_file_ends_the_loop_between_steps(self):
+        loop_obj = loop.Loop(self.work, self.cfg)
+        (loop_obj.dir / "STOP").write_text("")
+        # run() clears a stop left from before it started, so stop mid-pass instead
+        original = loop_obj.agent
+
+        def agent_then_stop(which, prompt, cwd):
+            result = original(which, prompt, cwd)
+            if which == "reader_agent" and "You are planning" in prompt:
+                (loop_obj.dir / "STOP").write_text("")
+            return result
+
+        loop_obj.agent = agent_then_stop
+        with contextlib.redirect_stdout(io.StringIO()):
+            loop_obj.run(once=True)
+        steps = [l.split()[2] for l in self.lines()]
+        self.assertEqual(steps, ["DISCOVER", "SHAPE", "STOPPED", "STOPPED"])
+        self.assertEqual(self.status()["issues"][0]["state"], "stopped")
+        self.assertFalse((loop_obj.dir / "STOP").exists())
+
+
+    def test_an_issue_over_its_cost_budget_is_blocked_before_the_next_agent(self):
+        (self.state / "cost").write_text("0.60")
+        self.cfg["max_issue_cost_usd"] = 1
+        self.go()
+        steps = [l.split()[2] for l in self.lines()]
+        self.assertEqual(steps, ["DISCOVER", "SHAPE", "BUILD", "BLOCKED"])
+        self.assertIn("spent $1.20 this run, over max_issue_cost_usd $1.00", self.lines()[-1])
+        calls = self.calls()
+        self.assertFalse(any(c.startswith("pr create") for c in calls))
+        self.assertLess(calls.index("issue edit 12 --remove-label loop-ready"),
+                        calls.index("issue edit 12 --add-label loop:blocked"))
+        row = self.status()["issues"][0]
+        self.assertEqual((row["state"], row["cost_usd"]), ("blocked", 1.2))
+        self.assertFalse((self.work / ".loop" / "issue-12" / "review.md").exists())
+
+    def test_with_no_budget_the_cost_is_recorded_and_nothing_stops(self):
+        (self.state / "cost").write_text("0.60")
+        self.assertEqual(self.go(), 0)
+        row = self.status()["issues"][0]
+        self.assertEqual((row["state"], row["cost_usd"]), ("pr", 1.8))
+        self.assertEqual((self.work / ".loop" / "issue-12" / "plan.md").read_text(), "Plan: add feature.txt.")
+
+    def test_a_budget_says_once_when_an_agent_reports_no_cost(self):
+        self.cfg["max_issue_cost_usd"] = 1
+        self.assertEqual(self.go(), 0)
+        budget = [l for l in self.lines() if l.split()[2] == "BUDGET"]
+        self.assertEqual(len(budget), 1)
+        self.assertIn("reported no cost, so max_issue_cost_usd can't see its spend", budget[0])
+
+    def test_a_budget_that_isnt_a_number_stops_the_loop_before_any_agent(self):
+        self.cfg["max_issue_cost_usd"] = "15"
+        self.assertEqual(self.go(), 1)
+        self.assertIn("max_issue_cost_usd isn't a number of dollars above 0", "\n".join(self.lines()))
+        self.assertFalse((self.work / ".loop" / "issue-12").exists())
+
+    def test_discover_asks_github_for_ready_issues_alone_with_no_low_cap(self):
+        self.go(dry_run=True)
+        listing = next(c for c in self.calls() if c.startswith("issue list"))
+        self.assertIn("--label loop-ready", listing)
+        limit = int(listing.split("--limit ")[1].split()[0])
+        self.assertGreaterEqual(limit, 1000)
+
+    def test_an_issue_left_working_by_a_run_that_died_is_marked_interrupted(self):
+        runner = loop.Loop(self.work, self.cfg)
+        runner.mark(7, title="Half done", step="BUILD", state="working", round=2)
+        runner.mark(8, title="Finished", state="pr")
+        (self.state / "issues.json").write_text("[]")
+        self.go()
+        rows = {r["number"]: r for r in self.status()["issues"]}
+        self.assertEqual(rows[7]["state"], "interrupted")
+        self.assertIn("ended without finishing", rows[7]["note"])
+        self.assertEqual(rows[8]["state"], "pr")
+        self.assertIn("#7", "\n".join(l for l in self.lines() if l.split()[2] == "ERROR"))
+
+    def test_agent_output_that_isnt_ascii_is_kept_whole(self):
+        # As gh prints it: UTF-8, not escaped.
+        title = "Caf\u00e9 \u2019quotes\u2019 \U0001F680"
+        (self.state / "issues.json").write_text(json.dumps([issue(12, title=title)], ensure_ascii=False),
+                                                encoding="utf-8")
+        self.assertEqual(self.go(), 0)
+        ticket = (self.work / ".loop" / "issue-12" / "ticket.md").read_text(encoding="utf-8")
+        self.assertIn("Caf\u00e9 \u2019quotes\u2019 \U0001F680", ticket)
+        self.assertIn("Caf\u00e9", (self.work / ".loop" / "loop.log").read_text(encoding="utf-8"))
+
+
+class TestPlatform(unittest.TestCase):
+    """The parts that differ on Windows, tested on every platform with the platform answered for them."""
+
+    def test_on_windows_a_command_keeps_its_backslashes_and_loses_its_quotes(self):
+        with mock.patch.object(loop, "on_windows", return_value=True):
+            self.assertEqual(loop.split_command('"C:\\Program Files\\Claude\\claude.exe" -p --model x'),
+                             ["C:\\Program Files\\Claude\\claude.exe", "-p", "--model", "x"])
+            self.assertEqual(loop.split_command("C:\\tools\\agent.exe -p"), ["C:\\tools\\agent.exe", "-p"])
+
+    def test_on_posix_a_command_splits_as_a_shell_would(self):
+        with mock.patch.object(loop, "on_windows", return_value=False):
+            self.assertEqual(loop.split_command("claude -p --allowedTools 'Bash(git diff:*)'"),
+                             ["claude", "-p", "--allowedTools", "Bash(git diff:*)"])
+
+    def test_claude_is_asked_for_json_whatever_its_extension(self):
+        self.assertEqual(loop.with_json(["claude.exe", "-p"])[-2:], ["--output-format", "json"])
+        self.assertEqual(loop.with_json(["C:\\bin\\Claude.EXE", "-p"])[-2:], ["--output-format", "json"])
+
+    def test_on_windows_pid_alive_asks_kernel32_and_never_calls_os_kill(self):
+        class Kernel32:
+            def __init__(self, handle, code, error=0):
+                self.handle, self.code, self.error, self.closed = handle, code, error, False
+
+            def OpenProcess(self, access, inherit, pid):
+                return self.handle
+
+            def GetExitCodeProcess(self, handle, ref):
+                ref._obj.value = self.code
+
+            def GetLastError(self):
+                return self.error
+
+            def CloseHandle(self, handle):
+                self.closed = True
+
+        def no_kill(*args):
+            raise AssertionError("os.kill ends the process on Windows")
+
+        with mock.patch.object(loop, "on_windows", return_value=True), mock.patch.object(loop.os, "kill", no_kill):
+            running = Kernel32(handle=7, code=259)
+            with mock.patch.object(loop, "kernel32", return_value=running):
+                self.assertTrue(loop.pid_alive(42))
+            self.assertTrue(running.closed)
+            exited = Kernel32(handle=7, code=0)
+            with mock.patch.object(loop, "kernel32", return_value=exited):
+                self.assertFalse(loop.pid_alive(42))
+            self.assertTrue(exited.closed)
+            with mock.patch.object(loop, "kernel32", return_value=Kernel32(handle=0, code=0, error=87)):
+                self.assertFalse(loop.pid_alive(42))
+            with mock.patch.object(loop, "kernel32", return_value=Kernel32(handle=0, code=0, error=5)):
+                self.assertTrue(loop.pid_alive(42))
+
+    def test_on_posix_pid_alive_asks_os_kill(self):
+        with mock.patch.object(loop, "on_windows", return_value=False):
+            self.assertTrue(loop.pid_alive(os.getpid()))
+            with mock.patch.object(loop.os, "kill", side_effect=ProcessLookupError):
+                self.assertFalse(loop.pid_alive(42))
+            with mock.patch.object(loop.os, "kill", side_effect=PermissionError):
+                self.assertTrue(loop.pid_alive(42))
+
+    def test_a_status_file_held_open_by_a_reader_is_written_once_it_lets_go(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runner = loop.Loop(tmp, dict(loop.DEFAULTS))
+            real = os.replace
+            tries = []
+
+            def busy_once(src, dst):
+                tries.append(dst)
+                if len(tries) == 1:
+                    raise PermissionError("in use")
+                return real(src, dst)
+
+            with mock.patch.object(loop.os, "replace", busy_once), mock.patch.object(loop.time, "sleep"):
+                runner.save_status(queue=[])
+            self.assertEqual(len(tries), 2)
+            self.assertEqual(json.loads(Path(tmp, ".loop", "status.json").read_text())["queue"], [])
+
+if __name__ == "__main__":
+    unittest.main()
