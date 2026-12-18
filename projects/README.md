@@ -24,6 +24,17 @@ imports, and none of the factory's skills or agents. Nothing tells you so.
 This folder is gitignored so the factory never commits your code. Search tools
 skip gitignored folders, so [`.ignore`](../.ignore) tells them to look here anyway.
 
+## Clone here, don't link
+
+Put each project in this folder as a real clone, not a symbolic link to a
+clone somewhere else. Search tools don't follow links: started at the root,
+ripgrep, which Claude Code's Grep uses, finds nothing inside a linked project
+unless it's given the project's path. And any rule that names a path in this
+folder sees the link's real location instead.
+
+If you want the repo at its old place too, turn it around: clone it here, and
+put the link at the old place, pointing to this one.
+
 ## What each project keeps for itself
 
 - **Its own instructions.** A project's own `AGENTS.md` or `CLAUDE.md` adds
