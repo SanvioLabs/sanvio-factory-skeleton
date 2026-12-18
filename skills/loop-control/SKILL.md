@@ -56,6 +56,8 @@ it gets read before it's labelled.
      interrupted (a run that ended without finishing, found when the loop next
      started; the issue is taken again while it carries `loop-ready`)
    - how many rounds it took
+   - whether the tests ran: with `test_command` empty they're skipped, and the
+     pull request is untested, so say so
    - what the review found, most important first
    - what the review couldn't check: the default reviewer reads, it doesn't
      run commands, so name anything it took on trust

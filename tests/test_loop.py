@@ -101,6 +101,14 @@ class TestPureParts(unittest.TestCase):
         self.assertEqual(loop.reply_and_cost(json.dumps({"type": "result", "result": "ok", "total_cost_usd": True})),
                          ("ok", None))
 
+    def test_a_review_with_no_tests_says_none_ran_and_judges_the_diff_alone(self):
+        review = loop.review_prompt("Plan.", "+++ feature.txt", "", None)
+        self.assertIn("No tests ran", review)
+        self.assertNotIn("the tests exited", review)
+        self.assertIn("VERDICT: PASS or VERDICT: FIX", review)
+        self.assertIn("Untested", loop.pr_body(4, tested=False))
+        self.assertNotIn("Untested", loop.pr_body(4))
+
     def test_a_long_test_output_keeps_its_end(self):
         long = "a" * 50_000 + "THE FAILURE"
         cut = loop.tail(long, 1000)
@@ -461,6 +469,25 @@ class TestAPass(unittest.TestCase):
         self.assertIn("Caf\u00e9 \u2019quotes\u2019 \U0001F680", ticket)
         self.assertIn("Caf\u00e9", (self.work / ".loop" / "loop.log").read_text(encoding="utf-8"))
 
+
+    def test_an_empty_test_command_skips_the_tests_and_says_the_change_is_untested(self):
+        self.cfg["test_command"] = ""
+        self.assertEqual(self.go(), 0)
+        validate = next(l for l in self.lines() if l.split()[2] == "VALIDATE")
+        self.assertIn("tests skipped review PASS", validate)
+        row = self.status()["issues"][0]
+        self.assertEqual((row["state"], row["tests"]), ("pr", "skipped"))
+        text = (self.state / "gh-calls").read_text()
+        self.assertIn("Untested: test_command is empty", text)
+        self.assertIn("only the review passed", self.comments()[0])
+        self.assertIn("No tests ran", (self.work / ".loop" / "issue-12" / "test-output.txt").read_text())
+
+    def test_with_the_tests_skipped_a_fix_from_the_reviewer_still_blocks(self):
+        self.cfg["test_command"] = "   "
+        (self.state / "verdict").write_text("FIX")
+        self.go()
+        self.assertEqual(self.lines()[-1].split()[2], "BLOCKED")
+        self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
 
 class TestPlatform(unittest.TestCase):
     """The parts that differ on Windows, tested on every platform with the platform answered for them."""
