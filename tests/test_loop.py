@@ -161,6 +161,9 @@ elif args[:2] == ["issue", "view"]:
     print(open(path).read().strip() if os.path.exists(path) else "OPEN")
 elif args[:2] == ["pr", "create"]:
     print("https://example.test/pull/1")
+elif args[:2] == ["pr", "view"]:
+    path = os.path.join(state, "pr-state")
+    print(open(path).read().strip() if os.path.exists(path) else "OPEN 0")
 elif args[:2] == ["issue", "comment"] and os.path.exists(os.path.join(state, "comment-fails")):
     print("HTTP 403: comments are locked", file=sys.stderr)
     sys.exit(1)
@@ -465,6 +468,67 @@ class TestAPass(unittest.TestCase):
         (self.state / "fail-plan").write_text("")
         self.go()
         self.assertIn("fix what stopped it on the machine that ran it", self.comments()[-1])
+
+    # -- tidy: a merged or closed pull request's checkout goes --
+
+    def opened(self):
+        """Run issue 12 to its pull request. Returns (the Loop, its checkout, the branch's tip)."""
+        self.assertEqual(self.go(), 0)
+        runner = loop.Loop(self.work, self.cfg)
+        tree = runner.worktrees() / "issue-12"
+        return runner, tree, git(self.work, "rev-parse", "loop/issue-12").stdout.strip()
+
+    def branches(self):
+        return git(self.work, "branch", "--list", "loop/issue-12").stdout.strip()
+
+    def test_a_merged_or_closed_pull_requests_checkout_and_branch_are_removed(self):
+        for state in ("MERGED", "CLOSED"):
+            with self.subTest(state=state):
+                self.tearDown()
+                self.setUp()
+                runner, tree, tip = self.opened()
+                (self.state / "pr-state").write_text("{} {}".format(state, tip))
+                runner.tidy()
+                self.assertFalse(tree.exists())
+                self.assertEqual(self.branches(), "")
+                self.assertEqual(self.status()["issues"][0]["state"], state.lower())
+                self.assertIn("#12 CLEANUP pull request {}, removed its checkout and loop/issue-12".format(
+                    state.lower()), self.lines()[-1])
+        self.tearDown()
+        self.setUp()
+
+    def test_an_open_pull_requests_checkout_stays(self):
+        runner, tree, tip = self.opened()
+        (self.state / "pr-state").write_text("OPEN {}".format(tip))
+        runner.tidy()
+        self.assertTrue(tree.exists())
+        self.assertEqual(self.status()["issues"][0]["state"], "pr")
+
+    def test_a_checkout_with_changes_nobody_committed_stays_and_says_why(self):
+        runner, tree, tip = self.opened()
+        (tree / "notes.txt").write_text("a person's notes")
+        (self.state / "pr-state").write_text("MERGED {}".format(tip))
+        runner.tidy()
+        runner.tidy()
+        self.assertTrue((tree / "notes.txt").exists())
+        kept = [l for l in self.lines() if l.split()[2] == "KEPT"]
+        self.assertEqual(len(kept), 1)
+        self.assertIn("#12 KEPT its checkout has changes nobody committed", kept[0])
+
+    def test_a_branch_with_commits_its_pull_request_doesnt_have_stays(self):
+        runner, tree, tip = self.opened()
+        (tree / "more.txt").write_text("more")
+        git(tree, "add", "-A")
+        git(tree, "commit", "-q", "-m", "after the pull request")
+        (self.state / "pr-state").write_text("MERGED {}".format(tip))
+        runner.tidy()
+        self.assertTrue(tree.exists())
+        self.assertIn("#12 KEPT loop/issue-12 has commits its pull request doesn't", self.lines()[-1])
+
+    def test_a_run_tidies_before_it_takes_an_issue(self):
+        with mock.patch.object(loop.Loop, "tidy") as tidy:
+            self.go()
+        self.assertGreaterEqual(tidy.call_count, 1)
 
     def test_with_no_budget_the_cost_is_recorded_and_nothing_stops(self):
         (self.state / "cost").write_text("0.60")
