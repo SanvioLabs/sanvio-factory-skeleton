@@ -7,6 +7,22 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-18 · An agent no longer outlives the loop that started it
+
+Each agent and test command now runs in a process group of its own. A
+timeout, Ctrl-C, a closed terminal or a `kill` ends it and everything it
+started, and the log says what stopped the loop. A loop killed outright
+(`kill -9`, a power cut) used to leave its build agent editing the checkout
+with nobody watching. Now the next run ends that agent before it takes the
+issue again, once it's sure the pid is still the same process, and puts that
+issue's checkout back to its branch's last commit, so a half-finished edit
+never reaches the next build. A checkout an issue that ended cleanly left
+keeps any change a person made in it.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`, `README.md`.
+
+**Do:** nothing.
+
 ## 2026-12-18 · The README explains the harness, with pictures
 
 The README now covers where things live and where something new goes, how one

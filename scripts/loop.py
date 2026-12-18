@@ -30,9 +30,11 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
@@ -96,6 +98,7 @@ def kernel32():
     k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
     k32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
     k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    k32.GetProcessTimes.argtypes = (wintypes.HANDLE,) + (ctypes.POINTER(ctypes.c_ulonglong),) * 4
     return k32
 
 
@@ -124,6 +127,90 @@ def pid_alive(pid):
     finally:
         k32.CloseHandle(handle)
 
+
+
+def own_group():
+    """Popen's arguments that start a command in a process group of its own, so the loop can end it and
+    everything it started together. A Ctrl-C at the terminal then reaches only the loop, which ends the group."""
+    if on_windows():
+        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+    return {"start_new_session": True}
+
+
+def end_group(pid):
+    """End the process group a command started with own_group() leads: politely, then for good after three
+    seconds. On Windows, taskkill ends the process and every process under it."""
+    if on_windows():
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
+        return
+    try:
+        os.killpg(pid, signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        return
+    for _ in range(30):
+        time.sleep(0.1)
+        try:
+            os.killpg(pid, 0)
+        except (ProcessLookupError, PermissionError):
+            return
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def program_name(cmd, shell=False):
+    """The name a command's program runs under, lowercase and without its folder or extension, for the log.
+    A shell=True command runs the shell."""
+    if shell:
+        return "cmd" if on_windows() else "sh"
+    return Path(str(cmd[0]).replace("\\", "/")).stem.lower()
+
+
+def started_at(pid):
+    """When process pid started, in seconds since the epoch, or None when that can't be read. POSIX reads it
+    from ps, to the second; Windows from kernel32's GetProcessTimes."""
+    if on_windows():
+        import ctypes
+        k32 = kernel32()
+        handle = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return None
+        try:
+            times = [ctypes.c_ulonglong() for _ in range(4)]
+            if not k32.GetProcessTimes(handle, *[ctypes.byref(x) for x in times]):
+                return None
+            return (times[0].value - 116444736000000000) / 1e7  # FILETIME counts 100ns from 1601
+        finally:
+            k32.CloseHandle(handle)
+    try:
+        out = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=10,
+                             env=dict(os.environ, LC_ALL="C")).stdout.strip()
+        return time.mktime(time.strptime(out, "%a %b %d %H:%M:%S %Y"))
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+
+
+@contextmanager
+def stop_on_signals():
+    """While the loop runs, SIGTERM and SIGHUP (a closed terminal) end it the way Ctrl-C does, so the command
+    it's waiting on is ended first. A SIGKILL can't be caught: recover() ends what it left on the next run."""
+    names = [n for n in ("SIGTERM", "SIGHUP") if hasattr(signal, n)]
+
+    def stop(signum, frame):
+        raise SystemExit(128 + signum)
+
+    before = {}
+    for name in names:
+        try:
+            before[name] = signal.signal(getattr(signal, name), stop)
+        except ValueError:  # not the main thread: leave signals as they are
+            pass
+    try:
+        yield
+    finally:
+        for name, handler in before.items():
+            signal.signal(getattr(signal, name), handler)
 
 def load_config(root):
     """The defaults, overlaid with loop.json at the repo root if there is one."""
@@ -360,17 +447,39 @@ class Loop:
             self.status["queue"] = [q for q in self.status["queue"] if q["number"] != number]
         self.save_status()
 
-    def sh(self, cmd, cwd=None, stdin=None, timeout=None, shell=False):
-        """(exit code, combined output). A missing command or a timeout is a code, not a crash."""
+    def sh(self, cmd, cwd=None, stdin=None, timeout=None, shell=False, which=None):
+        """(exit code, combined output). A missing command or a timeout is a code, not a crash.
+
+        The command runs in a process group of its own, which a timeout, a Ctrl-C or a SIGTERM ends whole, so
+        nothing it started keeps running. which names an agent or the test command: while it runs, .loop/child
+        records it, so a run killed outright leaves recover() what to end."""
         try:
-            done = subprocess.run(cmd, cwd=str(cwd or self.root), input=stdin, shell=shell,
-                                  capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                  timeout=timeout)
+            proc = subprocess.Popen(cmd, cwd=str(cwd or self.root), shell=shell,
+                                    stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                    encoding="utf-8", errors="replace", **own_group())
         except FileNotFoundError:
             return 127, "command not found: {}".format(cmd if shell else cmd[0])
+        child = self.dir / "child"
+        if which:
+            child.write_text(json.dumps({"pid": proc.pid, "which": which, "issue": self.current,
+                                         "cwd": str(cwd or self.root), "name": program_name(cmd, shell),
+                                         "started": time.time()}),
+                             encoding="utf-8")
+        try:
+            out, err = proc.communicate(stdin, timeout=timeout)
         except subprocess.TimeoutExpired:
+            end_group(proc.pid)
+            proc.communicate()
             return 124, "timed out after {}s".format(timeout)
-        return done.returncode, (done.stdout or "") + (done.stderr or "")
+        except BaseException:
+            end_group(proc.pid)
+            proc.wait()
+            raise
+        finally:
+            if which:
+                child.unlink(missing_ok=True)
+        return proc.returncode, (out or "") + (err or "")
 
     def git(self, *args, cwd=None):
         return self.sh(["git"] + list(args), cwd=cwd)
@@ -394,7 +503,7 @@ class Loop:
         issue that reports no cost gets one BUDGET line, since the budget can't see what it spent.
         """
         cmd = with_json(split_command(self.cfg[which]))
-        code, out = self.sh(cmd, cwd=cwd, stdin=prompt, timeout=self.cfg["agent_timeout"])
+        code, out = self.sh(cmd, cwd=cwd, stdin=prompt, timeout=self.cfg["agent_timeout"], which=which)
         said, cost = reply_and_cost(out)
         number = self.current
         if number is not None and cost is not None:
@@ -522,7 +631,7 @@ class Loop:
 
             if self.tested():
                 tcode, tout = self.sh(self.cfg["test_command"], cwd=tree, shell=True,
-                                      timeout=self.cfg["test_timeout"])
+                                      timeout=self.cfg["test_timeout"], which="test_command")
             else:
                 tcode, tout = None, "No tests ran: test_command is empty.\n"
             (folder / "test-output.txt").write_text(tout[-OUTPUT_CAP:], encoding="utf-8")
@@ -582,12 +691,62 @@ class Loop:
     def recover(self):
         """Mark every issue still shown as working as interrupted. Only one loop holds the lock, so a row left
         working is from a run that ended without finishing: a crash, a kill or a reboot. The issue keeps its
-        ready label, so the next pass takes it again, on the same branch."""
+        ready label, so the next pass takes it again, on the same branch. An agent or test command that run left
+        running is ended first, so it can't keep editing the checkout the next run builds in."""
+        self.end_left_child()
         for row in [r for r in self.status["issues"] if r.get("state") == "working"]:
             note = ("the run on it ended without finishing at {} round {}; taken again while it carries {}".format(
                 row.get("step") or "?", row.get("round") or 0, self.cfg["ready_label"]))
             self.log("ERROR", note, row["number"])
             self.mark(row["number"], state="interrupted", note=note)
+            self.discard_unfinished(row["number"])
+
+    def discard_unfinished(self, number):
+        """Put an interrupted issue's checkout back to its branch's last commit. Its run ended part way, so
+        edits nobody committed are from an agent nobody saw finish. Only here: a checkout an issue that ended
+        cleanly left behind keeps what a person may have changed in it."""
+        path = self.worktrees() / "issue-{}".format(number)
+        if not path.exists() or not self.git("status", "--porcelain", cwd=path)[1].strip():
+            return
+        self.git("reset", "-q", "--hard", cwd=path)
+        self.git("clean", "-fdq", cwd=path)
+        self.log("ERROR", "discarded the edits nobody committed in issue-{}'s checkout".format(number), number)
+
+    def end_left_child(self):
+        """End the agent or test command .loop/child says a killed run left running, and its process group.
+        Only while its pid is still that process: one that started after the record was written, or on POSIX
+        doesn't lead its own group as sh() started it, is another program by now, and is left alone with a
+        WARN line."""
+        path = self.dir / "child"
+        if not path.exists():
+            return
+        try:
+            left = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            left = None
+        path.unlink(missing_ok=True)
+        if not isinstance(left, dict):
+            return
+        pid, recorded, number = left.get("pid"), left.get("started"), left.get("issue")
+        if isinstance(pid, bool) or not isinstance(pid, int) or not isinstance(recorded, (int, float)):
+            return
+        if not pid_alive(pid):
+            return
+        began = started_at(pid)
+        same = began is not None and began <= recorded + 1  # ps reads to the second
+        if same and not on_windows():
+            try:
+                same = os.getpgid(pid) == pid
+            except OSError:
+                return
+        what = left.get("which") or "a command"
+        if not same:
+            self.log("WARN", "pid {} isn't the {} a run that ended without finishing left, so it was left "
+                             "alone".format(pid, what), number)
+            return
+        end_group(pid)
+        self.log("ERROR", "a run that ended without finishing left {} running in {} (pid {}); stopped it".format(
+            what, left.get("cwd") or "?", pid), number)
 
     def take_lock(self):
         lock = self.dir / "lock"
@@ -611,33 +770,46 @@ class Loop:
             print("The loop is already running here (see .loop/lock).", file=sys.stderr)
             return 1
         try:
-            (self.dir / "STOP").unlink(missing_ok=True)  # no other loop holds the lock, so an old stop is stale
-            self.recover()
-            self.save_status(running=True, pid=os.getpid())
-            idle = False
-            while not self.stopped():
-                issue = self.discover(only)
-                if issue is None:
-                    if not idle:
-                        self.log("IDLE", "nothing ready")
-                        idle = True
-                    if once or dry_run:
-                        break
-                    time.sleep(self.cfg["poll_seconds"])
-                    continue
-                idle = False
-                if dry_run:
-                    self.log("DISCOVER", 'would pick "{}"'.format(issue["title"]), issue["number"])
-                    break
-                self.process(issue)
-                if once:
-                    break
-            if self.stopped():
-                self.log("STOPPED", "stop file found")
-                (self.dir / "STOP").unlink()
+            with stop_on_signals():
+                return self.loop_until_done(once, only, dry_run)
+        except KeyboardInterrupt:
+            self.log("STOPPED", "by Ctrl-C, part way through; the next run takes it again")
+            raise
+        except SystemExit as stop:
+            if isinstance(stop.code, int) and stop.code > 128:
+                self.log("STOPPED", "by signal {}, part way through; the next run takes it again".format(
+                    stop.code - 128))
+            raise
         finally:
             self.save_status(running=False, pid=None)
             (self.dir / "lock").unlink(missing_ok=True)
+
+    def loop_until_done(self, once, only, dry_run):
+        """run()'s work, with the lock held and signals set to end the loop the way Ctrl-C does."""
+        (self.dir / "STOP").unlink(missing_ok=True)  # no other loop holds the lock, so an old stop is stale
+        self.recover()
+        self.save_status(running=True, pid=os.getpid())
+        idle = False
+        while not self.stopped():
+            issue = self.discover(only)
+            if issue is None:
+                if not idle:
+                    self.log("IDLE", "nothing ready")
+                    idle = True
+                if once or dry_run:
+                    break
+                time.sleep(self.cfg["poll_seconds"])
+                continue
+            idle = False
+            if dry_run:
+                self.log("DISCOVER", 'would pick "{}"'.format(issue["title"]), issue["number"])
+                break
+            self.process(issue)
+            if once:
+                break
+        if self.stopped():
+            self.log("STOPPED", "stop file found")
+            (self.dir / "STOP").unlink()
         return 0
 
 

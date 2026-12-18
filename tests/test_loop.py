@@ -3,10 +3,12 @@ import contextlib
 import io
 import json
 import os
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 from pathlib import Path
@@ -379,6 +381,31 @@ class TestAPass(unittest.TestCase):
         self.assertEqual(self.go(), 1)
         self.assertFalse((self.work / ".loop" / "loop.log").exists())
 
+    def dirty_checkout(self):
+        self.go()
+        runner = loop.Loop(self.work, self.cfg)
+        tree, _ = runner.worktree(12)
+        committed = git(tree, "rev-parse", "HEAD").stdout
+        (tree / "feature.txt").write_text("half written")
+        (tree / "stray.txt").write_text("left over")
+        return runner, tree, committed
+
+    def test_an_interrupted_issues_checkout_goes_back_to_its_last_commit(self):
+        # A run that died mid-build left half-finished edits: nobody saw them finish, so none of them stay.
+        runner, tree, committed = self.dirty_checkout()
+        runner.mark(12, state="working", step="BUILD", round=1)
+        runner.recover()
+        self.assertEqual(git(tree, "status", "--porcelain").stdout, "")
+        self.assertEqual(git(tree, "rev-parse", "HEAD").stdout, committed)
+        self.assertIn("#12 ERROR discarded the edits nobody committed in issue-12's checkout",
+                      (self.work / ".loop" / "loop.log").read_text())
+
+    def test_a_checkout_an_issue_that_ended_cleanly_left_keeps_a_persons_edits(self):
+        runner, tree, _ = self.dirty_checkout()
+        runner.recover()
+        self.assertIn("stray.txt", git(tree, "status", "--porcelain").stdout)
+        self.assertEqual((tree / "feature.txt").read_text(), "half written")
+
     def test_a_stale_lock_is_replaced(self):
         (self.work / ".loop").mkdir(exist_ok=True)
         (self.work / ".loop" / "lock").write_text("999999")
@@ -488,6 +515,127 @@ class TestAPass(unittest.TestCase):
         self.go()
         self.assertEqual(self.lines()[-1].split()[2], "BLOCKED")
         self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
+
+
+FAMILY = """import os, signal, subprocess, sys, time
+grandchild = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+with open(sys.argv[1], "w") as handle:
+    handle.write(str(grandchild.pid))
+if len(sys.argv) > 2:
+    os.kill(os.getppid(), signal.SIGTERM)
+time.sleep(60)
+"""
+
+
+class TestChildren(unittest.TestCase):
+    """An agent or a test command, and what it starts, never outlives the loop that started it."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.family = self.root / "family.py"
+        self.family.write_text(FAMILY)
+        self.pids = self.root / "grandchild.pid"
+        self.runner = loop.Loop(self.root, dict(loop.DEFAULTS))
+        self.addCleanup(self.tmp.cleanup)
+
+    def grandchild(self):
+        for _ in range(100):
+            if self.pids.exists() and self.pids.read_text().strip():
+                return int(self.pids.read_text())
+            time.sleep(0.05)
+        self.fail("the child never started its own child")
+
+    def gone(self, pid):
+        for _ in range(100):
+            if not loop.pid_alive(pid):
+                return True
+            time.sleep(0.05)
+        return False
+
+    def log(self):
+        path = self.root / ".loop" / "loop.log"
+        return path.read_text(encoding="utf-8") if path.exists() else ""
+
+    def test_a_timeout_ends_the_command_and_everything_it_started(self):
+        code, out = self.runner.sh([sys.executable, str(self.family), str(self.pids)], timeout=3)
+        self.assertEqual(code, 124, out)
+        self.assertTrue(self.gone(self.grandchild()), "the grandchild outlived the timeout")
+
+    @unittest.skipIf(loop.on_windows(), "process groups are POSIX")
+    def test_each_command_runs_in_a_process_group_of_its_own(self):
+        code, out = self.runner.sh([sys.executable, "-c", "import os; print(os.getpgrp(), os.getpid())"])
+        group, pid = out.split()
+        self.assertEqual(group, pid)
+        self.assertNotEqual(int(group), os.getpgrp())
+
+    def test_a_running_agent_is_recorded_until_it_ends(self):
+        code, out = self.runner.sh([sys.executable, "-c", "print(open('.loop/child', encoding='utf-8').read())"],
+                                   which="agent")
+        self.assertEqual(code, 0, out)
+        left = json.loads(out)
+        self.assertEqual((left["which"], left["name"]), ("agent", loop.program_name([sys.executable])))
+        self.assertIsInstance(left["pid"], int)
+        self.assertFalse((self.root / ".loop" / "child").exists())
+
+    def left_running(self, started=None):
+        """A command started as sh() starts one, and recorded as a killed run leaves it. started, when given, is
+        the time recorded, in place of now."""
+        proc = subprocess.Popen([sys.executable, str(self.family), str(self.pids)], **loop.own_group())
+        self.addCleanup(lambda: proc.poll() is None and loop.end_group(proc.pid))
+        grandchild = self.grandchild()
+        (self.root / ".loop" / "child").write_text(json.dumps(
+            {"pid": proc.pid, "which": "agent", "issue": 4, "cwd": "/trees/issue-4", "name": "python",
+             "started": time.time() if started is None else started}))
+        return proc, grandchild
+
+    def test_recover_ends_an_agent_a_killed_run_left_running(self):
+        proc, grandchild = self.left_running()
+        self.runner.recover()
+        proc.wait(timeout=10)
+        self.assertTrue(self.gone(grandchild), "the agent's own child was left running")
+        self.assertFalse((self.root / ".loop" / "child").exists())
+        self.assertIn("#4 ERROR a run that ended without finishing left agent running in /trees/issue-4 "
+                      "(pid {}); stopped it".format(proc.pid), self.log())
+
+    def test_recover_leaves_a_pid_alone_that_started_after_the_record(self):
+        # The pid went to another process after the run died: it started later than the record says.
+        proc, grandchild = self.left_running(started=time.time() - 3600)
+        self.runner.recover()
+        self.assertIsNone(proc.poll(), "a process that started after the record was ended")
+        self.assertIn("#4 WARN pid {} isn't the agent a run that ended without finishing left, so it was left "
+                      "alone".format(proc.pid), self.log())
+        self.assertFalse((self.root / ".loop" / "child").exists())
+
+    def test_recover_with_nothing_recorded_or_a_record_it_cant_read_does_nothing(self):
+        self.runner.recover()
+        (self.root / ".loop" / "child").write_text("{not json")
+        self.runner.recover()
+        self.assertFalse((self.root / ".loop" / "child").exists())
+        self.assertNotIn("left", self.log())
+
+    @unittest.skipIf(loop.on_windows(), "SIGTERM is POSIX")
+    def test_a_terminated_loop_ends_its_agent_first(self):
+        before = signal.getsignal(signal.SIGTERM)
+        with self.assertRaises(SystemExit):
+            with loop.stop_on_signals():
+                self.runner.sh([sys.executable, str(self.family), str(self.pids), "signal"], which="agent")
+        self.assertTrue(self.gone(self.grandchild()), "the agent's child outlived the loop")
+        self.assertFalse((self.root / ".loop" / "child").exists())
+        self.assertIs(signal.getsignal(signal.SIGTERM), before)
+
+    def test_a_loop_stopped_by_ctrl_c_says_so_and_lets_go_of_its_lock(self):
+        with mock.patch.object(loop.Loop, "loop_until_done", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                self.runner.run()
+        self.assertIn("STOPPED by Ctrl-C, part way through; the next run takes it again", self.log())
+        self.assertFalse((self.root / ".loop" / "lock").exists())
+
+    def test_a_loop_stopped_by_a_signal_says_which(self):
+        with mock.patch.object(loop.Loop, "loop_until_done", side_effect=SystemExit(128 + 15)):
+            with self.assertRaises(SystemExit):
+                self.runner.run()
+        self.assertIn("STOPPED by signal 15, part way through; the next run takes it again", self.log())
 
 class TestPlatform(unittest.TestCase):
     """The parts that differ on Windows, tested on every platform with the platform answered for them."""
