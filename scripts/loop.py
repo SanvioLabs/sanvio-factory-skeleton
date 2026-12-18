@@ -400,6 +400,7 @@ class Loop:
         self.current = None  # the issue whose agents are running, so their cost is charged to it
         self.spent = {}  # dollars each issue's agents reported this run
         self.costless = set()  # issues already told that an agent reported no cost
+        self.kept = set()  # (issue, why) tidy() has already said it kept, so it says each once a run
 
     # -- plumbing ---------------------------------------------------------
 
@@ -693,6 +694,40 @@ class Loop:
         if problems:
             self.lesson(number, rounds, problems, passed=True)
 
+    def tidy(self):
+        """Remove the checkout and local branch of each issue whose pull request was merged or closed, so
+        checkouts don't pile up in worktree_dir. One is kept, with a KEPT line once a run, while it holds
+        changes nobody committed or its branch has commits the pull request doesn't: those may be a person's."""
+        for row in [r for r in self.status["issues"] if r.get("state") == "pr" and r.get("pr")]:
+            number = row["number"]
+            code, out = self.gh("pr", "view", row["pr"], "--json", "state,headRefOid",
+                                "-q", '.state + " " + .headRefOid')
+            words = out.split()
+            if code != 0 or len(words) != 2 or words[0] not in ("MERGED", "CLOSED"):
+                continue
+            state, head = words[0].lower(), words[1]
+            path, branch = self.worktrees() / "issue-{}".format(number), "loop/issue-{}".format(number)
+            if path.exists():
+                if self.git("status", "--porcelain", cwd=path)[1].strip():
+                    self.keep(number, "its checkout has changes nobody committed")
+                    continue
+                if self.git("merge-base", "--is-ancestor", branch, head)[0] != 0:
+                    self.keep(number, "{} has commits its pull request doesn't".format(branch))
+                    continue
+                code, out = self.git("worktree", "remove", str(path))
+                if code != 0:
+                    self.log("ERROR", "could not remove the checkout: " + out.strip()[:200], number)
+                    continue
+            self.git("branch", "-D", branch)
+            row["state"] = state
+            self.save_status()
+            self.log("CLEANUP", "pull request {}, removed its checkout and {}".format(state, branch), number)
+
+    def keep(self, number, why):
+        if (number, why) not in self.kept:
+            self.kept.add((number, why))
+            self.log("KEPT", why, number)
+
     # -- running ----------------------------------------------------------
 
     def recover(self):
@@ -798,6 +833,8 @@ class Loop:
         self.save_status(running=True, pid=os.getpid())
         idle = False
         while not self.stopped():
+            if not dry_run:
+                self.tidy()
             issue = self.discover(only)
             if issue is None:
                 if not idle:

@@ -7,6 +7,20 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-18 · A merged or closed pull request's checkout is removed
+
+Issue checkouts no longer pile up in `~/.sanvio-loop/`. Before each pick, the
+loop removes the checkout and local `loop/issue-N` branch of every issue whose
+pull request was merged or closed, marks its row `merged` or `closed` in
+`status.json`, and logs a `CLEANUP` line. A checkout holding changes nobody
+committed, or a branch with commits the pull request doesn't have, is kept,
+with one `KEPT` line a run saying why. A dry run removes nothing.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`, `README.md`.
+
+**Do:** nothing. The first run after updating removes the checkouts of pull
+requests already merged or closed.
+
 ## 2026-12-18 · A blocked issue's comment says what to fix
 
 The comment on a blocked issue now names the right thing to change before it's

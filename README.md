@@ -169,6 +169,12 @@ A round passes only when the tests pass **and** the reviewer says PASS. After
 `max_rounds` failures the issue is labelled `loop:blocked` and the loop moves
 on. Everything a round produced is in `.loop/issue-N/`.
 
+Before each pick, the loop removes the checkout and local branch of every
+issue whose pull request was merged or closed, so `~/.sanvio-loop/` doesn't
+fill up. It keeps one with changes nobody committed, or with commits its pull
+request doesn't have, since those may be yours, and logs a `KEPT` line saying
+why.
+
 **Stopping it.** `stop` ends the loop at the next step. Ctrl-C, closing the
 terminal or a `kill` end it at once, and the agent or test command it was
 waiting on ends with it, along with anything that started. A run that dies
