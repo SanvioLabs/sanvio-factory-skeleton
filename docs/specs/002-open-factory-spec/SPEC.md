@@ -1,6 +1,6 @@
 ---
 id: SPEC-002
-status: draft
+status: ready
 created: 2026-12-17
 updated: 2026-12-17
 owner: Pat
@@ -171,7 +171,7 @@ None identified for this spec. No model is called.
 
 ## Open Questions
 
-None open. Pat ruled all four on 2026-12-17, each as recommended:
+None open. Pat ruled all four on 2026-12-17, each as recommended, and set the spec `ready` the same day:
 
 - [x] Q1. Python has no YAML reader in its standard library. **Import runs with
   PyYAML through `uv run --with pyyaml`; export writes YAML itself and stays
