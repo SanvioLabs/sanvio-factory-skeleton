@@ -544,9 +544,16 @@ class Loop:
         return Path.home() / ".sanvio-loop" / self.root.name
 
     def worktree(self, number):
+        """The issue's checkout and branch, made from base the first time. One that already exists starts from
+        its last commit: edits nobody committed are from a run that ended part way, and none of them stay."""
         path = self.worktrees() / "issue-{}".format(number)
         branch = "loop/issue-{}".format(number)
         if path.exists():
+            if self.git("status", "--porcelain", cwd=path)[1].strip():
+                self.git("reset", "-q", "--hard", cwd=path)
+                self.git("clean", "-fdq", cwd=path)
+                self.log("ERROR", "discarded edits nobody committed in issue-{}'s checkout, left by a run that "
+                                  "ended part way".format(number), number)
             return path, branch
         self.git("fetch", "-q", "origin", self.cfg["base"])
         path.parent.mkdir(parents=True, exist_ok=True)

@@ -14,7 +14,9 @@ timeout, Ctrl-C, a closed terminal or a `kill` ends it and everything it
 started, and the log says what stopped the loop. A loop killed outright
 (`kill -9`, a power cut) used to leave its build agent editing the checkout
 with nobody watching. Now the next run ends that agent before it takes the
-issue again, once it's sure the pid is still the same process.
+issue again, once it's sure the pid is still the same process. A checkout
+taken again starts from its branch's last commit, so a half-finished edit from
+a run that ended part way never reaches the next build.
 
 Files: `scripts/loop.py`, `tests/test_loop.py`, `README.md`.
 
