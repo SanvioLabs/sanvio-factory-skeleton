@@ -7,10 +7,21 @@ The smallest Sanvio Factory that still does the job. You label an issue
 own, the loop runs your tests itself, a third agent that never edits reviews
 the diff, and a pull request comes out for you to decide on. It never merges.
 
+Two layers do that. The harness is what one agent session works inside: the
+rules it reads, the procedures it follows, the checks that stop it, and the
+reviewer it hands work to. The factory is everything between sessions: the
+queue of issues, the loop that works them, and the checks between a pull
+request and a merge. The model is the engine. The harness holds one run to
+your rules, and the factory turns many runs into pull requests you review.
+
 Everything else Sanvio Factory does (more projects at once, dashboards, evals,
 other trackers, workflows) is meant to come as extensions you switch on at a
 version you pin. That part is still being designed:
 [`docs/specs/001-skeleton/SPEC.md`](docs/specs/001-skeleton/SPEC.md).
+
+**On this page:** [Set up](#set-up) · [Where things live](#where-things-live) · [Where something new goes](#where-something-new-goes) · [One file, every tool](#one-file-every-tool) · [Rules versus enforcement](#rules-versus-enforcement) · [Gates](#gates-done-is-a-scripts-call) · [The loop](#the-loop) · [The flywheel](#the-flywheel-and-the-loop-that-improves-it) · [Licence](#licence)
+
+![scripts/loop.py takes issue #12 through five steps. Discover picks the loop-ready issue and writes ticket.md. Shape: a fresh agent writes plan.md. Build: another fresh agent makes the change in a worktree outside the clone. Validate: the script runs the tests and a second agent reads the diff; round 1 fails with review FIX, so it goes back to Build. Round 2 passes the tests and the review says PASS. Scale opens a pull request that closes #12 and doesn't merge it, and what went wrong goes to lessons.md. Each step writes one line to .loop/loop.log as it happens.](docs/one-issue-through-the-loop.gif)
 
 ## Set up
 
@@ -34,6 +45,24 @@ finds a bare name when it's an `.exe`.
 
 ## Where things live
 
+The harness holds the method. Everything else is reached where it lives.
+
+![Where things live. The harness holds the method; everything else stays where its owner keeps it. On the left, your factory on disk: my-factory/ holds AGENTS.md, steering/, skills/, gates/ and agents/, the method, tracked in the harness and shared with everyone who uses it. company/ is a clone of your-org/company, holding COMPANY.md (who you are) and DATA.md (where your systems are). projects/ holds billing/ and website/, each a clone of a repo your org owns, keeping its own access and history. DATA.md points to systems you run, such as Confluence, Google Drive, Jira and your CRM, reached through a connector (MCP). A cloned repo and a connector are the same idea: read where it lives, under its owner's access, never copied in.](docs/where-things-live.png)
+
+| Where | What | How the agent reaches it |
+|---|---|---|
+| In the harness | Rules, skills, gates, reviewers | Tracked here, in this repo |
+| In a repo you own | `company/`, [`projects/`](projects/) | Cloned in, under that repo's own access control |
+| In a system you run | Wikis, drives, trackers, CRMs | A connector or MCP server, listed in `company/DATA.md`. Read where it lives, never copied in |
+
+Every session reads `company/COMPANY.md` (who the company is) and
+`company/DATA.md` (where its data lives) before company work, because
+[`AGENTS.md`](AGENTS.md) says so. Both stay on your machine until you choose
+otherwise: [`company/README.md`](company/README.md) has how to share them with a team, or
+clone a company repo in their place.
+
+Inside this repo:
+
 | Folder | Holds |
 |---|---|
 | [`AGENTS.md`](AGENTS.md) | The rules every session works under. [`CLAUDE.md`](CLAUDE.md) imports it for Claude Code |
@@ -48,6 +77,73 @@ finds a bare name when it's an `.exe`.
 | [`docs/`](docs/) | Specs and longer write-ups |
 
 Each folder has a README that says what goes in it and how to add your own.
+
+## Where something new goes
+
+Each thing has one home. Start at the top of the list and stop at the first
+that fits: the higher it is, the harder it is for the agent to skip.
+
+![Seven examples drop down seven questions, one stopping at each, hardest for the agent to skip first: code goes to your code repo in projects/, a check a script can make goes to gates/ and runs in the hook and CI, a step in a job goes in that job's skill, the company to company/COMPANY.md, where things live to company/DATA.md, a topic to its steering file, and anything else to AGENTS.md.](docs/where-it-goes.gif)
+
+| If it's | It goes in |
+|---|---|
+| Code | Your code repo, cloned into [`projects/`](projects/) |
+| A check a script can make, that must always hold | A gate in [`gates/`](gates/), run by the hook and CI |
+| One step in a job the agent does | That job's skill, `skills/<job>/SKILL.md` |
+| About your company | `company/COMPANY.md` |
+| Where something lives, or how to reach it | `company/DATA.md` |
+| How you work on one topic | That topic's file in [`steering/`](steering/) |
+| Anything else | [`AGENTS.md`](AGENTS.md), the rules for every session |
+
+A second copy of a rule is worse than none. It drifts, and it still reads as
+the rule.
+
+## One file, every tool
+
+[`AGENTS.md`](AGENTS.md) is the real file, and each tool is pointed at it:
+
+| Tool | Reads | Here |
+|---|---|---|
+| Codex, and any tool that reads `AGENTS.md` | [`AGENTS.md`](AGENTS.md) | The real file |
+| Claude Code | [`CLAUDE.md`](CLAUDE.md) | `@AGENTS.md`, plus one warning for a session started in the wrong folder |
+
+Skills and agents work the same way: the real file lives in [`skills/`](skills/) or
+[`agents/`](agents/), and [`AGENTS.md`](AGENTS.md) names it so every tool can find it. For a
+tool that reads its own file, make that file a one-line pointer to
+[`AGENTS.md`](AGENTS.md), never a copy.
+
+## Rules versus enforcement
+
+[`AGENTS.md`](AGENTS.md) and [`steering/`](steering/) are context. The agent reads them and usually
+follows them. The hook and CI are enforcement: they run whatever the agent
+decided. Anything you'd hate to get wrong belongs in the second.
+
+| What the agent reads, and can skip | What checks the agent |
+|---|---|
+| [`AGENTS.md`](AGENTS.md), the rules for every session | [`scripts/check_setup.py`](scripts/check_setup.py), which says when the hook or CI is off |
+| [`steering/`](steering/), guidance by topic | [`.githooks/pre-commit`](.githooks/pre-commit), which blocks a commit holding a credential file or key, and runs the gates you add to it |
+| [`skills/`](skills/), step-by-step procedures | [CI](.github/workflows/ci.yml), which blocks a merge once its check is required |
+
+## Gates: done is a script's call
+
+A gate is a script that fails when work isn't ready. It turns "done" from
+something the agent says into something a script checks: no placeholder left
+in, every section filled, every total adding up. This skeleton ships with no
+gate of its own, because a gate belongs to a job. [`gates/README.md`](gates/README.md) has how
+to write one.
+
+One gate runs in three places, and each catches what the one before missed.
+The job's skill runs it as its last step, so the agent fixes what it names
+before you see the work. That's the cheapest catch, but an agent can skip a
+step. The hook runs it on every commit from any tool, unless the hook is off
+in that clone or someone uses `--no-verify`. CI runs it on every push, and
+once it's a required check, it's the one nobody can skip.
+
+A check earns a gate when a script can decide it, missing it costs more than
+checking it, and it has to hold even when the agent decides otherwise.
+Anything that needs judgement goes to the reviewer in
+[`agents/reviewer.md`](agents/reviewer.md) instead. Never edit a gate to make work pass. Fix
+the work.
 
 ## The loop
 
@@ -100,6 +196,25 @@ none counts as $0, and the log says so once per issue.
 Label only issues you wrote or have read. A ticket is an instruction to an
 agent that runs without anyone watching. The `loop-control` skill checks one
 before it goes on.
+
+## The flywheel, and the loop that improves it
+
+Each issue is one turn of the flywheel: Discover, Shape, Build, Validate and
+Scale, each ending at a gate, and what one turn learns starts the next.
+[`steering/operating.md`](steering/operating.md) has how the agent acts in each phase.
+
+![The main loop. Five phases on a wheel: Discover, Shape, Build, Validate, Scale. Each gate between them lights as the work passes and shows the question it asks, and the last gate starts turn two.](docs/main-loop.gif)
+
+What makes the wheel better is the smallest loop inside it: **mistake to
+rule**. When the agent gets something wrong, don't just fix the output. Write
+the rule that stops it happening again, dated, in the file that governs it:
+[`AGENTS.md`](AGENTS.md), a skill, or a gate if it has to hold. Say "learn from that"
+and the [`learn`](skills/learn/SKILL.md) skill writes it. A correction you only said out loud
+hasn't happened, because the next session never heard it. The loop feeds this
+too: what went wrong in each turn goes to `.loop/lessons.md`, and `learn` turns
+a repeated mistake into a rule.
+
+![In session 1 the agent pushes to main. You say "learn from that", and the rule is written into AGENTS.md with the date. Session 2 starts with fresh context, reads AGENTS.md, and opens a pull request instead.](docs/mistake-to-rule.gif)
 
 ## Licence
 

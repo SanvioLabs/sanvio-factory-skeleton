@@ -7,6 +7,17 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-18 · The README explains the harness, with pictures
+
+The README now covers where things live and where something new goes, how one
+`AGENTS.md` serves every tool, rules versus enforcement, gates, and the
+flywheel with the mistake-to-rule loop. Five pictures from Sanvio Factory
+come with it, each one showing only what this skeleton has.
+
+Files: `README.md`, `docs/README.md`, `docs/*.gif`, `docs/where-things-live.png`.
+
+**Do:** nothing.
+
 ## 2026-12-17 · The loop's tests can be skipped
 
 `"test_command": ""` in `loop.json` skips the loop's test step, so a team can
