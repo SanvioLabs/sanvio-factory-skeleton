@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def git(root, *args):
-    result = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True)
+    result = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, encoding="utf-8", errors="replace")
     return result.stdout.strip() if result.returncode == 0 else ""
 
 
@@ -48,7 +48,7 @@ def check_hooks(root):
 
 def check_entry(root):
     claude = root / "CLAUDE.md"
-    if (root / "AGENTS.md").is_file() and claude.is_file() and "@AGENTS.md" in claude.read_text():
+    if (root / "AGENTS.md").is_file() and claude.is_file() and "@AGENTS.md" in claude.read_text(encoding="utf-8"):
         return ("PASS", "entry: CLAUDE.md imports AGENTS.md", None)
     return ("FAIL", "entry: CLAUDE.md doesn't import AGENTS.md, so Claude Code won't load the rules",
             "Put @AGENTS.md on the first line of CLAUDE.md.")
@@ -57,7 +57,7 @@ def check_entry(root):
 def gh_api(cmd):
     """(exit code, stdout) for a gh command. gh writes an API error's JSON to stdout, so the code decides."""
     try:
-        done = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        done = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
     except (OSError, subprocess.TimeoutExpired):
         return 1, ""
     return done.returncode, done.stdout
@@ -65,7 +65,7 @@ def gh_api(cmd):
 
 def base_branch(root):
     try:
-        return json.loads((root / "loop.json").read_text()).get("base") or "main"
+        return json.loads((root / "loop.json").read_text(encoding="utf-8")).get("base") or "main"
     except (OSError, ValueError, AttributeError):
         return "main"
 
@@ -111,4 +111,6 @@ def run(root=ROOT, which=shutil.which, protection=check_protection):
 
 
 if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(errors="replace")
     sys.exit(run())

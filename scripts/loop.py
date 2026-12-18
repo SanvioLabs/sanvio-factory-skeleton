@@ -37,6 +37,8 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+# The GitHub CLI, as the loop starts it. A list, so a test can run a stand-in through Python on any platform.
+GH = ["gh"]
 
 DEFAULTS = {
     # The command that starts an agent session. The prompt arrives on stdin.
@@ -70,12 +72,64 @@ STATUS_KEEP = 20  # issues kept in status.json, newest first
 ISSUE_LIMIT = 1000
 
 
+def on_windows():
+    """Whether this is Windows. Every Windows choice below asks this, so a test can answer it."""
+    return os.name == "nt"
+
+
+def split_command(text):
+    """A command line from loop.json as a list. On Windows a backslash is part of a path, not an escape, so
+    the line splits without POSIX rules and each word loses the quotes around it."""
+    if not on_windows():
+        return shlex.split(text)
+    words = shlex.split(text, posix=False)
+    return [w[1:-1] if len(w) > 1 and w[0] == w[-1] and w[0] in "\"'" else w for w in words]
+
+
+def kernel32():
+    """Windows' kernel32, typed for pid_alive. Its own function, so a test can stand one in."""
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.windll.kernel32
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    k32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+    k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    return k32
+
+
+def pid_alive(pid):
+    """Whether a process with this pid is running. One we may not look at, another user's, counts as running.
+
+    On Windows it asks kernel32 and never calls os.kill, which there ends the process whatever the signal."""
+    if not on_windows():
+        try:
+            os.kill(pid, 0)
+        except PermissionError:
+            return True  # it exists and belongs to someone else
+        except OSError:  # ProcessLookupError among them
+            return False
+        return True
+    import ctypes
+    from ctypes import wintypes
+    k32 = kernel32()
+    handle = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return k32.GetLastError() == 5  # ERROR_ACCESS_DENIED: it exists and isn't ours
+    try:
+        code = wintypes.DWORD()
+        k32.GetExitCodeProcess(handle, ctypes.byref(code))
+        return code.value == 259  # STILL_ACTIVE
+    finally:
+        k32.CloseHandle(handle)
+
+
 def load_config(root):
     """The defaults, overlaid with loop.json at the repo root if there is one."""
     cfg = dict(DEFAULTS)
     path = Path(root) / "loop.json"
     if path.exists():
-        cfg.update(json.loads(path.read_text()))
+        cfg.update(json.loads(path.read_text(encoding="utf-8")))
     return cfg
 
 
@@ -96,7 +150,7 @@ def cost_budget(cfg):
 def with_json(cmd):
     """A claude command with --output-format json added, so it reports what it cost. Any other command,
     or a claude command that already names an output format, is left as it is."""
-    if Path(cmd[0]).name != "claude":
+    if Path(cmd[0].replace("\\", "/")).stem.lower() != "claude":
         return cmd
     if any(word == "--output-format" or word.startswith("--output-format=") for word in cmd):
         return cmd
@@ -242,13 +296,13 @@ class Loop:
         """One line per event: time, issue, step, detail. The whole monitor is tail -f."""
         who = "#{}".format(number) if number else "-"
         line = "{} {} {} {}".format(datetime.now().isoformat(timespec="seconds"), who, step, text)
-        with open(self.dir / "loop.log", "a") as handle:
+        with open(self.dir / "loop.log", "a", encoding="utf-8") as handle:
             handle.write(line + "\n")
         print(line, flush=True)
 
     def read_status(self):
         try:
-            found = json.loads((self.dir / "status.json").read_text())
+            found = json.loads((self.dir / "status.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             found = {}
         found.setdefault("queue", [])
@@ -261,8 +315,16 @@ class Loop:
         self.status["updated"] = datetime.now().isoformat(timespec="seconds")
         self.status["issues"] = self.status["issues"][:STATUS_KEEP]
         part = self.dir / "status.json.part"
-        part.write_text(json.dumps(self.status, indent=2) + "\n")
-        os.replace(part, self.dir / "status.json")
+        part.write_text(json.dumps(self.status, indent=2) + "\n", encoding="utf-8")
+        for attempt in range(10):
+            try:
+                os.replace(part, self.dir / "status.json")
+                return
+            except PermissionError:
+                # Windows refuses to replace a file another program has open, such as a monitor reading it.
+                if attempt == 9:
+                    raise
+                time.sleep(0.1)
 
     def mark(self, number, **fields):
         """Update one issue's entry and move it to the top: it's the one the loop is on."""
@@ -285,7 +347,8 @@ class Loop:
         """(exit code, combined output). A missing command or a timeout is a code, not a crash."""
         try:
             done = subprocess.run(cmd, cwd=str(cwd or self.root), input=stdin, shell=shell,
-                                  capture_output=True, text=True, timeout=timeout)
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                  timeout=timeout)
         except FileNotFoundError:
             return 127, "command not found: {}".format(cmd if shell else cmd[0])
         except subprocess.TimeoutExpired:
@@ -296,7 +359,7 @@ class Loop:
         return self.sh(["git"] + list(args), cwd=cwd)
 
     def gh(self, *args):
-        return self.sh(["gh"] + list(args))
+        return self.sh(GH + list(args))
 
     def stopped(self):
         return (self.dir / "STOP").exists()
@@ -313,7 +376,7 @@ class Loop:
         What it reports it cost is added to the current issue's spend. Under a budget, the first agent of an
         issue that reports no cost gets one BUDGET line, since the budget can't see what it spent.
         """
-        cmd = with_json(shlex.split(self.cfg[which]))
+        cmd = with_json(split_command(self.cfg[which]))
         code, out = self.sh(cmd, cwd=cwd, stdin=prompt, timeout=self.cfg["agent_timeout"])
         said, cost = reply_and_cost(out)
         number = self.current
@@ -386,7 +449,7 @@ class Loop:
         entry = "## {} #{}: {} round{}\n**What went wrong:** {}\n**What should have happened:** {}\n\n".format(
             datetime.now().strftime("%Y-%m-%d"), number, rounds, "" if rounds == 1 else "s",
             " | ".join(problems) or "the run stopped", right)
-        with open(self.dir / "lessons.md", "a") as handle:
+        with open(self.dir / "lessons.md", "a", encoding="utf-8") as handle:
             handle.write(entry)
 
     def process(self, issue):
@@ -394,7 +457,7 @@ class Loop:
         folder = self.dir / "issue-{}".format(number)
         folder.mkdir(exist_ok=True)
         (folder / "ticket.md").write_text("# #{}: {}\n\n{}\n".format(
-            number, issue["title"], issue.get("body") or ""))
+            number, issue["title"], issue.get("body") or ""), encoding="utf-8")
         self.log("DISCOVER", 'picked "{}"'.format(issue["title"]), number)
         self.current = number
         self.spent[number] = 0.0
@@ -404,7 +467,7 @@ class Loop:
         code, plan = self.agent("reader_agent", shape_prompt(issue), self.root)
         if code != 0 or not plan.strip():
             return self.block(number, "shape failed (agent exit {})".format(code))
-        (folder / "plan.md").write_text(plan)
+        (folder / "plan.md").write_text(plan, encoding="utf-8")
         self.log("SHAPE", "done plan.md", number)
 
         try:
@@ -422,8 +485,9 @@ class Loop:
             if over:
                 return self.block(number, over, rounds=round_no - 1)
 
-            last_review = (folder / "review.md").read_text() if (folder / "review.md").exists() else ""
-            last_tests = (folder / "test-output.txt").read_text() if (folder / "test-output.txt").exists() else ""
+            last_review = (folder / "review.md").read_text(encoding="utf-8") if (folder / "review.md").exists() else ""
+            last_tests = ((folder / "test-output.txt").read_text(encoding="utf-8")
+                          if (folder / "test-output.txt").exists() else "")
             code, said = self.agent("agent", build_prompt(number, plan, last_review, last_tests), tree)
             if code != 0:
                 return self.block(number, "build failed (agent exit {})".format(code))
@@ -437,9 +501,9 @@ class Loop:
 
             tcode, tout = self.sh(self.cfg["test_command"], cwd=tree, shell=True,
                                   timeout=self.cfg["test_timeout"])
-            (folder / "test-output.txt").write_text(tout[-OUTPUT_CAP:])
+            (folder / "test-output.txt").write_text(tout[-OUTPUT_CAP:], encoding="utf-8")
             diff = self.git("diff", "origin/{}...HEAD".format(self.cfg["base"]), cwd=tree)[1]
-            (folder / "diff.patch").write_text(diff[:OUTPUT_CAP])
+            (folder / "diff.patch").write_text(diff[:OUTPUT_CAP], encoding="utf-8")
 
             over = self.over_budget(number)
             if over:
@@ -449,7 +513,7 @@ class Loop:
                 self.git("checkout", "--", ".", cwd=tree)
                 self.git("clean", "-fdq", cwd=tree)
                 self.log("REVIEW", "reviewer edited files; discarded", number)
-            (folder / "review.md").write_text(review)
+            (folder / "review.md").write_text(review, encoding="utf-8")
             verdict = parse_verdict(review) if rcode == 0 else "FIX"
 
             passed = tcode == 0 and verdict == "PASS"
@@ -504,12 +568,12 @@ class Loop:
         lock = self.dir / "lock"
         if lock.exists():
             try:
-                os.kill(int(lock.read_text()), 0)
+                holder = int(lock.read_text())
+            except (ValueError, OSError):
+                holder = None
+            if holder is not None and pid_alive(holder):
                 return False
-            except PermissionError:
-                return False  # the process exists and belongs to someone else
-            except (ValueError, ProcessLookupError, OSError):
-                lock.unlink()
+            lock.unlink()
         lock.write_text(str(os.getpid()))
         return True
 
@@ -561,6 +625,10 @@ def main(argv=None):
     run.add_argument("--dry-run", action="store_true", help="say which issue it would take, then exit")
     sub.add_parser("stop", help="ask a running loop to stop after its current step")
     args = parser.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):
+        # A console that can't show a character, such as Windows' cp1252, prints a ? instead of stopping the loop.
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
 
     loop = Loop()
     if args.command == "stop":

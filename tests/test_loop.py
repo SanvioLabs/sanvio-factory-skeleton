@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
@@ -154,6 +155,11 @@ elif args[:2] == ["issue", "comment"] and os.path.exists(os.path.join(state, "co
 """
 
 
+def exists_command(name):
+    """A test_command that exits 0 when name exists, in cmd.exe and a POSIX shell alike."""
+    return '"{}" -c "import os, sys; sys.exit(0 if os.path.exists(\'{}\') else 1)"'.format(sys.executable, name)
+
+
 def git(cwd, *args):
     return subprocess.run(["git", "-C", str(cwd)] + list(args), capture_output=True, text=True, check=True)
 
@@ -180,17 +186,21 @@ class TestAPass(unittest.TestCase):
         git(self.work, "add", "-A")
         git(self.work, "commit", "-q", "-m", "init")
         git(self.work, "push", "-q", "-u", "origin", "main")
-        agent = "{} {}".format(sys.executable, bin_dir / "agent")
-        self.cfg = dict(loop.DEFAULTS, agent=agent, reader_agent=agent, test_command="test -f feature.txt",
+        agent = '"{}" "{}"'.format(sys.executable, bin_dir / "agent")
+        self.cfg = dict(loop.DEFAULTS, agent=agent, reader_agent=agent, test_command=exists_command("feature.txt"),
                         max_rounds=2, poll_seconds=0, worktree_dir=str(tmp / "trees"))
         (self.state / "issues.json").write_text(json.dumps([issue(12)]))
         (self.state / "verdict").write_text("PASS")
         os.environ["LOOP_TEST_STATE"] = str(self.state)
-        self.old_path = os.environ["PATH"]
-        os.environ["PATH"] = str(bin_dir) + os.pathsep + self.old_path
+        self.gh = mock.patch.object(loop, "GH", [sys.executable, str(bin_dir / "gh")])
+        self.gh.start()
+        # The stand-ins read and print UTF-8, as gh and claude do, whatever this machine's locale is.
+        self.utf8 = mock.patch.dict(os.environ, {"PYTHONUTF8": "1"})
+        self.utf8.start()
 
     def tearDown(self):
-        os.environ["PATH"] = self.old_path
+        self.gh.stop()
+        self.utf8.stop()
         os.environ.pop("LOOP_TEST_STATE", None)
         self.tmp.cleanup()
 
@@ -318,7 +328,7 @@ class TestAPass(unittest.TestCase):
         self.assertEqual(remote, "")
 
     def test_failing_tests_block_even_when_the_reviewer_says_pass(self):
-        self.cfg["test_command"] = "test -f never-exists.txt"
+        self.cfg["test_command"] = exists_command("never-exists.txt")
         self.go()
         self.assertEqual(self.lines()[-1].split()[2], "BLOCKED")
         self.assertIn("tests failed", "\n".join(self.lines()))
@@ -339,18 +349,10 @@ class TestAPass(unittest.TestCase):
         self.assertEqual(default, Path.home() / ".sanvio-loop" / "work")
 
     def test_a_lock_held_by_another_users_process_is_respected(self):
-        original = os.kill
-
-        def kill(pid, sig):
-            raise PermissionError()
-
-        os.kill = kill
-        try:
-            (self.work / ".loop").mkdir(exist_ok=True)
-            (self.work / ".loop" / "lock").write_text("1")
+        (self.work / ".loop").mkdir(exist_ok=True)
+        (self.work / ".loop" / "lock").write_text("1")
+        with mock.patch.object(loop, "pid_alive", return_value=True):
             self.assertEqual(self.go(), 1)
-        finally:
-            os.kill = original
 
     def test_dry_run_names_the_issue_and_starts_no_agent(self):
         self.go(dry_run=True)
@@ -448,6 +450,94 @@ class TestAPass(unittest.TestCase):
         self.assertIn("ended without finishing", rows[7]["note"])
         self.assertEqual(rows[8]["state"], "pr")
         self.assertIn("#7", "\n".join(l for l in self.lines() if l.split()[2] == "ERROR"))
+
+    def test_agent_output_that_isnt_ascii_is_kept_whole(self):
+        # As gh prints it: UTF-8, not escaped.
+        title = "Caf\u00e9 \u2019quotes\u2019 \U0001F680"
+        (self.state / "issues.json").write_text(json.dumps([issue(12, title=title)], ensure_ascii=False),
+                                                encoding="utf-8")
+        self.assertEqual(self.go(), 0)
+        ticket = (self.work / ".loop" / "issue-12" / "ticket.md").read_text(encoding="utf-8")
+        self.assertIn("Caf\u00e9 \u2019quotes\u2019 \U0001F680", ticket)
+        self.assertIn("Caf\u00e9", (self.work / ".loop" / "loop.log").read_text(encoding="utf-8"))
+
+
+class TestPlatform(unittest.TestCase):
+    """The parts that differ on Windows, tested on every platform with the platform answered for them."""
+
+    def test_on_windows_a_command_keeps_its_backslashes_and_loses_its_quotes(self):
+        with mock.patch.object(loop, "on_windows", return_value=True):
+            self.assertEqual(loop.split_command('"C:\\Program Files\\Claude\\claude.exe" -p --model x'),
+                             ["C:\\Program Files\\Claude\\claude.exe", "-p", "--model", "x"])
+            self.assertEqual(loop.split_command("C:\\tools\\agent.exe -p"), ["C:\\tools\\agent.exe", "-p"])
+
+    def test_on_posix_a_command_splits_as_a_shell_would(self):
+        with mock.patch.object(loop, "on_windows", return_value=False):
+            self.assertEqual(loop.split_command("claude -p --allowedTools 'Bash(git diff:*)'"),
+                             ["claude", "-p", "--allowedTools", "Bash(git diff:*)"])
+
+    def test_claude_is_asked_for_json_whatever_its_extension(self):
+        self.assertEqual(loop.with_json(["claude.exe", "-p"])[-2:], ["--output-format", "json"])
+        self.assertEqual(loop.with_json(["C:\\bin\\Claude.EXE", "-p"])[-2:], ["--output-format", "json"])
+
+    def test_on_windows_pid_alive_asks_kernel32_and_never_calls_os_kill(self):
+        class Kernel32:
+            def __init__(self, handle, code, error=0):
+                self.handle, self.code, self.error, self.closed = handle, code, error, False
+
+            def OpenProcess(self, access, inherit, pid):
+                return self.handle
+
+            def GetExitCodeProcess(self, handle, ref):
+                ref._obj.value = self.code
+
+            def GetLastError(self):
+                return self.error
+
+            def CloseHandle(self, handle):
+                self.closed = True
+
+        def no_kill(*args):
+            raise AssertionError("os.kill ends the process on Windows")
+
+        with mock.patch.object(loop, "on_windows", return_value=True), mock.patch.object(loop.os, "kill", no_kill):
+            running = Kernel32(handle=7, code=259)
+            with mock.patch.object(loop, "kernel32", return_value=running):
+                self.assertTrue(loop.pid_alive(42))
+            self.assertTrue(running.closed)
+            exited = Kernel32(handle=7, code=0)
+            with mock.patch.object(loop, "kernel32", return_value=exited):
+                self.assertFalse(loop.pid_alive(42))
+            self.assertTrue(exited.closed)
+            with mock.patch.object(loop, "kernel32", return_value=Kernel32(handle=0, code=0, error=87)):
+                self.assertFalse(loop.pid_alive(42))
+            with mock.patch.object(loop, "kernel32", return_value=Kernel32(handle=0, code=0, error=5)):
+                self.assertTrue(loop.pid_alive(42))
+
+    def test_on_posix_pid_alive_asks_os_kill(self):
+        with mock.patch.object(loop, "on_windows", return_value=False):
+            self.assertTrue(loop.pid_alive(os.getpid()))
+            with mock.patch.object(loop.os, "kill", side_effect=ProcessLookupError):
+                self.assertFalse(loop.pid_alive(42))
+            with mock.patch.object(loop.os, "kill", side_effect=PermissionError):
+                self.assertTrue(loop.pid_alive(42))
+
+    def test_a_status_file_held_open_by_a_reader_is_written_once_it_lets_go(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            runner = loop.Loop(tmp, dict(loop.DEFAULTS))
+            real = os.replace
+            tries = []
+
+            def busy_once(src, dst):
+                tries.append(dst)
+                if len(tries) == 1:
+                    raise PermissionError("in use")
+                return real(src, dst)
+
+            with mock.patch.object(loop.os, "replace", busy_once), mock.patch.object(loop.time, "sleep"):
+                runner.save_status(queue=[])
+            self.assertEqual(len(tries), 2)
+            self.assertEqual(json.loads(Path(tmp, ".loop", "status.json").read_text())["queue"], [])
 
 if __name__ == "__main__":
     unittest.main()
