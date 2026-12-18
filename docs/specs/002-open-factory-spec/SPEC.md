@@ -1,6 +1,6 @@
 ---
 id: SPEC-002
-status: draft
+status: ready
 created: 2026-12-17
 updated: 2026-12-17
 owner: Pat
@@ -150,7 +150,7 @@ None identified for this spec. No model is called.
 
 | ID | Requirement |
 |---|---|
-| NFR-001 | `export` needs the standard library only. |
+| NFR-001 | `export` needs the standard library only. `import` needs PyYAML and nothing else (Q1). |
 | NFR-002 | Each direction finishes in under 5 seconds on a factory with 50 skills. |
 
 ## Constraints
@@ -171,14 +171,13 @@ None identified for this spec. No model is called.
 
 ## Open Questions
 
-- [ ] Q1. Python has no YAML reader in its standard library. Import needs one.
-  (a) Import runs with PyYAML through `uv run --with pyyaml`, export stays
-  standard library (recommended); (b) a small reader for the subset the schemas
-  use; (c) accept only trees whose YAML is also JSON. (ask: Pat)
-- [ ] Q2. Schema validation needs a JSON Schema library. (a) Only the tests
-  and CI validate, with `jsonschema` pinned there (recommended); (b) `export`
-  validates every time, needing the library at run time. (ask: Pat)
-- [ ] Q3. Name the export `x-sanvio` (recommended) or `x-sanvio-factory`?
-  (ask: Pat)
-- [ ] Q4. Does this ship in the skeleton (recommended: it's where the layout is
-  smallest), the full factory, or both? (ask: Pat)
+None open. Pat ruled all four on 2026-12-17, each as recommended, and set the spec `ready` the same day:
+
+- [x] Q1. Python has no YAML reader in its standard library. **Import runs with
+  PyYAML through `uv run --with pyyaml`; export writes YAML itself and stays
+  standard library.** The loop keeps no dependencies.
+- [x] Q2. **Only the tests and CI validate exports against the spec's JSON
+  Schemas**, with `jsonschema` pinned there. `export` needs nothing extra.
+- [x] Q3. **The extension key is `x-sanvio`.**
+- [x] Q4. **It ships in the skeleton first**, and is ported to the full factory
+  after.
