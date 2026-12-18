@@ -22,7 +22,9 @@ command and what it should print. One line each. -->
 
 ## Out of scope
 
-<!-- What this issue doesn't change, so nobody does it on the way past. -->
+<!-- What this issue doesn't change, so nobody does it on the way past. The
+CHANGELOG.md entry and a folder README's row for a new file are always in
+scope (AGENTS.md, Changing the factory), so don't list them here. -->
 
 - 
 

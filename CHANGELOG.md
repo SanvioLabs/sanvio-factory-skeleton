@@ -7,6 +7,19 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-18 · The changelog entry is part of every change, whatever the ticket says
+
+[`AGENTS.md`](AGENTS.md) now says that a change's `CHANGELOG.md` entry, and a
+folder README's row for a file it adds, are always in scope: a ticket's *Out
+of scope* never excludes them. Before, a ticket that said "every other file is
+out" and the rule that asks for a changelog entry disagreed, and the agent had
+to pick one. The issue template says the same.
+
+Files: `AGENTS.md`, `.github/ISSUE_TEMPLATE/loop-task.md`.
+
+**Do:** nothing. A ticket no longer needs wording such as "plus whatever this
+repo's rules require".
+
 ## 2026-12-18 · An agent no longer outlives the loop that started it
 
 Each agent and test command now runs in a process group of its own. A
