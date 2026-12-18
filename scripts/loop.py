@@ -373,13 +373,20 @@ def pr_comment(url, rounds, tested=True):
         "the tests and the review passed" if tested else "no tests ran, and only the review passed")
 
 
-def block_comment(number, why, rounds, cfg):
+# What a blocked issue's comment says to fix before it's tried again: the ticket, for a change that kept failing;
+# the budget, for one that spent it; the machine, for anything that stopped before the work could be judged.
+FIX_TICKET = "fix the ticket (usually the Done means)"
+FIX_BUDGET = "raise max_issue_cost_usd in loop.json, or split the issue so one run spends less"
+FIX_MACHINE = "fix what stopped it on the machine that ran it (its log is .loop/loop.log)"
+
+
+def block_comment(number, why, rounds, cfg, fix=FIX_TICKET):
     """Why it stopped and how to put it back. The reason is the loop's own words, never agent output."""
     took = " after {} round{}".format(rounds, "" if rounds == 1 else "s") if rounds else ""
     return ("The loop stopped on this issue{took}: {why}. The plan, test output and review are in "
-            ".loop/issue-{n}/ on the machine that ran it. To try again, fix the ticket (usually the "
-            "Done means), take {blocked} off and put {ready} back.").format(
-        took=took, why=why, n=number, blocked=cfg["blocked_label"], ready=cfg["ready_label"])
+            ".loop/issue-{n}/ on the machine that ran it. To try again, {fix}, then take {blocked} off and put "
+            "{ready} back.").format(
+        took=took, why=why, n=number, fix=fix, blocked=cfg["blocked_label"], ready=cfg["ready_label"])
 
 
 class Loop:
@@ -564,12 +571,12 @@ class Loop:
         if code != 0:
             self.log("ERROR", "could not comment on the issue: " + out.strip()[:200], number)
 
-    def block(self, number, why, rounds=None):
+    def block(self, number, why, rounds=None, fix=FIX_TICKET):
         """Take the issue off the queue: drop the ready label first, then mark it blocked."""
         self.gh("issue", "edit", str(number), "--remove-label", self.cfg["ready_label"])
         self.gh("issue", "edit", str(number), "--add-label", self.cfg["blocked_label"])
         self.log("BLOCKED", why, number)
-        self.comment(number, block_comment(number, why, rounds, self.cfg))
+        self.comment(number, block_comment(number, why, rounds, self.cfg, fix))
         self.mark(number, state="blocked", note=why)
 
     def lesson(self, number, rounds, problems, passed):
@@ -596,14 +603,14 @@ class Loop:
 
         code, plan = self.agent("reader_agent", shape_prompt(issue), self.root)
         if code != 0 or not plan.strip():
-            return self.block(number, "shape failed (agent exit {})".format(code))
+            return self.block(number, "shape failed (agent exit {})".format(code), fix=FIX_MACHINE)
         (folder / "plan.md").write_text(plan, encoding="utf-8")
         self.log("SHAPE", "done plan.md", number)
 
         try:
             tree, branch = self.worktree(number)
         except RuntimeError as err:
-            return self.block(number, str(err))
+            return self.block(number, str(err), fix=FIX_MACHINE)
 
         problems = []
         for round_no in range(1, self.cfg["max_rounds"] + 1):
@@ -613,14 +620,14 @@ class Loop:
             self.mark(number, step="BUILD", round=round_no)
             over = self.over_budget(number)
             if over:
-                return self.block(number, over, rounds=round_no - 1)
+                return self.block(number, over, rounds=round_no - 1, fix=FIX_BUDGET)
 
             last_review = (folder / "review.md").read_text(encoding="utf-8") if (folder / "review.md").exists() else ""
             last_tests = ((folder / "test-output.txt").read_text(encoding="utf-8")
                           if (folder / "test-output.txt").exists() else "")
             code, said = self.agent("agent", build_prompt(number, plan, last_review, last_tests), tree)
             if code != 0:
-                return self.block(number, "build failed (agent exit {})".format(code))
+                return self.block(number, "build failed (agent exit {})".format(code), fix=FIX_MACHINE)
             self.git("add", "-A", cwd=tree)
             changed = self.git("diff", "--cached", "--name-only", cwd=tree)[1].split()
             if changed:
@@ -640,7 +647,7 @@ class Loop:
 
             over = self.over_budget(number)
             if over:
-                return self.block(number, over, rounds=round_no)
+                return self.block(number, over, rounds=round_no, fix=FIX_BUDGET)
             rcode, review = self.agent("reader_agent", review_prompt(plan, diff, tout or "(no output)", tcode), tree)
             if self.git("status", "--porcelain", cwd=tree)[1].strip():
                 self.git("checkout", "--", ".", cwd=tree)
@@ -672,12 +679,12 @@ class Loop:
             return self.log("SCALE", "skipped: issue is {}, no pull request opened".format(state.strip().lower()), number)
         code, out = self.git("push", "-q", "-u", "origin", branch)
         if code != 0:
-            return self.block(number, "push failed: " + out.strip()[:200])
+            return self.block(number, "push failed: " + out.strip()[:200], fix=FIX_MACHINE)
         body = pr_body(number, self.tested())
         code, out = self.gh("pr", "create", "--base", self.cfg["base"], "--head", branch,
                             "--title", "{} (#{})".format(issue["title"], number), "--body", body)
         if code != 0:
-            return self.block(number, "could not open the pull request: " + out.strip()[:200])
+            return self.block(number, "could not open the pull request: " + out.strip()[:200], fix=FIX_MACHINE)
         self.gh("issue", "edit", str(number), "--remove-label", self.cfg["ready_label"])
         url = out.strip().splitlines()[-1]
         self.log("SCALE", "PR opened " + url, number)

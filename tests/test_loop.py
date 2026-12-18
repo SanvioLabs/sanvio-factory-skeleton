@@ -126,6 +126,8 @@ prompt = sys.stdin.read()
 state = os.environ["LOOP_TEST_STATE"]
 out = []
 if "You are planning" in prompt:
+    if os.path.exists(os.path.join(state, "fail-plan")):
+        sys.exit(3)
     out.append("Plan: add feature.txt.")
 elif "You are the reviewer" in prompt:
     if os.path.exists(os.path.join(state, "reviewer-edits")):
@@ -446,6 +448,23 @@ class TestAPass(unittest.TestCase):
         row = self.status()["issues"][0]
         self.assertEqual((row["state"], row["cost_usd"]), ("blocked", 1.2))
         self.assertFalse((self.work / ".loop" / "issue-12" / "review.md").exists())
+        comment = self.comments()[-1]
+        self.assertIn("To try again, raise max_issue_cost_usd in loop.json, or split the issue so one run "
+                      "spends less, then take loop:blocked off and put loop-ready back.", comment)
+        self.assertNotIn("Done means", comment)
+
+    def test_each_kind_of_block_says_what_to_fix_before_trying_again(self):
+        ticket = loop.block_comment(4, "still failing after 5 rounds", 5, CFG)
+        self.assertIn("To try again, fix the ticket (usually the Done means), then take loop:blocked off", ticket)
+        machine = loop.block_comment(4, "build failed (agent exit 1)", None, CFG, fix=loop.FIX_MACHINE)
+        self.assertIn("To try again, fix what stopped it on the machine that ran it (its log is "
+                      ".loop/loop.log), then take loop:blocked off", machine)
+        self.assertNotIn("Done means", machine)
+
+    def test_an_agent_that_fails_blocks_with_the_machine_to_fix_not_the_ticket(self):
+        (self.state / "fail-plan").write_text("")
+        self.go()
+        self.assertIn("fix what stopped it on the machine that ran it", self.comments()[-1])
 
     def test_with_no_budget_the_cost_is_recorded_and_nothing_stops(self):
         (self.state / "cost").write_text("0.60")
