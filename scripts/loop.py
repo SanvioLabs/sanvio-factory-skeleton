@@ -45,7 +45,8 @@ DEFAULTS = {
     "agent": "claude -p --permission-mode acceptEdits",
     # The agent that plans and reviews. It is told not to edit, and any edit is thrown away.
     "reader_agent": "claude -p",
-    # Run by this script, never by the agent, so the agent can't grade its own work.
+    # Run by this script, never by the agent, so the agent can't grade its own work. Empty skips the tests: a round
+    # then passes on the reviewer alone, and the log, status.json and the pull request say it's untested.
     "test_command": "python3 -m unittest discover -s tests",
     "base": "main",
     "ready_label": "loop-ready",
@@ -247,6 +248,17 @@ def build_prompt(number, plan, review="", tests=""):
 
 
 def review_prompt(plan, diff, tests, code):
+    """The reviewer's prompt. code is the tests' exit code, or None when test_command is empty and none ran."""
+    if code is None:
+        return (
+            "You are the reviewer, in a fresh context. Do not edit any file.\n"
+            "Below are the plan and the diff. No tests ran: this factory's test_command is empty, so you are "
+            "the only check. Say whether the change does what the plan asks, and list the problems that "
+            "matter, most important first, one line each.\n"
+            "Your last line must be exactly VERDICT: PASS or VERDICT: FIX. PASS only if the diff matches "
+            "the plan.\n\n"
+            "PLAN:\n{plan}\n\nDIFF:\n{diff}\n"
+        ).format(plan=plan.strip(), diff=tail(diff, 60_000))
     return (
         "You are the reviewer, in a fresh context. Do not edit any file.\n"
         "Below are the plan, the diff, and the test output (the tests exited {code}). Say "
@@ -258,15 +270,20 @@ def review_prompt(plan, diff, tests, code):
     ).format(code=code, plan=plan.strip(), diff=tail(diff, 60_000), tests=tail(tests))
 
 
-def pr_body(number):
+UNTESTED = "Untested: test_command is empty, so no tests ran and only the reviewer checked this change."
+
+
+def pr_body(number, tested=True):
     """Closes the issue when the pull request merges into the default branch."""
-    return ("Closes #{n}.\n\nOpened by the loop. Plan, test output and review are in "
-            ".loop/issue-{n}/ on the machine that ran it.\n").format(n=number)
+    return ("Closes #{n}.\n\n{untested}Opened by the loop. Plan, test output and review are in "
+            ".loop/issue-{n}/ on the machine that ran it.\n").format(
+        n=number, untested="" if tested else "**" + UNTESTED + "**\n\n")
 
 
-def pr_comment(url, rounds):
-    return "The loop opened {} after {} round{}: the tests and the review passed. It doesn't merge; a person does.".format(
-        url, rounds, "" if rounds == 1 else "s")
+def pr_comment(url, rounds, tested=True):
+    return "The loop opened {} after {} round{}: {}. It doesn't merge; a person does.".format(
+        url, rounds, "" if rounds == 1 else "s",
+        "the tests and the review passed" if tested else "no tests ran, and only the review passed")
 
 
 def block_comment(number, why, rounds, cfg):
@@ -388,6 +405,10 @@ class Loop:
             self.log("BUDGET", "{} reported no cost, so max_issue_cost_usd can't see its spend".format(which), number)
         return code, said
 
+    def tested(self):
+        """Whether the loop runs tests: test_command set to something other than blanks."""
+        return bool((self.cfg.get("test_command") or "").strip())
+
     def over_budget(self, number):
         """Why the issue's next agent must not start, or None when it may."""
         limit = cost_budget(self.cfg)[0]
@@ -499,8 +520,11 @@ class Loop:
                 round_no, len(changed), "" if len(changed) == 1 else "s"), number)
             self.mark(number, step="VALIDATE")
 
-            tcode, tout = self.sh(self.cfg["test_command"], cwd=tree, shell=True,
-                                  timeout=self.cfg["test_timeout"])
+            if self.tested():
+                tcode, tout = self.sh(self.cfg["test_command"], cwd=tree, shell=True,
+                                      timeout=self.cfg["test_timeout"])
+            else:
+                tcode, tout = None, "No tests ran: test_command is empty.\n"
             (folder / "test-output.txt").write_text(tout[-OUTPUT_CAP:], encoding="utf-8")
             diff = self.git("diff", "origin/{}...HEAD".format(self.cfg["base"]), cwd=tree)[1]
             (folder / "diff.patch").write_text(diff[:OUTPUT_CAP], encoding="utf-8")
@@ -516,10 +540,11 @@ class Loop:
             (folder / "review.md").write_text(review, encoding="utf-8")
             verdict = parse_verdict(review) if rcode == 0 else "FIX"
 
-            passed = tcode == 0 and verdict == "PASS"
+            passed = tcode in (0, None) and verdict == "PASS"
+            tests = "passed" if tcode == 0 else "skipped" if tcode is None else "failed ({})".format(tcode)
             self.log("VALIDATE", "round {} tests {} review {}".format(
-                round_no, "passed" if tcode == 0 else "failed ({})".format(tcode), verdict), number)
-            self.mark(number, tests="passed" if tcode == 0 else "failed ({})".format(tcode), review=verdict)
+                round_no, tests, verdict), number)
+            self.mark(number, tests=tests, review=verdict)
             if passed:
                 return self.scale(issue, branch, round_no, problems)
             problems.append("round {}: {}".format(
@@ -539,7 +564,7 @@ class Loop:
         code, out = self.git("push", "-q", "-u", "origin", branch)
         if code != 0:
             return self.block(number, "push failed: " + out.strip()[:200])
-        body = pr_body(number)
+        body = pr_body(number, self.tested())
         code, out = self.gh("pr", "create", "--base", self.cfg["base"], "--head", branch,
                             "--title", "{} (#{})".format(issue["title"], number), "--body", body)
         if code != 0:
@@ -548,7 +573,7 @@ class Loop:
         url = out.strip().splitlines()[-1]
         self.log("SCALE", "PR opened " + url, number)
         self.mark(number, state="pr", pr=url)
-        self.comment(number, pr_comment(url, rounds))
+        self.comment(number, pr_comment(url, rounds, self.tested()))
         if problems:
             self.lesson(number, rounds, problems, passed=True)
 

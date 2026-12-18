@@ -54,6 +54,19 @@ def check_entry(root):
             "Put @AGENTS.md on the first line of CLAUDE.md.")
 
 
+def check_tests(root):
+    """Whether the loop runs tests. Empty test_command is allowed, and it means the reviewer is the only check."""
+    try:
+        found = json.loads((root / "loop.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        found = {}
+    command = found.get("test_command", "default") if isinstance(found, dict) else "default"
+    if isinstance(command, str) and not command.strip():
+        return ("WARN", "tests: test_command is empty, so the loop runs no tests and a round passes on the "
+                        "review alone", "Set test_command in loop.json once your project has tests.")
+    return ("PASS", "tests: the loop runs test_command each round", None)
+
+
 def gh_api(cmd):
     """(exit code, stdout) for a gh command. gh writes an API error's JSON to stdout, so the code decides."""
     try:
@@ -101,7 +114,7 @@ def check_protection(base, run=gh_api):
 
 
 def run(root=ROOT, which=shutil.which, protection=check_protection):
-    results = [check_python(), check_tools(which), check_hooks(root), check_entry(root),
+    results = [check_python(), check_tools(which), check_hooks(root), check_entry(root), check_tests(root),
                protection(base_branch(root))]
     for status, line, fix in results:
         print("{:4}  {}".format(status, line))

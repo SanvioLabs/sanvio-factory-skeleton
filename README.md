@@ -79,11 +79,17 @@ Settings go in a `loop.json` at the root. Every key is optional:
 |---|---|
 | `agent` | `claude -p --permission-mode acceptEdits` |
 | `reader_agent` | `claude -p` |
-| `test_command` | `python3 -m unittest discover -s tests` |
+| `test_command` | `python3 -m unittest discover -s tests`. Empty (`""`) skips the tests |
 | `base` | `main` |
 | `max_rounds` | `5` |
 | `max_issue_cost_usd` | `0` (no budget) |
 | `agent_timeout`, `test_timeout` | `1800` seconds each |
+
+**Skipping the tests.** Set `"test_command": ""` to start before your project
+has tests, or while they're too slow to run every round. A round then passes
+on the reviewer alone. The log says `tests skipped`, `status.json` says
+`skipped`, and the pull request and the issue comment both say the change is
+untested. The setup check warns while it's empty. Tests stay on by default.
 
 **Set a budget.** `max_issue_cost_usd` is the most one issue may spend, added
 up from what each agent reports. It's checked before each agent starts, so an
