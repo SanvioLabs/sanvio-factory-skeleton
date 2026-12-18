@@ -7,6 +7,18 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-17 · The loop's tests can be skipped
+
+`"test_command": ""` in `loop.json` skips the loop's test step, so a team can
+start before its project has tests. A round then passes on the reviewer
+alone, and the reviewer is told no tests ran. The log, `status.json`, the pull
+request and the issue comment all say the change is untested, and
+`scripts/check_setup.py` warns while it's empty. Tests stay on by default.
+
+Files: `scripts/loop.py`, `scripts/check_setup.py`, `tests/`, `README.md`, `skills/loop-control/SKILL.md`.
+
+**Do:** nothing.
+
 ## 2026-12-17 · Tested on Linux, macOS and Windows
 
 CI runs the whole suite on Ubuntu (Python 3.9 and 3.13), macOS and Windows.

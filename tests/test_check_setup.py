@@ -54,6 +54,16 @@ class CheckSetupTest(unittest.TestCase):
         self.assertIn("FAIL  tools: gh not found", out)
 
 
+    def test_an_empty_test_command_warns_that_rounds_pass_on_the_review_alone(self):
+        subprocess.run(["git", "-C", str(self.root), "config", "core.hooksPath", ".githooks"], check=True)
+        (self.root / "loop.json").write_text(json.dumps({"test_command": ""}))
+        code, out = self.run_check()
+        self.assertEqual(code, 0, out)
+        self.assertIn("WARN  tests: test_command is empty", out)
+
+    def test_a_set_test_command_passes(self):
+        self.assertEqual(check_setup.check_tests(self.root)[0], "PASS")
+
 class ProtectionTest(unittest.TestCase):
     """check_protection() asks gh what the base branch requires, through a stand-in runner."""
 
