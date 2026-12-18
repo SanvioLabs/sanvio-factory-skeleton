@@ -381,20 +381,30 @@ class TestAPass(unittest.TestCase):
         self.assertEqual(self.go(), 1)
         self.assertFalse((self.work / ".loop" / "loop.log").exists())
 
-    def test_a_checkout_taken_again_starts_from_its_last_commit(self):
-        # A run that died mid-build left half-finished edits: nobody saw them finish, so none of them stay.
+    def dirty_checkout(self):
         self.go()
         runner = loop.Loop(self.work, self.cfg)
         tree, _ = runner.worktree(12)
         committed = git(tree, "rev-parse", "HEAD").stdout
         (tree / "feature.txt").write_text("half written")
         (tree / "stray.txt").write_text("left over")
-        again, _ = runner.worktree(12)
-        self.assertEqual(again, tree)
+        return runner, tree, committed
+
+    def test_an_interrupted_issues_checkout_goes_back_to_its_last_commit(self):
+        # A run that died mid-build left half-finished edits: nobody saw them finish, so none of them stay.
+        runner, tree, committed = self.dirty_checkout()
+        runner.mark(12, state="working", step="BUILD", round=1)
+        runner.recover()
         self.assertEqual(git(tree, "status", "--porcelain").stdout, "")
         self.assertEqual(git(tree, "rev-parse", "HEAD").stdout, committed)
-        self.assertIn("#12 ERROR discarded edits nobody committed in issue-12's checkout",
+        self.assertIn("#12 ERROR discarded the edits nobody committed in issue-12's checkout",
                       (self.work / ".loop" / "loop.log").read_text())
+
+    def test_a_checkout_an_issue_that_ended_cleanly_left_keeps_a_persons_edits(self):
+        runner, tree, _ = self.dirty_checkout()
+        runner.recover()
+        self.assertIn("stray.txt", git(tree, "status", "--porcelain").stdout)
+        self.assertEqual((tree / "feature.txt").read_text(), "half written")
 
     def test_a_stale_lock_is_replaced(self):
         (self.work / ".loop").mkdir(exist_ok=True)

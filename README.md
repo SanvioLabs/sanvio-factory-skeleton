@@ -175,8 +175,9 @@ waiting on ends with it, along with anything that started. A run that dies
 outright, from `kill -9` or a power cut, can't do that, so it records the
 agent it's running in `.loop/child`. The next run ends that agent first, if it's
 still the same process, so nothing keeps editing the checkout. The issue keeps
-its label and is taken again, from its branch's last commit: edits nobody
-committed are discarded, and the log says so.
+its label and is taken again, from its branch's last commit: the edits that
+run left uncommitted are discarded, and the log says so. A checkout an issue
+that ended cleanly left behind keeps any change you made in it.
 
 Settings go in a `loop.json` at the root. Every key is optional:
 
