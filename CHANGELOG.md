@@ -7,6 +7,19 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-18 · A blocked issue's comment says what to fix
+
+The comment on a blocked issue now names the right thing to change before it's
+tried again. A change that kept failing still says to fix the ticket. One that
+went over `max_issue_cost_usd` says to raise the budget or split the issue.
+One stopped by an agent that failed, a checkout, a push or GitHub says to fix
+what stopped it on the machine, whose log is `.loop/loop.log`. Before, every
+block said to fix the ticket's Done means.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** nothing.
+
 ## 2026-12-18 · The changelog entry is part of every change, whatever the ticket says
 
 [`AGENTS.md`](AGENTS.md) now says that a change's `CHANGELOG.md` entry, and a
