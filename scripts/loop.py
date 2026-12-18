@@ -1,0 +1,642 @@
+#!/usr/bin/env python3
+"""The loop: take a ready issue, plan it, build it, check it, open a pull request.
+
+Usage:
+    python3 scripts/loop.py run [--once] [--issue N] [--dry-run]
+    python3 scripts/loop.py stop
+
+One pass is one turn of the flywheel:
+
+    Discover  pick the next open issue labelled loop-ready
+    Shape     a fresh agent writes the smallest plan that would count
+    Build     a fresh agent makes the change in a git worktree
+    Validate  this script runs your tests, a second fresh agent reviews the diff
+    Scale     on PASS open a pull request, note what went wrong, take the next one
+
+Build and Validate repeat up to max_rounds. Then the issue is labelled
+loop:blocked and the loop moves on without it.
+
+Watch it with:  tail -f .loop/loop.log
+The same state, for a tool to read, is in .loop/status.json: what's waiting, what each
+issue is on, and how its last round went.
+Everything a round produced is in .loop/issue-N/. Checkouts live outside the clone, in
+~/.sanvio-loop/. It never merges.
+Standard library only; needs git and the gh CLI, signed in.
+"""
+import argparse
+import json
+import math
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+# The GitHub CLI, as the loop starts it. A list, so a test can run a stand-in through Python on any platform.
+GH = ["gh"]
+
+DEFAULTS = {
+    # The command that starts an agent session. The prompt arrives on stdin.
+    "agent": "claude -p --permission-mode acceptEdits",
+    # The agent that plans and reviews. It is told not to edit, and any edit is thrown away.
+    "reader_agent": "claude -p",
+    # Run by this script, never by the agent, so the agent can't grade its own work.
+    "test_command": "python3 -m unittest discover -s tests",
+    "base": "main",
+    "ready_label": "loop-ready",
+    "blocked_label": "loop:blocked",
+    "max_rounds": 5,
+    # Dollars one run of an issue may spend, summed over what its agents report as their cost. Checked
+    # before each agent starts: once a run is over, the issue is blocked. It can go over by one agent's
+    # spend. 0 means no budget. Only an agent that reports its cost is counted (claude does).
+    "max_issue_cost_usd": 0,
+    "agent_timeout": 1800,
+    "test_timeout": 1800,
+    "poll_seconds": 60,
+    # Where the build checkouts go. Empty means ~/.sanvio-loop/<this folder's name>. Keep it outside the
+    # clone: an agent started in a nested folder loads this repo's CLAUDE.md too, which tells it to stop.
+    "worktree_dir": "",
+}
+
+VERDICT = re.compile(r"^\s*VERDICT:\s*(PASS|FIX)\s*$", re.I | re.M)
+OUTPUT_CAP = 100_000
+STATUS_KEEP = 20  # issues kept in status.json, newest first
+# How many ready issues one look at GitHub may return. Only labelled issues are asked for, so this is a ceiling
+# on the queue, not on the repo: gh's default of 30, or the 50 this once asked for, let an old ready issue in a
+# busy repo go unseen.
+ISSUE_LIMIT = 1000
+
+
+def on_windows():
+    """Whether this is Windows. Every Windows choice below asks this, so a test can answer it."""
+    return os.name == "nt"
+
+
+def split_command(text):
+    """A command line from loop.json as a list. On Windows a backslash is part of a path, not an escape, so
+    the line splits without POSIX rules and each word loses the quotes around it."""
+    if not on_windows():
+        return shlex.split(text)
+    words = shlex.split(text, posix=False)
+    return [w[1:-1] if len(w) > 1 and w[0] == w[-1] and w[0] in "\"'" else w for w in words]
+
+
+def kernel32():
+    """Windows' kernel32, typed for pid_alive. Its own function, so a test can stand one in."""
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.windll.kernel32
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    k32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+    k32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    return k32
+
+
+def pid_alive(pid):
+    """Whether a process with this pid is running. One we may not look at, another user's, counts as running.
+
+    On Windows it asks kernel32 and never calls os.kill, which there ends the process whatever the signal."""
+    if not on_windows():
+        try:
+            os.kill(pid, 0)
+        except PermissionError:
+            return True  # it exists and belongs to someone else
+        except OSError:  # ProcessLookupError among them
+            return False
+        return True
+    import ctypes
+    from ctypes import wintypes
+    k32 = kernel32()
+    handle = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return k32.GetLastError() == 5  # ERROR_ACCESS_DENIED: it exists and isn't ours
+    try:
+        code = wintypes.DWORD()
+        k32.GetExitCodeProcess(handle, ctypes.byref(code))
+        return code.value == 259  # STILL_ACTIVE
+    finally:
+        k32.CloseHandle(handle)
+
+
+def load_config(root):
+    """The defaults, overlaid with loop.json at the repo root if there is one."""
+    cfg = dict(DEFAULTS)
+    path = Path(root) / "loop.json"
+    if path.exists():
+        cfg.update(json.loads(path.read_text(encoding="utf-8")))
+    return cfg
+
+
+def cost_budget(cfg):
+    """(limit, None) from max_issue_cost_usd: None for no budget (absent, 0 or 0.0), else dollars above 0.
+
+    (None, why) for anything else, text, a bool, NaN and infinity included, so a typo never turns it off unseen.
+    """
+    value = cfg.get("max_issue_cost_usd")
+    number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    if value is None or (number and value == 0):
+        return None, None
+    if number and math.isfinite(value) and value > 0:
+        return value, None
+    return None, "isn't a number of dollars above 0 ({!r})".format(value)
+
+
+def with_json(cmd):
+    """A claude command with --output-format json added, so it reports what it cost. Any other command,
+    or a claude command that already names an output format, is left as it is."""
+    if Path(cmd[0].replace("\\", "/")).stem.lower() != "claude":
+        return cmd
+    if any(word == "--output-format" or word.startswith("--output-format=") for word in cmd):
+        return cmd
+    return cmd + ["--output-format", "json"]
+
+
+def reply_and_cost(out):
+    """(what the agent said, dollars) from its output. claude's JSON result gives its reply and its
+    total_cost_usd. Anything else is the reply as it is, with no cost (None)."""
+    for line in reversed(out.splitlines()):
+        if not line.lstrip().startswith("{"):
+            continue
+        try:
+            found = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(found, dict) or found.get("type") != "result":
+            continue
+        text = found.get("result") if isinstance(found.get("result"), str) else ""
+        cost = found.get("total_cost_usd")
+        number = isinstance(cost, (int, float)) and not isinstance(cost, bool) and math.isfinite(cost)
+        return text, (cost if number else None)
+    return out, None
+
+
+def parse_verdict(text):
+    """PASS or FIX from the last VERDICT line. No verdict counts as FIX."""
+    found = VERDICT.findall(text or "")
+    return found[-1].upper() if found else "FIX"
+
+
+def findings(text, limit=3):
+    """The first few lines of a review that aren't the verdict, for the log and the lessons."""
+    lines = [l.strip() for l in (text or "").splitlines() if l.strip() and not VERDICT.match(l)]
+    return " / ".join(lines[:limit])[:300]
+
+
+def ready(issues, me, cfg):
+    """Every issue the loop may take, lowest number first.
+
+    Skips one already labelled blocked, and one assigned to someone who isn't you.
+    """
+    out = []
+    for issue in sorted(issues, key=lambda i: i["number"]):
+        labels = {l["name"] for l in issue.get("labels", [])}
+        if cfg["blocked_label"] in labels or cfg["ready_label"] not in labels:
+            continue
+        who = [a["login"] for a in issue.get("assignees", [])]
+        if who and me not in who:
+            continue
+        out.append(issue)
+    return out
+
+
+def pick(issues, me, cfg, only=None):
+    """The lowest-numbered issue the loop may take, or None. With only=N, that issue alone."""
+    for issue in ready(issues, me, cfg):
+        if only is None or issue["number"] == only:
+            return issue
+    return None
+
+
+def shape_prompt(issue):
+    return (
+        "You are planning, not building. Do not edit any file.\n"
+        "Read the ticket below and the rules in AGENTS.md. Write the smallest version of "
+        "this change that would count as done, as plain markdown under 40 lines: what "
+        "changes, in which files, what check proves it, and what you are leaving out.\n\n"
+        "TICKET #{number}: {title}\n{body}\n".format(
+            number=issue["number"], title=issue["title"], body=issue.get("body") or "")
+    )
+
+
+def tail(text, size=20_000):
+    """The end of a long text, which is where a test failure is."""
+    text = text or ""
+    return text if len(text) <= size else "...\n" + text[-size:]
+
+
+def build_prompt(number, plan, review="", tests=""):
+    """Everything goes in the prompt: an agent in a worktree can't read the loop's own folder."""
+    prompt = (
+        "Make the change for issue #{n} in this git worktree.\n"
+        "Keep to the plan below. Don't commit, push or use git for anything but reading. "
+        "Don't run the test suite: the loop runs it. When the change is in place, say in "
+        "two lines what you changed.\n\nPLAN:\n{plan}\n"
+    ).format(n=number, plan=plan)
+    if review or tests:
+        prompt += (
+            "\nAn earlier round failed. Fix exactly what it says.\n\n"
+            "REVIEW OF THE LAST ROUND:\n{review}\n\nTEST OUTPUT OF THE LAST ROUND:\n{tests}\n"
+        ).format(review=review.strip(), tests=tail(tests))
+    return prompt
+
+
+def review_prompt(plan, diff, tests, code):
+    return (
+        "You are the reviewer, in a fresh context. Do not edit any file.\n"
+        "Below are the plan, the diff, and the test output (the tests exited {code}). Say "
+        "whether the change does what the plan asks, and list the problems that matter, "
+        "most important first, one line each.\n"
+        "Your last line must be exactly VERDICT: PASS or VERDICT: FIX. PASS only if the "
+        "tests exited 0 and the diff matches the plan.\n\n"
+        "PLAN:\n{plan}\n\nDIFF:\n{diff}\n\nTEST OUTPUT:\n{tests}\n"
+    ).format(code=code, plan=plan.strip(), diff=tail(diff, 60_000), tests=tail(tests))
+
+
+def pr_body(number):
+    """Closes the issue when the pull request merges into the default branch."""
+    return ("Closes #{n}.\n\nOpened by the loop. Plan, test output and review are in "
+            ".loop/issue-{n}/ on the machine that ran it.\n").format(n=number)
+
+
+def pr_comment(url, rounds):
+    return "The loop opened {} after {} round{}: the tests and the review passed. It doesn't merge; a person does.".format(
+        url, rounds, "" if rounds == 1 else "s")
+
+
+def block_comment(number, why, rounds, cfg):
+    """Why it stopped and how to put it back. The reason is the loop's own words, never agent output."""
+    took = " after {} round{}".format(rounds, "" if rounds == 1 else "s") if rounds else ""
+    return ("The loop stopped on this issue{took}: {why}. The plan, test output and review are in "
+            ".loop/issue-{n}/ on the machine that ran it. To try again, fix the ticket (usually the "
+            "Done means), take {blocked} off and put {ready} back.").format(
+        took=took, why=why, n=number, blocked=cfg["blocked_label"], ready=cfg["ready_label"])
+
+
+class Loop:
+    def __init__(self, root=ROOT, cfg=None):
+        self.root = Path(root)
+        self.cfg = cfg or load_config(self.root)
+        self.dir = self.root / ".loop"
+        self.dir.mkdir(exist_ok=True)
+        self.me = None
+        self.status = self.read_status()
+        self.current = None  # the issue whose agents are running, so their cost is charged to it
+        self.spent = {}  # dollars each issue's agents reported this run
+        self.costless = set()  # issues already told that an agent reported no cost
+
+    # -- plumbing ---------------------------------------------------------
+
+    def log(self, step, text, number=None):
+        """One line per event: time, issue, step, detail. The whole monitor is tail -f."""
+        who = "#{}".format(number) if number else "-"
+        line = "{} {} {} {}".format(datetime.now().isoformat(timespec="seconds"), who, step, text)
+        with open(self.dir / "loop.log", "a", encoding="utf-8") as handle:
+            handle.write(line + "\n")
+        print(line, flush=True)
+
+    def read_status(self):
+        try:
+            found = json.loads((self.dir / "status.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            found = {}
+        found.setdefault("queue", [])
+        found.setdefault("issues", [])
+        return found
+
+    def save_status(self, **fields):
+        """Rewrite .loop/status.json whole, so a reader never sees half a file."""
+        self.status.update(fields)
+        self.status["updated"] = datetime.now().isoformat(timespec="seconds")
+        self.status["issues"] = self.status["issues"][:STATUS_KEEP]
+        part = self.dir / "status.json.part"
+        part.write_text(json.dumps(self.status, indent=2) + "\n", encoding="utf-8")
+        for attempt in range(10):
+            try:
+                os.replace(part, self.dir / "status.json")
+                return
+            except PermissionError:
+                # Windows refuses to replace a file another program has open, such as a monitor reading it.
+                if attempt == 9:
+                    raise
+                time.sleep(0.1)
+
+    def mark(self, number, **fields):
+        """Update one issue's entry and move it to the top: it's the one the loop is on."""
+        rows = self.status["issues"]
+        row = next((r for r in rows if r["number"] == number), None)
+        if row is None:
+            row = {"number": number, "title": "", "step": "", "state": "", "round": 0,
+                   "tests": None, "review": None, "pr": None, "note": "", "cost_usd": None}
+        else:
+            rows.remove(row)
+        row.update(fields)
+        row["updated"] = datetime.now().isoformat(timespec="seconds")
+        rows.insert(0, row)
+        if row["state"] in ("pr", "blocked", "skipped"):
+            # Off the queue the moment it ends, as its label is: the next look at GitHub agrees.
+            self.status["queue"] = [q for q in self.status["queue"] if q["number"] != number]
+        self.save_status()
+
+    def sh(self, cmd, cwd=None, stdin=None, timeout=None, shell=False):
+        """(exit code, combined output). A missing command or a timeout is a code, not a crash."""
+        try:
+            done = subprocess.run(cmd, cwd=str(cwd or self.root), input=stdin, shell=shell,
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                  timeout=timeout)
+        except FileNotFoundError:
+            return 127, "command not found: {}".format(cmd if shell else cmd[0])
+        except subprocess.TimeoutExpired:
+            return 124, "timed out after {}s".format(timeout)
+        return done.returncode, (done.stdout or "") + (done.stderr or "")
+
+    def git(self, *args, cwd=None):
+        return self.sh(["git"] + list(args), cwd=cwd)
+
+    def gh(self, *args):
+        return self.sh(GH + list(args))
+
+    def stopped(self):
+        return (self.dir / "STOP").exists()
+
+    def whoami(self):
+        if self.me is None:
+            code, out = self.gh("api", "user", "-q", ".login")
+            self.me = out.strip() if code == 0 else ""
+        return self.me
+
+    def agent(self, which, prompt, cwd):
+        """Run a fresh agent session. Returns (exit code, what it said).
+
+        What it reports it cost is added to the current issue's spend. Under a budget, the first agent of an
+        issue that reports no cost gets one BUDGET line, since the budget can't see what it spent.
+        """
+        cmd = with_json(split_command(self.cfg[which]))
+        code, out = self.sh(cmd, cwd=cwd, stdin=prompt, timeout=self.cfg["agent_timeout"])
+        said, cost = reply_and_cost(out)
+        number = self.current
+        if number is not None and cost is not None:
+            self.spent[number] = self.spent.get(number, 0.0) + cost
+            self.mark(number, cost_usd=round(self.spent[number], 2))
+        elif number is not None and cost_budget(self.cfg)[0] is not None and number not in self.costless:
+            self.costless.add(number)
+            self.log("BUDGET", "{} reported no cost, so max_issue_cost_usd can't see its spend".format(which), number)
+        return code, said
+
+    def over_budget(self, number):
+        """Why the issue's next agent must not start, or None when it may."""
+        limit = cost_budget(self.cfg)[0]
+        spent = self.spent.get(number, 0.0)
+        if limit is None or spent <= limit:
+            return None
+        return "spent ${:,.2f} this run, over max_issue_cost_usd ${:,.2f}".format(spent, limit)
+
+    # -- the flywheel -----------------------------------------------------
+
+    def discover(self, only=None):
+        code, out = self.gh("issue", "list", "--state", "open", "--label", self.cfg["ready_label"],
+                            "--limit", str(ISSUE_LIMIT), "--json", "number,title,body,labels,assignees")
+        if code != 0:
+            self.log("ERROR", "could not list issues: " + out.strip()[:200])
+            return None
+        waiting = ready(json.loads(out or "[]"), self.whoami(), self.cfg)
+        self.save_status(queue=[{"number": i["number"], "title": i["title"]} for i in waiting])
+        return pick(waiting, self.whoami(), self.cfg, only)
+
+    def worktrees(self):
+        if self.cfg["worktree_dir"]:
+            return Path(self.cfg["worktree_dir"]).expanduser()
+        return Path.home() / ".sanvio-loop" / self.root.name
+
+    def worktree(self, number):
+        path = self.worktrees() / "issue-{}".format(number)
+        branch = "loop/issue-{}".format(number)
+        if path.exists():
+            return path, branch
+        self.git("fetch", "-q", "origin", self.cfg["base"])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        known = self.git("rev-parse", "--verify", "-q", branch)[0] == 0
+        args = ["worktree", "add", "-q", str(path), branch] if known else \
+            ["worktree", "add", "-q", "-b", branch, str(path), "origin/" + self.cfg["base"]]
+        code, out = self.git(*args)
+        if code != 0:
+            raise RuntimeError("could not make the worktree: " + out.strip()[:200])
+        return path, branch
+
+    def comment(self, number, text):
+        """One comment on the issue, so it tells its story without this machine. A failure is logged, not fatal."""
+        code, out = self.gh("issue", "comment", str(number), "--body", text)
+        if code != 0:
+            self.log("ERROR", "could not comment on the issue: " + out.strip()[:200], number)
+
+    def block(self, number, why, rounds=None):
+        """Take the issue off the queue: drop the ready label first, then mark it blocked."""
+        self.gh("issue", "edit", str(number), "--remove-label", self.cfg["ready_label"])
+        self.gh("issue", "edit", str(number), "--add-label", self.cfg["blocked_label"])
+        self.log("BLOCKED", why, number)
+        self.comment(number, block_comment(number, why, rounds, self.cfg))
+        self.mark(number, state="blocked", note=why)
+
+    def lesson(self, number, rounds, problems, passed):
+        """Append an entry in the shape the learn skill reads: what went wrong, what should have happened."""
+        right = ("the change on loop/issue-{} passed the tests and the review".format(number)
+                 if passed else "unknown: a person decides")
+        entry = "## {} #{}: {} round{}\n**What went wrong:** {}\n**What should have happened:** {}\n\n".format(
+            datetime.now().strftime("%Y-%m-%d"), number, rounds, "" if rounds == 1 else "s",
+            " | ".join(problems) or "the run stopped", right)
+        with open(self.dir / "lessons.md", "a", encoding="utf-8") as handle:
+            handle.write(entry)
+
+    def process(self, issue):
+        number = issue["number"]
+        folder = self.dir / "issue-{}".format(number)
+        folder.mkdir(exist_ok=True)
+        (folder / "ticket.md").write_text("# #{}: {}\n\n{}\n".format(
+            number, issue["title"], issue.get("body") or ""), encoding="utf-8")
+        self.log("DISCOVER", 'picked "{}"'.format(issue["title"]), number)
+        self.current = number
+        self.spent[number] = 0.0
+        self.mark(number, title=issue["title"], step="SHAPE", state="working", round=0,
+                  tests=None, review=None, pr=None, note="", cost_usd=None, max_rounds=self.cfg["max_rounds"])
+
+        code, plan = self.agent("reader_agent", shape_prompt(issue), self.root)
+        if code != 0 or not plan.strip():
+            return self.block(number, "shape failed (agent exit {})".format(code))
+        (folder / "plan.md").write_text(plan, encoding="utf-8")
+        self.log("SHAPE", "done plan.md", number)
+
+        try:
+            tree, branch = self.worktree(number)
+        except RuntimeError as err:
+            return self.block(number, str(err))
+
+        problems = []
+        for round_no in range(1, self.cfg["max_rounds"] + 1):
+            if self.stopped():
+                self.mark(number, state="stopped", note="stopped before round {}".format(round_no))
+                return self.log("STOPPED", "before round {}".format(round_no), number)
+            self.mark(number, step="BUILD", round=round_no)
+            over = self.over_budget(number)
+            if over:
+                return self.block(number, over, rounds=round_no - 1)
+
+            last_review = (folder / "review.md").read_text(encoding="utf-8") if (folder / "review.md").exists() else ""
+            last_tests = ((folder / "test-output.txt").read_text(encoding="utf-8")
+                          if (folder / "test-output.txt").exists() else "")
+            code, said = self.agent("agent", build_prompt(number, plan, last_review, last_tests), tree)
+            if code != 0:
+                return self.block(number, "build failed (agent exit {})".format(code))
+            self.git("add", "-A", cwd=tree)
+            changed = self.git("diff", "--cached", "--name-only", cwd=tree)[1].split()
+            if changed:
+                self.git("commit", "-q", "-m", "loop: issue {} round {}".format(number, round_no), cwd=tree)
+            self.log("BUILD", "round {} done {} file{}".format(
+                round_no, len(changed), "" if len(changed) == 1 else "s"), number)
+            self.mark(number, step="VALIDATE")
+
+            tcode, tout = self.sh(self.cfg["test_command"], cwd=tree, shell=True,
+                                  timeout=self.cfg["test_timeout"])
+            (folder / "test-output.txt").write_text(tout[-OUTPUT_CAP:], encoding="utf-8")
+            diff = self.git("diff", "origin/{}...HEAD".format(self.cfg["base"]), cwd=tree)[1]
+            (folder / "diff.patch").write_text(diff[:OUTPUT_CAP], encoding="utf-8")
+
+            over = self.over_budget(number)
+            if over:
+                return self.block(number, over, rounds=round_no)
+            rcode, review = self.agent("reader_agent", review_prompt(plan, diff, tout or "(no output)", tcode), tree)
+            if self.git("status", "--porcelain", cwd=tree)[1].strip():
+                self.git("checkout", "--", ".", cwd=tree)
+                self.git("clean", "-fdq", cwd=tree)
+                self.log("REVIEW", "reviewer edited files; discarded", number)
+            (folder / "review.md").write_text(review, encoding="utf-8")
+            verdict = parse_verdict(review) if rcode == 0 else "FIX"
+
+            passed = tcode == 0 and verdict == "PASS"
+            self.log("VALIDATE", "round {} tests {} review {}".format(
+                round_no, "passed" if tcode == 0 else "failed ({})".format(tcode), verdict), number)
+            self.mark(number, tests="passed" if tcode == 0 else "failed ({})".format(tcode), review=verdict)
+            if passed:
+                return self.scale(issue, branch, round_no, problems)
+            problems.append("round {}: {}".format(
+                round_no, findings(review) if rcode == 0 else "review did not run"))
+
+        self.lesson(number, self.cfg["max_rounds"], problems, passed=False)
+        self.block(number, "still failing after {} rounds, see .loop/issue-{}/".format(
+            self.cfg["max_rounds"], number), rounds=self.cfg["max_rounds"])
+
+    def scale(self, issue, branch, rounds, problems):
+        number = issue["number"]
+        self.mark(number, step="SCALE")
+        code, state = self.gh("issue", "view", str(number), "--json", "state", "-q", ".state")
+        if code == 0 and state.strip() != "OPEN":
+            self.mark(number, state="skipped", note="issue is {}".format(state.strip().lower()))
+            return self.log("SCALE", "skipped: issue is {}, no pull request opened".format(state.strip().lower()), number)
+        code, out = self.git("push", "-q", "-u", "origin", branch)
+        if code != 0:
+            return self.block(number, "push failed: " + out.strip()[:200])
+        body = pr_body(number)
+        code, out = self.gh("pr", "create", "--base", self.cfg["base"], "--head", branch,
+                            "--title", "{} (#{})".format(issue["title"], number), "--body", body)
+        if code != 0:
+            return self.block(number, "could not open the pull request: " + out.strip()[:200])
+        self.gh("issue", "edit", str(number), "--remove-label", self.cfg["ready_label"])
+        url = out.strip().splitlines()[-1]
+        self.log("SCALE", "PR opened " + url, number)
+        self.mark(number, state="pr", pr=url)
+        self.comment(number, pr_comment(url, rounds))
+        if problems:
+            self.lesson(number, rounds, problems, passed=True)
+
+    # -- running ----------------------------------------------------------
+
+    def recover(self):
+        """Mark every issue still shown as working as interrupted. Only one loop holds the lock, so a row left
+        working is from a run that ended without finishing: a crash, a kill or a reboot. The issue keeps its
+        ready label, so the next pass takes it again, on the same branch."""
+        for row in [r for r in self.status["issues"] if r.get("state") == "working"]:
+            note = ("the run on it ended without finishing at {} round {}; taken again while it carries {}".format(
+                row.get("step") or "?", row.get("round") or 0, self.cfg["ready_label"]))
+            self.log("ERROR", note, row["number"])
+            self.mark(row["number"], state="interrupted", note=note)
+
+    def take_lock(self):
+        lock = self.dir / "lock"
+        if lock.exists():
+            try:
+                holder = int(lock.read_text())
+            except (ValueError, OSError):
+                holder = None
+            if holder is not None and pid_alive(holder):
+                return False
+            lock.unlink()
+        lock.write_text(str(os.getpid()))
+        return True
+
+    def run(self, once=False, only=None, dry_run=False):
+        why = cost_budget(self.cfg)[1]
+        if why:
+            self.log("ERROR", "max_issue_cost_usd {}. Fix it in loop.json, or set 0 for no budget.".format(why))
+            return 1
+        if not self.take_lock():
+            print("The loop is already running here (see .loop/lock).", file=sys.stderr)
+            return 1
+        try:
+            (self.dir / "STOP").unlink(missing_ok=True)  # no other loop holds the lock, so an old stop is stale
+            self.recover()
+            self.save_status(running=True, pid=os.getpid())
+            idle = False
+            while not self.stopped():
+                issue = self.discover(only)
+                if issue is None:
+                    if not idle:
+                        self.log("IDLE", "nothing ready")
+                        idle = True
+                    if once or dry_run:
+                        break
+                    time.sleep(self.cfg["poll_seconds"])
+                    continue
+                idle = False
+                if dry_run:
+                    self.log("DISCOVER", 'would pick "{}"'.format(issue["title"]), issue["number"])
+                    break
+                self.process(issue)
+                if once:
+                    break
+            if self.stopped():
+                self.log("STOPPED", "stop file found")
+                (self.dir / "STOP").unlink()
+        finally:
+            self.save_status(running=False, pid=None)
+            (self.dir / "lock").unlink(missing_ok=True)
+        return 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    run = sub.add_parser("run", help="take ready issues until none are left, or stopped")
+    run.add_argument("--once", action="store_true", help="one issue, then exit")
+    run.add_argument("--issue", type=int, help="only this issue number")
+    run.add_argument("--dry-run", action="store_true", help="say which issue it would take, then exit")
+    sub.add_parser("stop", help="ask a running loop to stop after its current step")
+    args = parser.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):
+        # A console that can't show a character, such as Windows' cp1252, prints a ? instead of stopping the loop.
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+
+    loop = Loop()
+    if args.command == "stop":
+        (loop.dir / "STOP").write_text("")
+        print("Stop requested. The loop ends at its next step.")
+        return 0
+    return loop.run(once=args.once, only=args.issue, dry_run=args.dry_run)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

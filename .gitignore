@@ -1,4 +1,13 @@
+# The loop's working files and local state.
 .loop/
 .sanvio/
 __pycache__/
 .DS_Store
+
+# Your company record stays on your machine until your copy is private.
+company/*
+!company/README.md
+
+# Each project is its own git clone.
+projects/*
+!projects/README.md
