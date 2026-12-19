@@ -1,6 +1,6 @@
 ---
 id: SPEC-003
-status: draft
+status: ready
 created: 2026-12-18
 updated: 2026-12-18
 owner: Pat
@@ -121,6 +121,7 @@ your-factory/
 │   └── my-own-workflow/       yours, built with its skills: remove keeps it
 ├── docs/
 │   └── building-workflows.md + workflows
+├── examples/                + workflows: the worked examples its build skills link to
 ├── tests/
 │   └── test_workflows.py    + workflows
 └── agents/, steering/, gates/, .githooks/, .github/   core; no extension may touch them
@@ -163,7 +164,7 @@ And what `factory.json` records for it:
 | ID | Pattern | Requirement |
 |---|---|---|
 | REQ-001 | Ubiquitous | An extension shall declare, in `extension.json` at its folder's root: its `name`, a one-line `description`, the `files` it places (each a `from` path anywhere in its source repo and a `to` path in the factory), the rows it adds to `AGENTS.md`'s Skills table and to folder READMEs, the `loop.json` keys it reads, the extensions it `requires`, any `packs` it takes and where each item goes, and the `setup` steps a person does after merging. |
-| REQ-002 | Unwanted | If a `to` path is absolute, holds `..`, lands outside `skills/`, `scripts/`, `agents/`, `steering/`, `gates/`, `docs/`, `tests/` or a folder the extension's `packs` names, or names a core file (`scripts/loop.py`, `scripts/check_setup.py`, `AGENTS.md`, `CLAUDE.md`, `factory.json`, anything under `.githooks/` or `.github/`), then `add` shall refuse the extension and change nothing. |
+| REQ-002 | Unwanted | If a `to` path is absolute, holds `..`, lands outside `skills/`, `scripts/`, `agents/`, `steering/`, `gates/`, `docs/`, `examples/`, `tests/` or a folder the extension's `packs` names, or names a core file (`scripts/loop.py`, `scripts/check_setup.py`, `AGENTS.md`, `CLAUDE.md`, `factory.json`, anything under `.githooks/` or `.github/`), then `add` shall refuse the extension and change nothing. |
 
 ### The manifest
 
@@ -290,7 +291,11 @@ None identified for this spec. No model is called.
 
 ## Open Questions
 
-None open. Pat ruled the four that shaped it on 2026-12-18: the name
+None open. Pat set this spec `ready` on 2026-12-18. Planning added `examples/`
+to REQ-002's folders the same day, because the workflow-building skills link to
+the worked examples there.
+
+Pat ruled the four that shaped it on 2026-12-18: the name
 (extension), how a change lands (a pull request), what `workflows` brings (the
 machinery and a pack) and where a source comes from (any git repo, pinned), and
 asked for uninstalling as a first-class step the same day.

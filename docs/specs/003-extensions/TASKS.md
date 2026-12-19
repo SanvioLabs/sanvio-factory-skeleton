@@ -1,0 +1,146 @@
+---
+spec: SPEC-003
+status: draft
+created: 2026-12-18
+updated: 2026-12-18
+---
+
+# Tasks: SPEC-003
+
+Execution state for this spec. A fresh session resumes from the checkboxes and
+the traceability table. Each task: the spec IDs it serves, what it depends on,
+and the command that proves it. Test first in every task.
+
+## Phase 1: The manifest and the plan (skeleton)
+
+- [ ] T001 `factory.json` (empty), `extensions/known.json` (`workflows` only) and `extensions/README.md`; a test that `known.json` names no private repo
+  - Requirements: REQ-003, PRIV-001
+  - Depends on: None
+  - Verification: `python -m unittest tests.test_extensions.Manifest`
+- [ ] T002 Read and validate `factory.json` and `extension.json`: full-commit pins only, `https` with no credentials, every field the spec names
+  - Requirements: REQ-001, REQ-003, REQ-004, SEC-004
+  - Depends on: T001
+  - Verification: `python -m unittest tests.test_extensions.Manifest`
+- [ ] T003 `to`-path checks: absolute, `..`, outside the allowed folders, a core file, a symlink already in the factory
+  - Requirements: REQ-002
+  - Depends on: T002
+  - Verification: `python -m unittest tests.test_extensions.Paths`
+- [ ] T004 The plan function for `add`: files to write, rows to add, manifest entry; refuses an existing unmanaged file and a missing `requires`
+  - Requirements: REQ-006, REQ-008
+  - Depends on: T003
+  - Verification: `python -m unittest tests.test_extensions.PlanAdd`
+- [ ] T005 Hashes after CRLF normalisation; adapted-file detection
+  - Requirements: REQ-010, REQ-012, REQ-016
+  - Depends on: T002
+  - Verification: `python -m unittest tests.test_extensions.Hashes`
+- [ ] T006 The plan for `update`: changed, new and removed files, adapted ones left and named
+  - Requirements: REQ-009, REQ-010
+  - Depends on: T004, T005
+  - Verification: `python -m unittest tests.test_extensions.PlanUpdate`
+- [ ] T007 The plan for `remove`: exactly the listed files and rows, adapted kept unless `--drop-adapted`, files the extension didn't place listed and kept, refused while another extension requires it
+  - Requirements: REQ-011, REQ-012, REQ-013, REQ-014
+  - Depends on: T004, T005
+  - Verification: `python -m unittest tests.test_extensions.PlanRemove`
+
+## Phase 2: Fetching and landing (skeleton)
+
+- [ ] T008 Clone a source at a pinned commit into a temp dir with hooks, filters, submodules and LFS off; read files with `git show`; refuse symlinks, submodules and files over 1 MB
+  - Requirements: REQ-005, SEC-002, SEC-003
+  - Depends on: T002
+  - Verification: `python -m unittest tests.test_extensions.Fetch` (AC-006)
+- [ ] T009 Packs: clone each at a pin, place each item where the extension says, give a workflow item its `source` block
+  - Requirements: REQ-007
+  - Depends on: T008, T004
+  - Verification: `python -m unittest tests.test_extensions.Packs`
+- [ ] T010 Apply a plan in a worktree on `extension/<op>-<name>` from `origin/<base>`, with the CHANGELOG entry and its **Do:**, commit, push, `gh pr create`; the person's checkout untouched; `--dry-run` changes nothing
+  - Requirements: REQ-006, REQ-009, REQ-011, FS-001, SEC-001
+  - Depends on: T004, T006, T007, T008
+  - Verification: `python -m unittest tests.test_extensions.Land`
+- [ ] T011 The round trip in temp repos: `add`, merge, `remove`, merge; the tree equals the pre-`add` commit
+  - Requirements: AC-002, REQ-015
+  - Depends on: T010
+  - Verification: `python -m unittest tests.test_extensions.RoundTrip`
+- [ ] T012 `list`
+  - Requirements: REQ-017
+  - Depends on: T005
+  - Verification: `python -m unittest tests.test_extensions.List`
+
+## Phase 3: Checks and docs (skeleton)
+
+- [ ] T013 `check_setup.py`'s `check_extensions()`
+  - Requirements: REQ-016
+  - Depends on: T005
+  - Verification: `python -m unittest tests.test_check_setup`
+- [ ] T014 `loop.py` opens no socket and reads no `factory.json` during a stand-in run, and runs the same without it
+  - Requirements: AC-007, FS-004
+  - Depends on: None
+  - Verification: `python -m unittest tests.test_extensions.CoreIsolation`
+- [ ] T015 README *Extensions* section with the picture, `scripts/README.md` row, `AGENTS.md` line, CHANGELOG entry
+  - Requirements: Goals 1 to 3
+  - Depends on: T011
+  - Verification: `python -m unittest discover -s tests`; CI on four platforms (AC-008)
+
+## Phase 4: The workflows extension (sanvio-factory)
+
+- [ ] T016 Each example workflow carries its blueprint inside its folder, so a copy in `workflows/<name>/` still resolves it
+  - Requirements: REQ-007
+  - Depends on: None
+  - Verification: sanvio-factory `python3 -m unittest tests.test_example_workflows`
+- [ ] T017 `extensions/workflows/extension.json`: the six scripts, five skills, `docs/building-workflows.md`, `examples/`, `workflows/README.md`, the three standalone tests and their fixtures and helpers, the rows, `examples/workflows/` as the default pack
+  - Requirements: REQ-001, Dependencies
+  - Depends on: T016
+  - Verification: sanvio-factory `python3 -m unittest tests.test_extensions_manifest`
+- [ ] T018 `tests/test_extensions_manifest.py`: every `from` exists, every link the listed files make lands in the list or in the skeleton's core, and the listed tests pass in a skeleton-shaped temp tree
+  - Requirements: REQ-015
+  - Depends on: T017
+  - Verification: the same, in sanvio-factory CI
+
+## Phase 5: Live
+
+- [ ] T019 In `skeleton-sandbox`: `add workflows --dry-run`, then `add workflows`; CI green on the PR; merge; run `workflows.py list` and one example's gate
+  - Requirements: AC-001
+  - Depends on: T015, T018
+  - Verification: the PR's CI, and the commands' output
+- [ ] T020 `remove workflows`; CI green; merge; `git diff <pre-add> HEAD` is empty
+  - Requirements: AC-002
+  - Depends on: T019
+  - Verification: the empty diff
+
+## Requirement Traceability
+
+| Requirement | Tasks | Test or check |
+|---|---|---|
+| REQ-001 | T002, T017 | `Manifest`, `test_extensions_manifest` |
+| REQ-002 | T003 | `Paths` |
+| REQ-003 | T001, T002 | `Manifest` |
+| REQ-004 | T002 | `Manifest` |
+| REQ-005 | T008 | `Fetch` |
+| REQ-006 | T004, T010 | `PlanAdd`, `Land` |
+| REQ-007 | T009, T016 | `Packs`, `test_example_workflows` |
+| REQ-008 | T004 | `PlanAdd` |
+| REQ-009 | T006, T010 | `PlanUpdate`, `Land` |
+| REQ-010 | T005, T006 | `Hashes`, `PlanUpdate` |
+| REQ-011 | T007, T010 | `PlanRemove`, `Land` |
+| REQ-012 | T005, T007 | `Hashes`, `PlanRemove` |
+| REQ-013 | T007 | `PlanRemove` |
+| REQ-014 | T007 | `PlanRemove` |
+| REQ-015 | T011, T018, T020 | `RoundTrip`, live |
+| REQ-016 | T005, T013 | `Hashes`, `test_check_setup` |
+| REQ-017 | T012 | `List` |
+| SEC-001 | T010 | `Land` |
+| SEC-002 | T008 | `Fetch` |
+| SEC-003 | T008 | `Fetch` |
+| SEC-004 | T002 | `Manifest` |
+| PRIV-001 | T001 | `Manifest` |
+| AC-001 | T019 | live |
+| AC-002 | T011, T020 | `RoundTrip`, live |
+| AC-003 | T007 | `PlanRemove` |
+| AC-004 | T002, T003, T004 | `Manifest`, `Paths`, `PlanAdd` |
+| AC-005 | T006 | `PlanUpdate` |
+| AC-006 | T008 | `Fetch` |
+| AC-007 | T014 | `CoreIsolation` |
+| AC-008 | T015 | CI |
+
+## Next
+
+T001.
