@@ -7,6 +7,27 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-18 · Extensions: turn a capability on or off as a pull request
+
+`scripts/extensions.py` adds an extension from another git repo, updates it,
+or takes it out, and each opens a pull request: `add`, `update`, `remove` and
+`list`, each with `--dry-run`. Sources are pinned to a full commit and fetched
+with no checkout, so nothing in them runs. `factory.json` records every file
+an extension placed and its hash; `remove` takes out exactly those, keeps any
+you've changed, and gives back the factory it found. `check_setup.py` now
+fails when a file an extension placed is missing. The loop is unchanged and
+never reads `factory.json`. A pack can bring a file each item names, such as
+a workflow's blueprint. `workflows`, the first extension, arrives with its
+`extension.json` in Sanvio Factory.
+
+Files: `scripts/extensions.py`, `factory.json`, `extensions/`,
+`scripts/check_setup.py`, `tests/test_extensions.py`,
+`tests/test_check_setup.py`, `README.md`, `AGENTS.md`, `docs/extensions.png`,
+the folder READMEs.
+
+**Do:** nothing until you want an extension. Then run
+`python3 scripts/extensions.py add <name> --dry-run` to see what it writes.
+
 ## 2026-12-18 · An agent's reply is its stdout, so Codex works as the loop's agent
 
 What an agent said is now what it printed on stdout. Its stderr is kept in

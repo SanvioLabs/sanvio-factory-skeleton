@@ -26,7 +26,7 @@ stale. Planning added `examples/` to REQ-002's folders (see *Risks*).
 | sanvio-factory `main` at `3648d519`: `scripts/workflows.py` (156 lines), `check_workflow.py` (416), `check_blueprint.py` (102), `workflow_runs.py` (1,139, imports `log_chain.py`, 126), `workflow_updates.py` (330, imports `workflows`) | The machinery is six standard-library scripts. `bedrock_workflow.py` and `review-pr-workflow` are the factory's PR review, not workflows, and stay out |
 | sanvio-factory skills `run-workflow`, `build-workflow`, `check-workflow`, `blueprint-workflow`, `workflow-updates` | One `SKILL.md` each. Between them they link `docs/building-workflows.md`, `examples/blueprints/*.md`, `examples/workflows/*/`, `workflows/` and the six scripts |
 | sanvio-factory tests `test_workflows_script.py`, `test_check_workflow.py` (+ `tests/fixtures/check-workflow/`), `test_workflow_updates.py` (imports `stand_ins`), `test_example_workflows.py`, `test_workflow_runs.py` | The first three test only the machinery. `test_workflow_runs.py` asserts on factory-wide files (`.claude/hooks`, `skills/standup`, `steering/data-and-tools.md`, `CHANGELOG.md`), so it can't come along as it is |
-| sanvio-factory `examples/workflows/{event-contacts,supplier-terms}/workflow.json` | Each names `"blueprint": "../../blueprints/<name>.md"`, which resolves inside `examples/` but not once the folder is copied to `workflows/<name>/` |
+| sanvio-factory `examples/workflows/{event-contacts,supplier-terms}/workflow.json` | Each names `"blueprint": "../../blueprints/<name>.md"`. From a copy in `workflows/<name>/` that is `blueprints/<name>.md` at the root, which is where `blueprint-workflow` writes a real one and where the examples' READMEs say to copy theirs. The path is right; the pack has to bring the file |
 
 ## Existing Patterns
 
@@ -162,7 +162,7 @@ No log file; the pull request is the record.
    the check, the tests and docs. Works with any extension; `workflows` isn't
    published yet, so the live check waits.
 2. sanvio-factory PR to `main`: `extensions/workflows/extension.json` and its
-   test, plus the blueprint-path fix (see *Risks*).
+   test.
 3. Live check in `skeleton-sandbox`: `add workflows`, merge, run one workflow
    from the pack, `remove workflows`, merge, `git diff` against the pre-`add`
    commit: empty apart from the two CHANGELOG entries.
@@ -178,7 +178,7 @@ Each step is a PR: revert it. A factory that already added an extension can
 | Risk | Handling |
 |---|---|
 | The build skills link to `examples/`, which REQ-002 didn't allow | Added `examples/` to REQ-002's folders while planning, recorded in the spec. `workflows` places `examples/blueprints/` and `examples/workflows/` as the skills' read-only references, and the default pack places live copies in `workflows/`. The same two examples sit in both places, as in Sanvio Factory |
-| A pack item's `"blueprint": "../../blueprints/<name>.md"` breaks once copied to `workflows/<name>/` | Fixed in sanvio-factory (step 2): each example carries its blueprint inside its folder as `blueprint.md`, as the private library's workflows already do, with `examples/blueprints/` kept for the skills' links |
+| A pack item's `"blueprint": "../../blueprints/<name>.md"` points at nothing once copied to `workflows/<name>/` | Changed 2026-12-18 while building: the examples' path already matches the factory's convention, so the factory is left alone. The pack follows it instead: `packs.follow` maps an item key (`blueprint`) to the one folder its file may land in (`blueprints`), and `add` places the file where the path points from the copy, recorded in the pack's `files` so `remove` takes it out. A path leaving that folder or the source repo is refused |
 | Tests that come with an extension depend on the source repo's other files | `extension.json` lists only tests that pass in a skeleton-shaped tree; sanvio-factory's `test_extensions_manifest.py` proves it on every factory PR. `test_workflow_runs.py` stays out until it's split |
 | A hash differs on Windows only because of line endings | Hash after normalising `\r\n` to `\n`; a test writes a CRLF copy and expects it unadapted |
 | `gh pr create` needs the person signed in | Checked before any work, as `check_setup.py` already checks `gh`; refused with the sign-in command |

@@ -6,3 +6,4 @@ Longer write-ups that don't belong in a rule or a skill.
 |---|---|
 | [`specs/`](specs/) | One folder per feature, `specs/<NNN>-<name>/SPEC.md`: what it must do, how to check it, and the questions still open |
 | `*.gif`, `*.png` | The pictures in the [README](../README.md), from Sanvio Factory. Each one shows only what this skeleton has |
+| `extensions.png` | How `add`, `update` and `remove` reach your factory, drawn for [SPEC-003](specs/003-extensions/SPEC.md) |

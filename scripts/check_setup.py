@@ -14,6 +14,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import extensions  # noqa: E402 (its own folder, put on the path above)
 
 
 def git(root, *args):
@@ -67,6 +69,33 @@ def check_tests(root):
     return ("PASS", "tests: the loop runs test_command each round", None)
 
 
+def check_extensions(root):
+    """Every file factory.json lists for an extension that's on is there (SPEC-003 REQ-016). One changed here
+    is a note, since update and remove keep it; one missing is a FAIL, since the extension is half there."""
+    path = root / extensions.MANIFEST
+    if not path.is_file():
+        return ("PASS", "extensions: none are on", None)
+    try:
+        manifest = extensions.read_manifest(path.read_text(encoding="utf-8"))
+    except (OSError, extensions.Refused) as why:
+        return ("FAIL", "extensions: {}".format(why), "Fix factory.json, or put back the version from git.")
+    tree = extensions.Disk(root)
+    missing, changed = [], []
+    for name, entry in manifest["extensions"].items():
+        placed = dict(entry["files"])
+        for pack in entry.get("packs", []):
+            placed.update(pack.get("files", {}))
+        missing += sorted(p for p in placed if tree.get(p) is None)
+        changed += extensions.adapted(placed, tree)
+    if missing:
+        return ("FAIL", "extensions: files factory.json lists are missing: {}".format(", ".join(missing[:10])),
+                "Put them back from git, or run python3 scripts/extensions.py remove <name> to take it out.")
+    if changed:
+        return ("WARN", "extensions: changed here, so update and remove will keep them: {}".format(
+            ", ".join(changed[:10])), None)
+    return ("PASS", "extensions: {} on, every file in place".format(len(manifest["extensions"])), None)
+
+
 def gh_api(cmd):
     """(exit code, stdout) for a gh command. gh writes an API error's JSON to stdout, so the code decides."""
     try:
@@ -115,7 +144,7 @@ def check_protection(base, run=gh_api):
 
 def run(root=ROOT, which=shutil.which, protection=check_protection):
     results = [check_python(), check_tools(which), check_hooks(root), check_entry(root), check_tests(root),
-               protection(base_branch(root))]
+               check_extensions(root), protection(base_branch(root))]
     for status, line, fix in results:
         print("{:4}  {}".format(status, line))
         if fix:
