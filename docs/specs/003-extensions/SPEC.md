@@ -85,13 +85,84 @@ Affected:
 | **Pin** | The full 40-character commit an extension or pack was taken from |
 | **Adapted file** | A file an extension placed whose hash no longer matches the one recorded when it was placed |
 
+## How it works
+
+![Add and update download the extension and its pack at a pinned commit into a temporary clone that nothing runs from, check the pin, the paths and any overwrite, and open a pull request that copies the files in, pins them in factory.json and adds the rows; a bad pin, path or overwrite is refused with nothing changed. Remove reads factory.json, downloads nothing, and opens a pull request that deletes the listed files. You read and merge each pull request, and only then does factory.json change.](flow.png)
+
+### Where things land
+
+What `add workflows` places in a factory, marked `+`, beside the core it never
+touches:
+
+```
+your-factory/
+├── AGENTS.md                  core; add puts rows in its Skills table
+├── CHANGELOG.md               each add, update and remove adds an entry
+├── factory.json               the manifest: each extension, its pins, every file and its hash
+├── loop.json                  the loop's settings; extensions don't use it for themselves
+├── extensions/
+│   └── known.json             core: public sources by name, such as workflows
+├── scripts/
+│   ├── loop.py                core; no extension may touch it
+│   ├── check_setup.py         core; checks every file factory.json lists is there
+│   ├── extensions.py          core: add, update, remove, list
+│   └── workflows.py         + workflows
+├── skills/
+│   ├── learn/, loop-control/  core
+│   ├── blueprint-workflow/  + workflows
+│   ├── build-workflow/      + workflows
+│   ├── check-workflow/      + workflows
+│   ├── run-workflow/        + workflows
+│   └── workflow-updates/    + workflows
+├── workflows/               + workflows, the folder its packs fill
+│   ├── README.md            + workflows
+│   ├── event-contacts/      + from the pack, its workflow.json carrying a source block
+│   ├── supplier-terms/      + from the pack
+│   └── my-own-workflow/       yours, built with its skills: remove keeps it
+├── docs/
+│   └── building-workflows.md + workflows
+├── tests/
+│   └── test_workflows.py    + workflows
+└── agents/, steering/, gates/, .githooks/, .github/   core; no extension may touch them
+```
+
+An extension's source is a folder holding one `extension.json`. Its `files`
+name paths anywhere in that source repo, so Sanvio Factory publishes
+`workflows` without moving any file:
+
+```
+sanvio-factory/                  the source, public
+├── extensions/workflows/
+│   └── extension.json           name, files (from → to), rows, packs, requires, setup
+├── scripts/workflows.py         ← named in files
+├── skills/run-workflow/ ...     ← named in files
+└── examples/workflows/          ← the default pack
+```
+
+And what `factory.json` records for it:
+
+```json
+{
+  "extensions": {
+    "workflows": {
+      "source": {"repo": "https://github.com/SanvioLabs/sanvio-factory",
+                 "path": "extensions/workflows", "commit": "<40 hex>"},
+      "files": {"scripts/workflows.py": "<sha256>", "skills/run-workflow/SKILL.md": "<sha256>"},
+      "packs": [{"repo": "https://github.com/SanvioLabs/sanvio-factory",
+                 "path": "examples/workflows", "commit": "<40 hex>",
+                 "files": {"workflows/event-contacts/workflow.json": "<sha256>"}}]
+    }
+  }
+}
+```
+
 ## Requirements
 
 ### Declaring an extension
 
 | ID | Pattern | Requirement |
 |---|---|---|
-| REQ-001 | Ubiquitous | An extension shall declare, in `extension.json` at its folder's root: its `name`, a one-line `description`, the `files` it places (each a `from` path in its folder and a `to` path in the factory), the rows it adds to `AGENTS.md`'s Skills table and to folder READMEs, the `loop.json` keys it reads, the extensions it `requires`, any `packs` it takes and where each item goes, and the `setup` steps a person does after merging. |
+| REQ-001 | Ubiquitous | An extension shall declare, in `extension.json` at its folder's root: its `name`, a one-line `description`, the `files` it places (each a `from` path anywhere in its source repo and a `to` path in the factory), the rows it adds to `AGENTS.md`'s Skills table and to folder READMEs, the `loop.json` keys it reads, the extensions it `requires`, any `packs` it takes and where each item goes, and the `setup` steps a person does after merging. |
 | REQ-002 | Unwanted | If a `to` path is absolute, holds `..`, lands outside `skills/`, `scripts/`, `agents/`, `steering/`, `gates/`, `docs/`, `tests/` or a folder the extension's `packs` names, or names a core file (`scripts/loop.py`, `scripts/check_setup.py`, `AGENTS.md`, `CLAUDE.md`, `factory.json`, anything under `.githooks/` or `.github/`), then `add` shall refuse the extension and change nothing. |
 
 ### The manifest
