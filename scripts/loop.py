@@ -455,8 +455,9 @@ class Loop:
             self.status["queue"] = [q for q in self.status["queue"] if q["number"] != number]
         self.save_status()
 
-    def sh(self, cmd, cwd=None, stdin=None, timeout=None, shell=False, which=None):
-        """(exit code, combined output). A missing command or a timeout is a code, not a crash.
+    def sh(self, cmd, cwd=None, stdin=None, timeout=None, shell=False, which=None, apart=False):
+        """(exit code, combined output), or with apart (exit code, stdout, stderr). A missing command or a
+        timeout is a code, not a crash, its message on stderr.
 
         The command runs in a process group of its own, which a timeout, a Ctrl-C or a SIGTERM ends whole, so
         nothing it started keeps running. which names an agent or the test command: while it runs, .loop/child
@@ -467,7 +468,8 @@ class Loop:
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                     encoding="utf-8", errors="replace", **own_group())
         except FileNotFoundError:
-            return 127, "command not found: {}".format(cmd if shell else cmd[0])
+            said = "command not found: {}".format(cmd if shell else cmd[0])
+            return (127, "", said) if apart else (127, said)
         child = self.dir / "child"
         if which:
             child.write_text(json.dumps({"pid": proc.pid, "which": which, "issue": self.current,
@@ -479,7 +481,8 @@ class Loop:
         except subprocess.TimeoutExpired:
             end_group(proc.pid)
             proc.communicate()
-            return 124, "timed out after {}s".format(timeout)
+            said = "timed out after {}s".format(timeout)
+            return (124, "", said) if apart else (124, said)
         except BaseException:
             end_group(proc.pid)
             proc.wait()
@@ -487,6 +490,8 @@ class Loop:
         finally:
             if which:
                 child.unlink(missing_ok=True)
+        if apart:
+            return proc.returncode, out or "", err or ""
         return proc.returncode, (out or "") + (err or "")
 
     def git(self, *args, cwd=None):
@@ -507,13 +512,20 @@ class Loop:
     def agent(self, which, prompt, cwd):
         """Run a fresh agent session. Returns (exit code, what it said).
 
-        What it reports it cost is added to the current issue's spend. Under a budget, the first agent of an
+        What it said is its stdout. Its stderr goes to .loop/issue-N/<which>.stderr.txt, since codex exec, for
+        one, prints its whole session there, the prompt included; only an agent that fails, or says nothing on
+        stdout, has its stderr in what it said too, so the reason it failed is seen. What it reports it cost is added to the current issue's spend. Under a budget, the first agent of an
         issue that reports no cost gets one BUDGET line, since the budget can't see what it spent.
         """
         cmd = with_json(split_command(self.cfg[which]))
-        code, out = self.sh(cmd, cwd=cwd, stdin=prompt, timeout=self.cfg["agent_timeout"], which=which)
-        said, cost = reply_and_cost(out)
+        code, out, err = self.sh(cmd, cwd=cwd, stdin=prompt, timeout=self.cfg["agent_timeout"], which=which,
+                                 apart=True)
         number = self.current
+        if number is not None and err.strip():
+            (self.dir / "issue-{}".format(number) / "{}.stderr.txt".format(which)).write_text(err, encoding="utf-8")
+        if code != 0 or not out.strip():
+            out += err
+        said, cost = reply_and_cost(out)
         if number is not None and cost is not None:
             self.spent[number] = self.spent.get(number, 0.0) + cost
             self.mark(number, cost_usd=round(self.spent[number], 2))

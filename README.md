@@ -203,6 +203,14 @@ on the reviewer alone. The log says `tests skipped`, `status.json` says
 `skipped`, and the pull request and the issue comment both say the change is
 untested. The setup check warns while it's empty. Tests stay on by default.
 
+**Using Codex.** Any command that takes the prompt on stdin works. For
+Codex, set `"agent": "codex exec --sandbox workspace-write -"` and
+`"reader_agent": "codex exec --sandbox read-only -"`. Checked end to end on
+codex-cli 0.177.4: plan, build, tests, review and pull request. An agent's
+reply is what it prints on stdout; Codex prints its whole session on stderr,
+and the loop keeps that in `.loop/issue-N/<agent>.stderr.txt`. Codex reports
+no cost, so `max_issue_cost_usd` can't see what it spends.
+
 **Set a budget.** `max_issue_cost_usd` is the most one issue may spend, added
 up from what each agent reports. It's checked before each agent starts, so an
 issue can go over by one agent's spend, and then it's blocked. Claude reports

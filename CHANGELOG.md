@@ -7,6 +7,20 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-18 · An agent's reply is its stdout, so Codex works as the loop's agent
+
+What an agent said is now what it printed on stdout. Its stderr is kept in
+`.loop/issue-N/<agent>.stderr.txt`, and is added to the reply only when the
+agent fails or prints nothing on stdout, so the reason it failed is still
+seen. `codex exec` prints its whole session on stderr, the prompt included, so
+before this the plan and review the next agent read carried Codex's full
+transcript, and a `VERDICT` line in it could decide the round. The README
+says how to set Codex as both agents.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`, `README.md`.
+
+**Do:** nothing.
+
 ## 2026-12-18 · A merged or closed pull request's checkout is removed
 
 Issue checkouts no longer pile up in `~/.sanvio-loop/`. Before each pick, the
