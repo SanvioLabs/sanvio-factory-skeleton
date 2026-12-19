@@ -64,6 +64,42 @@ class CheckSetupTest(unittest.TestCase):
     def test_a_set_test_command_passes(self):
         self.assertEqual(check_setup.check_tests(self.root)[0], "PASS")
 
+class ExtensionsTest(unittest.TestCase):
+    """REQ-016: every file factory.json lists is there; a changed one is a note, a missing one a FAIL."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        (self.root / "scripts").mkdir()
+        (self.root / "scripts" / "notes.py").write_bytes(b"notes\n")
+        entry = {"source": {"repo": "https://github.com/example/tools", "path": "x", "ref": "main",
+                            "commit": "a" * 40},
+                 "files": {"scripts/notes.py": check_setup.extensions.digest(b"notes\n")},
+                 "rows": {}, "requires": [], "packs": []}
+        (self.root / "factory.json").write_text(json.dumps({"extensions": {"notes": entry}}), encoding="utf-8")
+
+    def test_no_manifest_or_every_file_there_passes(self):
+        self.assertEqual(check_setup.check_extensions(self.root)[0], "PASS")
+        (self.root / "factory.json").unlink()
+        self.assertEqual(check_setup.check_extensions(self.root)[0], "PASS")
+
+    def test_a_file_changed_here_is_a_note(self):
+        (self.root / "scripts" / "notes.py").write_bytes(b"mine\n")
+        status, line, fix = check_setup.check_extensions(self.root)
+        self.assertEqual(status, "WARN")
+        self.assertIn("scripts/notes.py", line)
+
+    def test_a_missing_file_or_a_manifest_that_isnt_sound_fails(self):
+        (self.root / "scripts" / "notes.py").unlink()
+        status, line, fix = check_setup.check_extensions(self.root)
+        self.assertEqual(status, "FAIL")
+        self.assertIn("scripts/notes.py", line)
+        (self.root / "factory.json").write_text('{"extensions": {"notes": {"source": {"commit": "main"}}}}',
+                                                encoding="utf-8")
+        self.assertEqual(check_setup.check_extensions(self.root)[0], "FAIL")
+
+
 class ProtectionTest(unittest.TestCase):
     """check_protection() asks gh what the base branch requires, through a stand-in runner."""
 

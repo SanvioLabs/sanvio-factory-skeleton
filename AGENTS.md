@@ -81,5 +81,7 @@ something that moved, or anything someone has to act on) adds an entry at the
 top of [`CHANGELOG.md`](CHANGELOG.md) in the same change.
 
 That entry, and a row in a folder's README for a file the change adds to that
-folder, are part of every change. A ticket's *Out of scope* never excludes
+folder, are part of every change. To add or take out an extension, run
+`scripts/extensions.py`, never copy its files in by hand: `factory.json` is
+how `remove` knows what's its. A ticket's *Out of scope* never excludes
 them, so a ticket doesn't name them.

@@ -72,7 +72,8 @@ Inside this repo:
 | [`gates/`](gates/) | Scripts that block work that isn't ready |
 | [`company/`](company/) | Who the agent works for. Yours, and gitignored |
 | [`projects/`](projects/) | Your code repos, each its own clone. Gitignored |
-| [`scripts/`](scripts/) | The loop and the setup check |
+| [`scripts/`](scripts/) | The loop, the setup check and the extensions command |
+| [`extensions/`](extensions/) | The extensions `add` knows by name. What's on is in [`factory.json`](factory.json) |
 | [`tests/`](tests/) | Tests for the loop, the setup check and your gates |
 | [`docs/`](docs/) | Specs and longer write-ups |
 
@@ -239,6 +240,36 @@ too: what went wrong in each turn goes to `.loop/lessons.md`, and `learn` turns
 a repeated mistake into a rule.
 
 ![In session 1 the agent pushes to main. You say "learn from that", and the rule is written into AGENTS.md with the date. Session 2 starts with fresh context, reads AGENTS.md, and opens a pull request instead.](docs/mistake-to-rule.gif)
+
+## Extensions
+
+An extension adds a capability, such as running and building workflows, from
+another git repo: its skills, scripts, docs, tests and an optional pack of
+ready-made items. One command turns it on and one takes it out, and each opens
+a pull request you read and merge, so nothing reaches your factory unreviewed.
+
+```bash
+python3 scripts/extensions.py add workflows --dry-run   # what it would write
+python3 scripts/extensions.py add workflows             # opens the pull request
+python3 scripts/extensions.py list
+python3 scripts/extensions.py update workflows          # moves the pin, as a pull request
+python3 scripts/extensions.py remove workflows          # takes out exactly what it placed
+```
+
+![Add and update download the extension and its pack at a pinned commit into a temporary repo that nothing runs from, check the pin, the paths and any overwrite, and open a pull request that copies the files in, pins them in factory.json and adds the rows; a bad pin, path or overwrite is refused with nothing changed. Remove reads factory.json, downloads nothing, and opens a pull request that deletes the listed files. You read and merge each pull request, and only then does factory.json change.](docs/extensions.png)
+
+Each source is pinned to a full commit, never a branch, and fetched with no
+checkout, so none of its hooks or scripts run. [`factory.json`](factory.json)
+records every file an extension placed, with its hash. A file you've changed
+since is yours: `update` and `remove` leave it and say so, and `remove
+--drop-adapted` takes it too. `remove` never touches a file the extension
+didn't place, and it's refused while another extension needs this one. The
+loop never reads `factory.json` and works the same with no extensions on.
+
+[`extensions/known.json`](extensions/known.json) lists the extensions `add`
+finds by name. For any other, name its repo and folder: `add <name> --from
+https://... --path <folder>`. [SPEC-003](docs/specs/003-extensions/SPEC.md)
+has the design.
 
 ## Licence
 
