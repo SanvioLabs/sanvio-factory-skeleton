@@ -17,7 +17,7 @@ and the command that proves it. Test first in every task.
   - Requirements: REQ-003, PRIV-001
   - Depends on: None
   - Verification: `python -m unittest tests.test_extensions.Manifest`
-- [ ] T002 Read and validate `factory.json` and `extension.json`: full-commit pins only, `https` with no credentials, every field the spec names
+- [ ] T002 Read, validate and write `factory.json` and read `extension.json`: full-commit pins only, `https` with no credentials, every field the spec names; written canonically (sorted keys, two-space indent, trailing newline)
   - Requirements: REQ-001, REQ-003, REQ-004, SEC-004
   - Depends on: T001
   - Verification: `python -m unittest tests.test_extensions.Manifest`
@@ -44,7 +44,7 @@ and the command that proves it. Test first in every task.
 
 ## Phase 2: Fetching and landing (skeleton)
 
-- [ ] T008 Clone a source at a pinned commit into a temp dir with hooks, filters, submodules and LFS off; read files with `git show`; refuse symlinks, submodules and files over 1 MB
+- [ ] T008 Fetch a source's pinned commit into a temp bare repo (no working tree, hooks off, no submodules or LFS); read files with `git cat-file blob`; refuse symlinks, submodules and files over 1 MB; test with a smudge filter from `GIT_CONFIG_GLOBAL` named by the source's `.gitattributes`, whose marker file must never appear
   - Requirements: REQ-005, SEC-002, SEC-003
   - Depends on: T002
   - Verification: `python -m unittest tests.test_extensions.Fetch` (AC-006)
@@ -56,7 +56,7 @@ and the command that proves it. Test first in every task.
   - Requirements: REQ-006, REQ-009, REQ-011, FS-001, SEC-001
   - Depends on: T004, T006, T007, T008
   - Verification: `python -m unittest tests.test_extensions.Land`
-- [ ] T011 The round trip in temp repos: `add`, merge, `remove`, merge; the tree equals the pre-`add` commit
+- [ ] T011 The round trip in temp repos: `add`, merge, `remove`, merge; every file but `CHANGELOG.md` equals the pre-`add` commit, and `CHANGELOG.md` gained exactly the two entries
   - Requirements: AC-002, REQ-015
   - Depends on: T010
   - Verification: `python -m unittest tests.test_extensions.RoundTrip`
@@ -101,10 +101,10 @@ and the command that proves it. Test first in every task.
   - Requirements: AC-001
   - Depends on: T015, T018
   - Verification: the PR's CI, and the commands' output
-- [ ] T020 `remove workflows`; CI green; merge; `git diff <pre-add> HEAD` is empty
+- [ ] T020 `remove workflows`; CI green; merge; `git diff <pre-add> HEAD -- . ':!CHANGELOG.md'` is empty
   - Requirements: AC-002
   - Depends on: T019
-  - Verification: the empty diff
+  - Verification: the empty diff, and the two CHANGELOG entries
 
 ## Requirement Traceability
 

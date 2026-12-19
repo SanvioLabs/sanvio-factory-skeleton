@@ -170,7 +170,7 @@ And what `factory.json` records for it:
 
 | ID | Pattern | Requirement |
 |---|---|---|
-| REQ-003 | Ubiquitous | `factory.json` shall list each extension by name with its source (an `https` repo and the folder in it), its pin, each file it placed with that file's SHA-256, and each pack with its own source, pin and files. |
+| REQ-003 | Ubiquitous | `factory.json` shall list each extension by name with its source (an `https` repo and the folder in it), its pin, each file it placed with that file's SHA-256, and each pack with its own source, pin and files, written in one canonical form (sorted keys, two-space indent, a trailing newline) so removing every extension gives back `{"extensions": {}}` byte for byte. |
 | REQ-004 | Unwanted | If `factory.json` names a branch, a tag, a range or a short commit instead of a full commit, or a source URL holding a user or password, then `extensions.py` and `check_setup.py` shall refuse it and say which entry. |
 
 ### Adding
@@ -211,11 +211,11 @@ And what `factory.json` records for it:
 | ID | Covers | Check | Method |
 |---|---|---|---|
 | AC-001 | REQ-005, REQ-006, REQ-007 | `add workflows` in a sandbox opens one pull request with the machinery, the default pack, the `factory.json` entry, the table rows and a CHANGELOG entry, and CI passes on it | live, in `skeleton-sandbox` |
-| AC-002 | REQ-011, REQ-015 | After `add` is merged, `remove workflows` opens a pull request that leaves the tree identical to before `add`, and CI passes on it | live, then `git diff` against the pre-`add` commit |
+| AC-002 | REQ-011, REQ-015 | After `add` is merged, `remove workflows` opens a pull request that leaves the tree identical to before `add` apart from `CHANGELOG.md`, which gained exactly the two entries, and CI passes on it | live, then `git diff` against the pre-`add` commit |
 | AC-003 | REQ-012, REQ-013 | `remove` keeps an adapted file and a workflow a person built, and names both | unit test |
 | AC-004 | REQ-002, REQ-004, REQ-008 | A `to` path outside the allowed folders, a core file, a branch pin, a credential in a URL, an existing unmanaged file and a missing requirement are each refused with nothing changed | unit tests |
 | AC-005 | REQ-010 | An update leaves an adapted file as it is and names it | unit test |
-| AC-006 | SEC-002 | A source holding a git hook, a `.gitattributes` filter and a script is cloned and copied with none of them run | unit test |
+| AC-006 | SEC-002 | A source holding a git hook, a script, and a `.gitattributes` naming a filter that the person's own git config defines is cloned and copied with none of them run: the filter writes a marker file, and the marker never appears | unit test |
 | AC-007 | Goal 4 | `loop.py` opens no connection to fetch an extension, and runs the same with `factory.json` absent | unit test |
 | AC-008 | all | Every test runs on Linux, macOS and Windows in CI | CI |
 
@@ -233,7 +233,7 @@ And what `factory.json` records for it:
 | ID | Requirement |
 |---|---|
 | SEC-001 | An extension is someone else's instructions to an agent. It lands only through a pull request a person merges; the body says to read every skill and script it adds. |
-| SEC-002 | Nothing from a source runs: the clone runs no hooks, no filters, no submodules and no LFS, and nothing it holds is executed or imported. |
+| SEC-002 | Nothing from a source runs: the clone checks out no working tree, so no filter or hook runs, fetches no submodule or LFS object, and its files are read as blobs; nothing it holds is executed or imported. |
 | SEC-003 | Symlinks in a source are refused, and so is any file over 1 MB. |
 | SEC-004 | No credential is written anywhere: a private source is reached with the person's own `git` and `gh` sign-in, and a URL with a user or password in it is refused. |
 
