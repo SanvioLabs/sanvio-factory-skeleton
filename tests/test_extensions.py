@@ -71,10 +71,14 @@ def applied(tree, plan):
 
 
 class Manifest(unittest.TestCase):
-    def test_the_factory_starts_with_no_extensions_written_canonically(self):
+    def test_the_factorys_manifest_is_sound_and_written_canonically(self):
+        # Sound and canonical, not empty: once a factory turns an extension on, this file lists it (seen live,
+        # 2026-12-19, when the sandbox's add workflows PR failed this test).
         text = (ROOT / "factory.json").read_text(encoding="utf-8")
-        self.assertEqual(ext.read_manifest(text), {"extensions": {}})
-        self.assertEqual(ext.write_manifest({"extensions": {}}), text)
+        self.assertEqual(ext.write_manifest(ext.read_manifest(text)), text)
+
+    def test_an_empty_manifest_is_written_as_the_skeleton_ships_it(self):
+        self.assertEqual(ext.write_manifest({"extensions": {}}), '{\n  "extensions": {}\n}\n')
 
     def test_canonical_form_sorts_keys_indents_two_and_ends_in_a_newline(self):
         text = ext.write_manifest({"extensions": {"b": {"z": 1, "a": 2}, "a": {}}})

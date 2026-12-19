@@ -7,6 +7,16 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-19 · The manifest test passes with an extension on
+
+`tests/test_extensions.py` required `factory.json` to be empty, so the first
+factory to turn an extension on failed its own CI. It now checks the file is
+sound and written canonically, whatever it lists.
+
+Files: `tests/test_extensions.py`.
+
+**Do:** nothing.
+
 ## 2026-12-18 · Extensions: turn a capability on or off as a pull request
 
 `scripts/extensions.py` adds an extension from another git repo, updates it,
