@@ -115,14 +115,16 @@ and the command that proves it. Test first in every task.
 
 ## Phase 5: Live
 
-- [ ] T019 In `skeleton-sandbox`: `add workflows --dry-run`, then `add workflows`; CI green on the PR; merge; run `workflows.py list` and one example's gate
+- [x] T019 In `skeleton-sandbox`: `add workflows --dry-run`, then `add workflows`; CI green on the PR; merge; run `workflows.py list` and one example's gate
   - Requirements: AC-001
   - Depends on: T015, T018
   - Verification: the PR's CI, and the commands' output
-- [ ] T020 `remove workflows`; CI green; merge; `git diff <pre-add> HEAD -- . ':!CHANGELOG.md'` is empty
+  - Evidence: 2026-12-19, in SanvioLabs/sanvio-factory-skeleton-sandbox: `add workflows --dry-run` (330 files), then `add workflows` opened #16 from sanvio-factory main at 627e7759; its CI failed one skeleton test that required an empty `factory.json` (fixed here and in the sandbox, #17), then passed on all four platforms with the extension's 250 tests; merged; `workflows.py list` lists both examples and `check_workflow.py` prints PASS for each; `check_setup.py` says `extensions: 1 on, every file in place`
+- [x] T020 `remove workflows`; CI green; merge; `git diff <pre-add> HEAD -- . ':!CHANGELOG.md'` is empty
   - Requirements: AC-002
   - Depends on: T019
   - Verification: the empty diff, and the two CHANGELOG entries
+  - Evidence: 2026-12-19, `remove workflows` opened #18; CI green on all four; merged; `git diff da03af3 HEAD -- . ':!CHANGELOG.md'` is empty and CHANGELOG.md gained exactly the two entries. The run left local `extension/*` branches that refused the next add; fixed here
 
 ## Requirement Traceability
 

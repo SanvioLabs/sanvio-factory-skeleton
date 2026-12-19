@@ -7,6 +7,21 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-19 · An extension turns on, off and on again without a hand clean-up
+
+Two things the first live `add workflows` and `remove workflows` found, in a
+sandbox factory. `tests/test_extensions.py` required `factory.json` to be
+empty, so a factory with an extension on failed its own CI; it now checks the
+file is sound and canonical, whatever it lists. And each run left its
+`extension/<op>-<name>` branch behind locally, so the next run of the same
+name was refused until a person deleted it. The local branch now always goes,
+and one left on origin is deleted when its pull request was merged; an open
+or unmerged one still stops the run.
+
+Files: `scripts/extensions.py`, `tests/test_extensions.py`.
+
+**Do:** nothing.
+
 ## 2026-12-18 · Extensions: turn a capability on or off as a pull request
 
 `scripts/extensions.py` adds an extension from another git repo, updates it,

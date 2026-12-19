@@ -558,6 +558,35 @@ def base_branch(root):
         return "main"
 
 
+def clear_branch(root, branch, dry_run=False):
+    """Make way for branch, or refuse. A local one is this script's leftover and goes. One on origin goes only when
+    its last pull request was merged, as an earlier add or remove of the same name was; one with an open pull
+    request, a closed unmerged one or none at all may be a person's work, so it stays and this refuses."""
+    if git("rev-parse", "--verify", "-q", "refs/heads/" + branch, cwd=root)[0] == 0:
+        git("branch", "-D", branch, cwd=root)
+    if git("ls-remote", "--exit-code", "origin", "refs/heads/" + branch, cwd=root)[0] != 0:
+        return
+    done = subprocess.run(GH + ["pr", "list", "--head", branch, "--state", "all", "--json", "number,state"],
+                          cwd=str(root), capture_output=True)
+    try:
+        prs = json.loads(done.stdout.decode("utf-8", "replace")) if done.returncode == 0 else None
+    except ValueError:
+        prs = None
+    if prs is None:
+        raise Refused("{} is on origin and its pull request couldn't be looked up, so it was left as it is".format(
+            branch))
+    last = max(prs, key=lambda pr: pr.get("number", 0)) if prs else None
+    if last is None or last.get("state") != "MERGED":
+        raise Refused("{} is on origin{}: merge or close that, and delete the branch, then run this again".format(
+            branch, " with pull request #{} {}".format(last["number"], str(last.get("state")).lower())
+            if last else ", with no pull request"))
+    if not dry_run:
+        code, said = git("push", "-q", "origin", "--delete", branch, cwd=root)
+        if code != 0:
+            raise Refused("couldn't delete {}, merged in #{}, from origin: {}".format(branch, last["number"],
+                                                                                    said.strip()[:200]))
+
+
 def land(root, op, name, make_plan, describe, dry_run=False, out=print):
     """Make a checkout of origin/<base> on extension/<op>-<name> outside the person's own, plan against it,
     apply, commit, push and open the pull request. The person's checkout is never touched. Returns the plan."""
@@ -568,10 +597,7 @@ def land(root, op, name, make_plan, describe, dry_run=False, out=print):
         code, said = git("fetch", "-q", "origin", base, cwd=root)
         if code != 0:
             raise Refused("couldn't fetch origin/{}: {}".format(base, said.strip()[:200]))
-        if git("rev-parse", "--verify", "-q", "refs/heads/" + branch, cwd=root)[0] == 0 or \
-                git("ls-remote", "--exit-code", "origin", "refs/heads/" + branch, cwd=root)[0] == 0:
-            raise Refused("{} already exists: merge or close its pull request, delete the branch, then run this "
-                          "again".format(branch))
+        clear_branch(root, branch, dry_run)
         code, said = git("worktree", "add", "-q", "-b", branch, str(where), "origin/" + base, cwd=root)
         if code != 0:
             raise Refused("couldn't make a checkout for the change: " + said.strip()[:200])
@@ -603,11 +629,10 @@ def land(root, op, name, make_plan, describe, dry_run=False, out=print):
             out(said.splitlines()[-1] if said else branch)
             return plan
         finally:
-            # Unless the branch reached origin, nothing was changed, so the branch goes too: a refusal or a dry
-            # run never leaves one for the next add to trip on.
+            # The branch lives on origin once pushed, and nothing was changed if it wasn't, so the local one
+            # always goes: a refusal, a dry run or a pull request never leaves one for the next run to trip on.
             git("worktree", "remove", "--force", str(where), cwd=root)
-            if not pushed:
-                git("branch", "-D", branch, cwd=root)
+            git("branch", "-D", branch, cwd=root)
 
 
 def pr_body(op, name, plan, source=None):
