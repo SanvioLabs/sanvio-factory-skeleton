@@ -324,7 +324,11 @@ class PlanRemove(unittest.TestCase):
 GH_STAND_IN = """import os, sys
 with open(os.environ["EXT_TEST_GH_CALLS"], "a", encoding="utf-8") as calls:
     calls.write(" ".join(sys.argv[1:]) + "\\n")
-print("https://example.test/pull/7")
+if sys.argv[1:3] == ["pr", "list"]:  # the pull requests EXT_TEST_PRS names, as gh pr list --json state,number does
+    found = os.environ.get("EXT_TEST_PRS", "")
+    print(open(found, encoding="utf-8").read() if found and os.path.exists(found) else "[]")
+else:
+    print("https://example.test/pull/7")
 """
 
 
@@ -376,7 +380,9 @@ class Repos(unittest.TestCase):
         self.calls = tmp / "gh-calls"
         stand_in = tmp / "gh.py"
         stand_in.write_text(GH_STAND_IN, encoding="utf-8")
+        self.prs = tmp / "prs.json"
         patches = (mock.patch.object(ext, "GH", [sys.executable, str(stand_in)]),
+                   mock.patch.dict(os.environ, {"EXT_TEST_PRS": str(self.prs)}),
                    mock.patch.object(ext, "ALLOW_FILE", True),
                    mock.patch.dict(os.environ, {"EXT_TEST_GH_CALLS": str(self.calls)}))
         for patch in patches:
@@ -523,6 +529,33 @@ class Land(Repos):
         run_git(self.work, "push", "-q", "origin", "main")
         self.add()
         self.assertEqual(self.calls.read_text(encoding="utf-8").count("pr create"), 1)
+
+    def test_no_local_branch_is_left_after_a_pull_request_opens(self):
+        self.add()
+        self.assertEqual(run_git(self.work, "branch", "--list", "extension/*"), "")
+        self.assertIn("extension/add-notes", run_git(self.work, "ls-remote", "origin"))
+
+    def test_add_after_remove_reuses_the_name_once_the_first_add_was_merged(self):
+        # Seen live in the sandbox, 2026-12-19: the merged add's branch stayed on origin, so the next add of the
+        # same extension was refused until a person deleted it.
+        self.add()
+        self.merge("extension/add-notes")
+        ext.remove(self.work, "notes", out=self.said.append)
+        self.merge("extension/remove-notes")
+        self.prs.write_text('[{"number": 7, "state": "MERGED"}]', encoding="utf-8")
+        self.add()
+        calls = self.calls.read_text(encoding="utf-8")
+        self.assertEqual(calls.count("pr create --base main --head extension/add-notes"), 2)
+
+    def test_a_branch_whose_pull_request_is_open_or_was_closed_unmerged_is_refused(self):
+        self.add()
+        for state in ("OPEN", "CLOSED"):
+            with self.subTest(state=state):
+                self.prs.write_text('[{"number": 7, "state": "%s"}]' % state, encoding="utf-8")
+                with self.assertRaises(ext.Refused) as caught:
+                    self.add()
+                self.assertIn("#7", str(caught.exception))
+                self.assertIn("extension/add-notes", run_git(self.work, "ls-remote", "origin"))
 
     def test_a_second_add_while_the_first_is_unmerged_is_refused(self):
         self.add()
