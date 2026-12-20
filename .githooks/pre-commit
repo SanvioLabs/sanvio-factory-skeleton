@@ -4,7 +4,13 @@
 # From Sanvio Factory Skeleton by Sanvio Labs, MIT: https://github.com/SanvioLabs/sanvio-factory-skeleton
 
 status=0
-staged=$(git diff --cached --name-only --diff-filter=ACM)
+# PRE_COMMIT_ALL=1 checks every tracked file instead of the staged ones. CI runs it that way, so a factory
+# that turned the hook off (loop.json "pre_commit": false) is still checked before a merge.
+if [ -n "$PRE_COMMIT_ALL" ]; then
+  staged=$(git ls-files)
+else
+  staged=$(git diff --cached --name-only --diff-filter=ACM)
+fi
 
 # 1. Credentials never get committed.
 for f in $staged; do

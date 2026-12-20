@@ -7,6 +7,21 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-19 · The pre-commit hook is optional
+
+Set `"pre_commit": false` in `loop.json` and the setup check warns, rather
+than fails, while `core.hooksPath` is unset. CI now runs the same hook over
+every tracked file on each pull request and push, with
+`PRE_COMMIT_ALL=1 sh .githooks/pre-commit`, so a credential file or a failing
+gate is still caught before a merge. The hook stays on by default.
+
+Files: `scripts/check_setup.py`, `.githooks/pre-commit`,
+`.github/workflows/ci.yml`, `tests/test_check_setup.py`, `README.md`,
+`AGENTS.md`, `gates/README.md`, `docs/specs/001-skeleton/SPEC.md`.
+
+**Do:** nothing to keep the hook. To turn it off, add `"pre_commit": false` to
+`loop.json`.
+
 ## 2026-12-19 · An extension turns on, off and on again without a hand clean-up
 
 Two things the first live `add workflows` and `remove workflows` found, in a

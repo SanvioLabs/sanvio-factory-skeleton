@@ -1,5 +1,7 @@
 import io
 import json
+import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -63,6 +65,63 @@ class CheckSetupTest(unittest.TestCase):
 
     def test_a_set_test_command_passes(self):
         self.assertEqual(check_setup.check_tests(self.root)[0], "PASS")
+
+    def test_turning_the_hook_off_in_loop_json_warns_instead_of_failing(self):
+        (self.root / "loop.json").write_text(json.dumps({"pre_commit": False}))
+        code, out = self.run_check()
+        self.assertEqual(code, 0, out)
+        self.assertIn("WARN  hooks: pre_commit is off in loop.json", out)
+        self.assertIn("CI still runs it", out)
+
+    def test_a_hook_that_is_off_but_still_wired_passes(self):
+        subprocess.run(["git", "-C", str(self.root), "config", "core.hooksPath", ".githooks"], check=True)
+        (self.root / "loop.json").write_text(json.dumps({"pre_commit": False}))
+        self.assertEqual(check_setup.check_hooks(self.root)[0], "PASS")
+
+    def test_only_false_turns_the_hook_off(self):
+        for value in ("false", 0, None, "off"):
+            (self.root / "loop.json").write_text(json.dumps({"pre_commit": value}))
+            self.assertEqual(check_setup.check_hooks(self.root)[0], "FAIL", value)
+
+
+HOOK = Path(__file__).resolve().parent.parent / ".githooks" / "pre-commit"
+
+
+@unittest.skipIf(shutil.which("sh") is None, "no sh to run the hook with")
+class PreCommitHookTest(unittest.TestCase):
+    """The hook checks what's staged, or with PRE_COMMIT_ALL=1, as CI runs it, every tracked file."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        (self.root / "notes.txt").write_text("nothing secret\n")
+        self.git("add", "notes.txt")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def git(self, *args):
+        subprocess.run(["git", "-C", str(self.root), *args], check=True, capture_output=True)
+
+    def hook(self, every=False):
+        env = dict(os.environ, PRE_COMMIT_ALL="1" if every else "")
+        done = subprocess.run([shutil.which("sh"), str(HOOK)], cwd=str(self.root), env=env, capture_output=True,
+                              text=True)
+        return done.returncode, done.stdout
+
+    def test_a_clean_tree_passes_both_ways(self):
+        self.assertEqual(self.hook()[0], 0)
+        self.assertEqual(self.hook(every=True)[0], 0)
+
+    def test_every_file_mode_catches_a_key_committed_without_the_hook(self):
+        (self.root / "deploy.pem").write_text("not really a key\n")
+        self.git("add", "deploy.pem")
+        self.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "no hook ran")
+        self.assertEqual(self.hook()[0], 0)  # nothing staged now
+        code, out = self.hook(every=True)
+        self.assertEqual(code, 1)
+        self.assertIn("deploy.pem looks like a credential file", out)
 
 class ExtensionsTest(unittest.TestCase):
     """REQ-016: every file factory.json lists is there; a changed one is a note, a missing one a FAIL."""
