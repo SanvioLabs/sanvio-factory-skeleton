@@ -17,7 +17,9 @@ Then add a block to [`.githooks/pre-commit`](../.githooks/pre-commit) that runs 
 covers, and a step to [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
 
 The hook only runs after `git config core.hooksPath .githooks`, and anyone can
-skip it. CI only blocks a merge if the branch requires its check. Set both, and
+skip it, or turn it off with `"pre_commit": false` in `loop.json`. CI runs it
+over every tracked file either way, and only blocks a merge if the branch
+requires its check. Set both, and
 [`scripts/check_setup.py`](../scripts/check_setup.py) tells you if either is missing.
 
 Never edit a gate to make work pass. Fix the work.

@@ -117,7 +117,7 @@ are restated here so this spec stands alone.
 | ID | Pattern | Requirement |
 |---|---|---|
 | REQ-017 | Unwanted | If an issue's reported agent cost is over `max_issue_cost_usd`, then the loop shall start no further agent for it and block it as in REQ-007. A loop that can spend without a ceiling isn't safe to hand anyone. Built 2026-12-17. |
-| REQ-018 | Unwanted | If `scripts/check_setup.py` finds `core.hooksPath` unset, or finds the base branch does not require the factory's CI check before a merge, then it shall report FAIL and name the command that fixes it. Built 2026-12-17. |
+| REQ-018 | Unwanted | If `scripts/check_setup.py` finds `core.hooksPath` unset, or finds the base branch does not require the factory's CI check before a merge, then it shall report FAIL and name the command that fixes it. Built 2026-12-17. Amended 2026-12-19 (Pat: make the pre-commit hook optional): with `"pre_commit": false` in `loop.json`, an unset hooks path is a WARN, and CI runs the hook over every tracked file. |
 
 ### Extensions and pins
 

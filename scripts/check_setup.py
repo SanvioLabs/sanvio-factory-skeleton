@@ -38,11 +38,25 @@ def check_tools(which=shutil.which):
             "Install it, then sign gh in with: gh auth login")
 
 
+def loop_settings(root):
+    """loop.json as a dict, or {} when it's missing or isn't a JSON object."""
+    try:
+        found = json.loads((root / "loop.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
 def check_hooks(root):
+    """The pre-commit hook is on by default. "pre_commit": false in loop.json, and only false, turns it off."""
     path = git(root, "config", "core.hooksPath")
     if path == ".githooks":
         return ("PASS", "hooks: core.hooksPath is .githooks", None)
     fix = "git config core.hooksPath .githooks"
+    if loop_settings(root).get("pre_commit") is False:
+        return ("WARN", "hooks: pre_commit is off in loop.json, so a commit made here isn't checked for "
+                        "credentials or your gates before it's made; CI still runs it on every pull request",
+                "To turn it back on, remove pre_commit from loop.json and run: " + fix)
     if not path:
         return ("FAIL", "hooks: core.hooksPath is not set, so the pre-commit hook never runs", fix)
     return ("FAIL", "hooks: core.hooksPath is {}, not .githooks".format(path), fix)
@@ -58,11 +72,7 @@ def check_entry(root):
 
 def check_tests(root):
     """Whether the loop runs tests. Empty test_command is allowed, and it means the reviewer is the only check."""
-    try:
-        found = json.loads((root / "loop.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        found = {}
-    command = found.get("test_command", "default") if isinstance(found, dict) else "default"
+    command = loop_settings(root).get("test_command", "default")
     if isinstance(command, str) and not command.strip():
         return ("WARN", "tests: test_command is empty, so the loop runs no tests and a round passes on the "
                         "review alone", "Set test_command in loop.json once your project has tests.")

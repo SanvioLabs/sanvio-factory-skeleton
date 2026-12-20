@@ -31,9 +31,11 @@ git config core.hooksPath .githooks
 python3 scripts/check_setup.py
 ```
 
-Don't skip the middle line. Git won't run the hook in [`.githooks/`](.githooks/) unless you
-point it there, the setting doesn't travel with a clone, and without it every
-check in the hook silently does nothing.
+The middle line turns on the hook in [`.githooks/`](.githooks/), which stops a commit
+holding a credential file or key and runs any gates you add. Git won't run it
+unless you point it there, and the setting doesn't travel with a clone. It's on
+by default: the setup check fails while it's unset, until you either set it or
+turn it off (*Turning off the pre-commit hook*, below).
 
 You need Python 3.9 or newer, `git`, and the GitHub CLI signed in
 (`gh auth login`). No packages. CI runs the tests on Linux, macOS and Windows.
@@ -197,12 +199,21 @@ Settings go in a `loop.json` at the root. Every key is optional:
 | `max_rounds` | `5` |
 | `max_issue_cost_usd` | `0` (no budget) |
 | `agent_timeout`, `test_timeout` | `1800` seconds each |
+| `pre_commit` | `true`. `false` makes the pre-commit hook optional |
 
 **Skipping the tests.** Set `"test_command": ""` to start before your project
 has tests, or while they're too slow to run every round. A round then passes
 on the reviewer alone. The log says `tests skipped`, `status.json` says
 `skipped`, and the pull request and the issue comment both say the change is
 untested. The setup check warns while it's empty. Tests stay on by default.
+
+**Turning off the pre-commit hook.** Set `"pre_commit": false` to work
+without it, for example when another tool already checks your commits. The
+setup check then warns instead of failing while `core.hooksPath` is unset.
+CI still runs the same hook over every tracked file on each pull request and
+push, so a credential file or a failing gate is still caught before a merge,
+only later. Only `false` turns it off. If `core.hooksPath` is still set, the
+hook keeps running.
 
 **Using Codex.** Any command that takes the prompt on stdin works. For
 Codex, set `"agent": "codex exec --sandbox workspace-write -"` and
