@@ -708,6 +708,21 @@ class TestAPass(unittest.TestCase):
         self.tearDown()
         self.setUp()
 
+    def test_a_checkout_that_vanished_with_its_container_is_made_again(self):
+        """A `docker run --rm` takes the checkout with it and leaves git's record of it in the shared clone."""
+        runner, tree, _ = self.opened()
+        os.replace(tree, tree.with_name("gone"))
+        path, branch = runner.worktree(12)
+        self.assertEqual((path, branch), (tree, "loop/issue-12"))
+        self.assertTrue((tree / "feature.txt").exists())
+
+    def test_a_vanished_checkouts_branch_goes_once_its_pull_request_merges(self):
+        runner, tree, tip = self.opened()
+        os.replace(tree, tree.with_name("gone"))
+        (self.state / "pr-state").write_text("MERGED " + tip)
+        runner.tidy()
+        self.assertEqual(self.branches(), "")
+
     def test_an_open_pull_requests_checkout_stays(self):
         runner, tree, tip = self.opened()
         (self.state / "pr-state").write_text("OPEN {}".format(tip))

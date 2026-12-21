@@ -698,6 +698,7 @@ class Loop:
         branch = "loop/issue-{}".format(number)
         if path.exists():
             return path, branch
+        self.forget(path)
         self.git("fetch", "-q", "origin", self.cfg["base"])
         path.parent.mkdir(parents=True, exist_ok=True)
         known = self.git("rev-parse", "--verify", "-q", branch)[0] == 0
@@ -707,6 +708,12 @@ class Loop:
         if code != 0:
             raise RuntimeError("could not make the worktree: " + out.strip()[:200])
         return path, branch
+
+    def forget(self, path):
+        """Drop git's record of a checkout whose folder is gone, as after `docker run --rm`: while it stands, git
+        won't check its branch out again or delete it. This path only, never `git worktree prune`: from inside a
+        container that would drop the machine's own checkouts too, since their folders aren't there to see."""
+        self.git("worktree", "remove", "--force", str(path))
 
     def comment(self, number, text):
         """One comment on the issue, so it tells its story without this machine. A failure is logged, not fatal."""
@@ -861,6 +868,8 @@ class Loop:
                 if code != 0:
                     self.log("ERROR", "could not remove the checkout: " + out.strip()[:200], number)
                     continue
+            else:
+                self.forget(path)
             self.git("branch", "-D", branch)
             row["state"] = state
             self.save_status()
