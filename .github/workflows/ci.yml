@@ -43,3 +43,12 @@ jobs:
           code=$?
           echo "unittest exited $code"
           exit $code
+      # Again in PowerShell, the shell a Windows user types into, where sh and Git Bash's tools may not be on PATH.
+      - name: Tests in PowerShell (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          python -m unittest discover -s tests
+          $code = $LASTEXITCODE
+          Write-Output "unittest exited $code"
+          exit $code

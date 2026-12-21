@@ -7,6 +7,19 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-21 · The tests run in PowerShell on Windows too
+
+CI's Windows job now runs the suite a second time in PowerShell, the shell a
+Windows user types into, as well as in Git Bash. Its first run found one test
+that called `os.kill(pid, 0)` for real: on Windows that is a Ctrl-C to the
+whole console, which ended the PowerShell running the tests. The loop itself
+never does this (`pid_alive` asks kernel32 on Windows); the test now answers
+`os.kill` for it.
+
+Files: `.github/workflows/ci.yml`, `tests/test_loop.py`.
+
+**Do:** nothing.
+
 ## 2026-12-21 · Pull requests and comments say where the loop kept its state
 
 A loop run from `projects.py` keeps its plan, test output and review in
