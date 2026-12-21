@@ -33,18 +33,16 @@ needs a GitHub repo of its own that you can push to. Create an empty one, then:
 git clone https://github.com/SanvioLabs/sanvio-factory-skeleton.git my-factory && cd my-factory
 git remote set-url origin https://github.com/<you>/<your-factory>.git && git push -u origin main
 gh label create loop-ready && gh label create loop:blocked
-git config core.hooksPath .githooks
 python3 scripts/check_setup.py
 ```
 
 The labels are the ones the loop reads and writes. The setup check also asks
 for `main` to require CI before a merge; it names the setting when it's off.
 
-The middle line turns on the hook in [`.githooks/`](.githooks/), which stops a commit
-holding a credential file or key and runs any gates you add. Git won't run it
-unless you point it there, and the setting doesn't travel with a clone. It's on
-by default: the setup check fails while it's unset, until you either set it or
-turn it off (*Turning off the pre-commit hook*, below).
+The hook in [`.githooks/`](.githooks/), which stops a commit holding a credential file or key
+and runs any gates you add, is off by default; CI runs it over every file on
+each pull request either way. To check commits on your machine too, see
+*Turning on the pre-commit hook*, below.
 
 You need Python 3.9 or newer, `git`, the GitHub CLI signed in
 (`gh auth login`), and an agent to do the work: Claude Code's `claude` CLI,
@@ -175,7 +173,7 @@ One issue is one turn of five steps:
 
 | Step | What happens |
 |---|---|
-| Discover | Takes the lowest-numbered open issue labelled `loop-ready` that isn't blocked or someone else's |
+| Discover | Takes the lowest-numbered open issue labelled `loop-ready` that isn't blocked or someone else's. For an epic, its next sub-issue (*Epics*, below) |
 | Shape | A fresh agent writes the smallest plan that would count as done |
 | Build | A fresh agent makes the change in a git worktree in `~/.sanvio-loop/`, outside this clone |
 | Validate | The loop runs your tests itself, then a fresh agent reads the plan, the diff and the test output and ends with `VERDICT: PASS` or `VERDICT: FIX` |
@@ -183,7 +181,17 @@ One issue is one turn of five steps:
 
 A round passes only when the tests pass **and** the reviewer says PASS. After
 `max_rounds` failures the issue is labelled `loop:blocked` and the loop moves
-on. Everything a round produced is in `.loop/issue-N/`.
+on, unless `stop_on_block` is `true` (below). Everything a round produced is in
+`.loop/issue-N/`.
+
+**Epics.** Label an issue that has GitHub sub-issues `loop-ready`, and the loop
+works its sub-issues one at a time, in the order the epic lists them, each to
+a pull request of its own. The sub-issues need no label. It takes the first one
+still open, and nothing after it until that one is closed, so a sub-issue
+waiting on its pull request's merge, blocked, or assigned to someone else holds
+the epic, with one `WAIT` line saying which. Meanwhile other ready issues still
+go. Once every sub-issue is closed, the loop takes `loop-ready` off the epic and
+says so on it.
 
 Before each pick, the loop removes the checkout and local branch of every
 issue whose pull request was merged or closed, so `~/.sanvio-loop/` doesn't
@@ -212,7 +220,10 @@ Settings go in a `loop.json` at the root. Every key is optional:
 | `max_rounds` | `5` |
 | `max_issue_cost_usd` | `0` (no budget) |
 | `agent_timeout`, `test_timeout` | `1800` seconds each |
-| `pre_commit` | `true`. `false` makes the pre-commit hook optional |
+| `egress_allow` | none. Hosts the container may reach besides GitHub and the agent's API (*In a container*, below) |
+| `pre_commit` | `false`. `true` makes the setup check require the pre-commit hook |
+| `stop_on_block` | `false`. `true` takes no issue while any open issue is blocked |
+| `metrics` | none. Where each finished issue's record goes (*Metrics*, below) |
 
 **Skipping the tests.** Set `"test_command": ""` to start before your project
 has tests, or while they're too slow to run every round. A round then passes
@@ -220,13 +231,28 @@ on the reviewer alone. The log says `tests skipped`, `status.json` says
 `skipped`, and the pull request and the issue comment both say the change is
 untested. The setup check warns while it's empty. Tests stay on by default.
 
-**Turning off the pre-commit hook.** Set `"pre_commit": false` to work
-without it, for example when another tool already checks your commits. The
-setup check then warns instead of failing while `core.hooksPath` is unset.
-CI still runs the same hook over every tracked file on each pull request and
-push, so a credential file or a failing gate is still caught before a merge,
-only later. Only `false` turns it off. If `core.hooksPath` is still set, the
-hook keeps running.
+**Turning on the pre-commit hook.** It's off by default, so a first run isn't
+held up by it, and CI runs the same hook over every tracked file on each pull
+request and push, so a credential file or a failing gate is still caught
+before a merge. To catch it before a commit too, run
+`git config core.hooksPath .githooks`, and set `"pre_commit": true` so the setup
+check fails on a clone that forgot to. Only `true` requires it. Git won't run
+the hook unless you point it there, and the setting doesn't travel with a
+clone.
+
+**Stopping at a blocked issue.** With `"stop_on_block": true`, the loop takes
+no issue while any open issue carries `loop:blocked`, and logs one `WAIT` line
+naming it. Use it when your issues depend on each other, so a failure isn't
+built on. Take the label off once it's fixed, and the loop goes on.
+
+**Metrics.** `"metrics": {"file": "metrics.jsonl"}` appends one JSON line for
+each issue the loop finishes; `{"url": "https://...", "token_env": "METRICS_TOKEN"}`
+also POSTs it, with the variable's value as a bearer token. A record is the
+time, the repo, the issue number, how it ended (`pr`, `blocked` or `skipped`),
+its rounds, cost, minutes, tests, review verdict and pull request link. It
+never holds a title, a body, a plan or anything an agent wrote. A push that
+fails logs one `WARN` line and the loop goes on. A URL must be `https`, or
+`http` to `127.0.0.1` or `localhost`.
 
 **Using Codex.** Any command that takes the prompt on stdin works. For
 Codex, set `"agent": "codex exec --sandbox workspace-write -"` and
@@ -245,6 +271,28 @@ none counts as $0, and the log says so once per issue.
 Label only issues you wrote or have read. A ticket is an instruction to an
 agent that runs without anyone watching. The `loop-control` skill checks one
 before it goes on.
+
+**In a container.** [`.devcontainer/`](.devcontainer/) holds a Linux image with Python,
+git, the GitHub CLI and Claude Code, which builds with `docker build` alone and
+runs on Docker Desktop for Windows as well as macOS and Linux. At start it
+limits outbound traffic to GitHub, the agent's API and any hosts you list in
+`loop.json`'s `egress_allow` (your package registries, say), checks the limit
+holds, and won't run the loop if it can't. Open the folder in VS Code's Dev
+Containers, or run the loop headless and let it exit:
+
+```bash
+docker build -t my-factory .devcontainer
+docker run --rm --cap-add=NET_ADMIN --cap-add=NET_RAW -v "$PWD:/workspace" \
+  -e LOOP_MODE=once -e GH_TOKEN -e ANTHROPIC_API_KEY my-factory
+```
+
+`LOOP_MODE` is `run` (until stopped), `once`, `issue:12`, or `shell`. Sign-ins
+come from the environment, never the image: `GH_TOKEN` for `gh` and git, and
+`ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` for Claude Code. On Windows,
+clone with `git clone -c core.symlinks=true`, so the links in the repo stay
+links. The container exits with the loop's code. It keeps your machine's
+credentials and network out; it doesn't limit what runs inside it among the
+hosts it allows, and it can read and change the shared workspace.
 
 **Where to run it.** The loop runs your tests, on code an agent just wrote,
 as the user you start it as, with that user's `gh` login, SSH keys and any

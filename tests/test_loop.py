@@ -161,7 +161,21 @@ with open(os.path.join(state, "gh-calls"), "a") as f:
 if args[:2] == ["api", "user"]:
     print("pat")
 elif args[:2] == ["issue", "list"]:
-    print(open(os.path.join(state, "issues.json")).read())
+    import json
+    found = json.load(open(os.path.join(state, "issues.json")))
+    if "--label" in args:
+        label = args[args.index("--label") + 1]
+        found = [i for i in found if label in [l["name"] for l in i.get("labels", [])]]
+    print(json.dumps(found))
+elif args[:1] == ["api"] and "/sub_issues" in args[1]:
+    number = args[1].split("/sub_issues")[0].split("/")[-1]
+    path = os.path.join(state, "sub-{}.json".format(number))
+    print(open(path).read() if os.path.exists(path) else "[]")
+elif args[:2] == ["pr", "list"]:
+    path = os.path.join(state, "open-prs")
+    head = args[args.index("--head") + 1] if "--head" in args else ""
+    heads = open(path).read().split() if os.path.exists(path) else []
+    print("1" if head in heads else "0")
 elif args[:2] == ["issue", "view"]:
     path = os.path.join(state, "issue-state")
     print(open(path).read().strip() if os.path.exists(path) else "OPEN")
@@ -245,6 +259,124 @@ class TestAPass(unittest.TestCase):
 
     def prompts(self):
         return [p for p in (self.state / "prompts").read_text().split("\n=====\n") if p.strip()]
+
+    # -- stop_on_block (SPEC-005 REQ-006) --------------------------------
+
+    def test_by_default_a_blocked_issue_doesnt_stop_the_next(self):
+        (self.state / "issues.json").write_text(json.dumps([issue(11, labels=("loop:blocked",)), issue(12)]))
+        self.assertEqual(self.go(), 0)
+        self.assertIn("SCALE", [l.split()[2] for l in self.lines()])
+
+    def test_with_stop_on_block_a_blocked_issue_stops_the_loop_taking_another(self):
+        self.cfg["stop_on_block"] = True
+        (self.state / "issues.json").write_text(json.dumps([issue(11, labels=("loop:blocked",)), issue(12)]))
+        self.assertEqual(self.go(), 0)
+        steps = [l.split()[2] for l in self.lines()]
+        self.assertNotIn("SHAPE", steps)
+        self.assertTrue(any("#11 is blocked" in l and "stop_on_block" in l for l in self.lines()), self.lines())
+
+    def test_stop_on_block_must_be_true_or_false(self):
+        self.cfg["stop_on_block"] = "yes"
+        self.assertEqual(self.go(), 1)
+        self.assertIn("stop_on_block", self.lines()[-1])
+
+    # -- epics (SPEC-005 REQ-010 to REQ-012) -------------------------------
+
+    def sub(self, number, state="open", labels=(), assignees=()):
+        found = issue(number, labels=labels, assignees=assignees, title="Step {}".format(number))
+        found["state"] = state
+        return found
+
+    def test_an_epic_works_its_first_open_sub_issue(self):
+        (self.state / "issues.json").write_text(json.dumps([issue(12, title="The epic")]))
+        (self.state / "sub-12.json").write_text(json.dumps([self.sub(20, "closed"), self.sub(21), self.sub(22)]))
+        self.assertEqual(self.go(), 0)
+        self.assertIn("pr create", "\n".join(self.calls()))
+        self.assertTrue(any(l.startswith("pr create") and "loop/issue-21" in l for l in self.calls()), self.calls())
+        self.assertEqual(self.status()["issues"][0]["number"], 21)
+
+    def test_an_epic_waits_on_a_blocked_sub_issue_and_takes_nothing_after_it(self):
+        (self.state / "issues.json").write_text(json.dumps([issue(12, title="The epic")]))
+        (self.state / "sub-12.json").write_text(json.dumps([self.sub(21, labels=("loop:blocked",)), self.sub(22)]))
+        self.go()
+        self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
+        self.assertTrue(any("epic #12 waits" in l and "#21 is blocked" in l for l in self.lines()), self.lines())
+
+    def test_an_epic_waits_while_its_sub_issue_has_an_open_pull_request(self):
+        (self.state / "issues.json").write_text(json.dumps([issue(12, title="The epic")]))
+        (self.state / "sub-12.json").write_text(json.dumps([self.sub(21), self.sub(22)]))
+        (self.state / "open-prs").write_text("loop/issue-21\n")
+        self.go()
+        self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
+        self.assertTrue(any("epic #12 waits" in l and "#21" in l and "pull request" in l for l in self.lines()))
+
+    def test_a_waiting_epic_lets_the_next_ready_issue_go(self):
+        (self.state / "issues.json").write_text(json.dumps([issue(12, title="The epic"), issue(13)]))
+        (self.state / "sub-12.json").write_text(json.dumps([self.sub(21, labels=("loop:blocked",))]))
+        self.go()
+        self.assertTrue(any(l.startswith("pr create") and "loop/issue-13" in l for l in self.calls()), self.calls())
+
+    def test_an_epic_with_every_sub_issue_closed_loses_its_label_and_says_so(self):
+        (self.state / "issues.json").write_text(json.dumps([issue(12, title="The epic")]))
+        (self.state / "sub-12.json").write_text(json.dumps([self.sub(20, "closed"), self.sub(21, "closed")]))
+        self.go()
+        calls = self.calls()
+        self.assertTrue(any(c.startswith("issue edit 12") and "--remove-label loop-ready" in c for c in calls), calls)
+        self.assertTrue(any("Every sub-issue is closed" in c for c in self.comments()), self.comments())
+        self.assertFalse(any(c.startswith("pr create") for c in calls))
+
+    # -- metrics (SPEC-005 REQ-008, REQ-009) -------------------------------
+
+    def test_metrics_go_to_a_file_as_one_json_line_per_finished_issue(self):
+        out = Path(self.tmp.name) / "metrics.jsonl"
+        self.cfg["metrics"] = {"file": str(out)}
+        self.go()
+        records = [json.loads(l) for l in out.read_text().splitlines()]
+        self.assertEqual(len(records), 1)
+        record = records[0]
+        self.assertEqual((record["issue"], record["outcome"], record["rounds"], record["tests"], record["review"]),
+                         (12, "pr", 1, "passed", "PASS"))
+        self.assertEqual(record["pr"], "https://example.test/pull/1")
+        for key in ("time", "repo", "cost_usd", "minutes"):
+            self.assertIn(key, record)
+        self.assertNotIn("Add the thing", json.dumps(record))  # no title, body or agent output
+
+    def test_metrics_post_to_an_endpoint_with_the_token_from_the_environment(self):
+        import http.server, threading
+        got = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self):
+                body = self.rfile.read(int(self.headers["Content-Length"]))
+                got.append((self.headers.get("Authorization"), json.loads(body)))
+                self.send_response(204)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        self.cfg["metrics"] = {"url": "http://127.0.0.1:{}/runs".format(server.server_port),
+                               "token_env": "LOOP_TEST_METRICS_TOKEN"}
+        with mock.patch.dict(os.environ, {"LOOP_TEST_METRICS_TOKEN": "t0k"}):
+            self.go()
+        self.assertEqual(len(got), 1)
+        self.assertEqual(got[0][0], "Bearer t0k")
+        self.assertEqual(got[0][1]["outcome"], "pr")
+        self.assertFalse(any("t0k" in l for l in self.lines()))
+
+    def test_a_dead_endpoint_logs_a_warning_and_the_run_goes_on(self):
+        self.cfg["metrics"] = {"url": "http://127.0.0.1:9/runs"}
+        self.assertEqual(self.go(), 0)
+        self.assertTrue(any(" WARN " in l and "metrics" in l for l in self.lines()), self.lines())
+        self.assertIn("SCALE", [l.split()[2] for l in self.lines()])
+
+    def test_metrics_refuse_a_url_that_isnt_https_or_this_machine(self):
+        self.cfg["metrics"] = {"url": "http://example.test/runs"}
+        self.assertEqual(self.go(), 1)
+        self.assertIn("metrics", self.lines()[-1])
 
     def test_a_state_folder_of_its_own_holds_the_log_status_lock_and_issue_folders(self):
         """SPEC-004 REQ-001: a loop given a state folder keeps everything there and writes no .loop/ in the repo."""

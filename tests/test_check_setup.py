@@ -30,10 +30,17 @@ class CheckSetupTest(unittest.TestCase):
             code = check_setup.run(self.root, which, protection=lambda base: ("PASS", "protection: stand-in", None))
         return code, out.getvalue()
 
-    def test_an_unset_hooks_path_fails_and_names_the_fix(self):
+    def test_the_hook_is_off_by_default_and_an_unset_hooks_path_passes(self):
+        """SPEC-005 REQ-007."""
+        code, out = self.run_check()
+        self.assertEqual(code, 0, out)
+        self.assertIn("PASS  hooks: the pre-commit hook is off", out)
+
+    def test_pre_commit_true_without_the_hooks_path_fails_and_names_the_fix(self):
+        (self.root / "loop.json").write_text(json.dumps({"pre_commit": True}))
         code, out = self.run_check()
         self.assertEqual(code, 1)
-        self.assertIn("FAIL  hooks: core.hooksPath is not set", out)
+        self.assertIn("FAIL  hooks: pre_commit is true in loop.json, but core.hooksPath is not set", out)
         self.assertIn("git config core.hooksPath .githooks", out)
 
     def test_a_wired_clone_passes(self):
@@ -66,11 +73,11 @@ class CheckSetupTest(unittest.TestCase):
     def test_a_set_test_command_passes(self):
         self.assertEqual(check_setup.check_tests(self.root)[0], "PASS")
 
-    def test_turning_the_hook_off_in_loop_json_warns_instead_of_failing(self):
+    def test_pre_commit_false_is_the_same_as_the_default(self):
         (self.root / "loop.json").write_text(json.dumps({"pre_commit": False}))
         code, out = self.run_check()
         self.assertEqual(code, 0, out)
-        self.assertIn("WARN  hooks: pre_commit is off in loop.json", out)
+        self.assertIn("PASS  hooks: the pre-commit hook is off", out)
         self.assertIn("CI still runs it", out)
 
     def test_a_hook_that_is_off_but_still_wired_passes(self):
@@ -78,10 +85,10 @@ class CheckSetupTest(unittest.TestCase):
         (self.root / "loop.json").write_text(json.dumps({"pre_commit": False}))
         self.assertEqual(check_setup.check_hooks(self.root)[0], "PASS")
 
-    def test_only_false_turns_the_hook_off(self):
-        for value in ("false", 0, None, "off"):
+    def test_only_true_turns_the_hook_on(self):
+        for value in ("true", 1, None, "on"):
             (self.root / "loop.json").write_text(json.dumps({"pre_commit": value}))
-            self.assertEqual(check_setup.check_hooks(self.root)[0], "FAIL", value)
+            self.assertEqual(check_setup.check_hooks(self.root)[0], "PASS", value)
 
 
 HOOK = Path(__file__).resolve().parent.parent / ".githooks" / "pre-commit"
