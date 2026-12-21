@@ -1,6 +1,6 @@
 ---
 id: SPEC-004
-status: draft
+status: ready
 created: 2026-12-21
 updated: 2026-12-21
 owner: Pat
@@ -189,7 +189,7 @@ in the factory's `.loop/`, which git ignores.
 
 ## Open Questions
 
-Every question is answered (Pat, 2026-12-21). `ready` is Pat's to set.
+Every question is answered. Set `ready` by Pat, 2026-12-21 ("go").
 
 - [x] Q1. **Where does the extension's source live?** In a new public repo,
   `SanvioLabs/sanvio-factory-extensions`, MIT, for extensions written for the
