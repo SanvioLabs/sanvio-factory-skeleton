@@ -7,6 +7,19 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-21 · The loop can keep its state elsewhere and lead every prompt with given rules
+
+`Loop` takes two optional arguments: `state`, the folder for its lock, log,
+status and issue folders (`.loop/` in the repo unless given), and `preamble`,
+text that starts every prompt it sends. Both default to what the loop did
+before, so nothing changes unless something passes them. They are the seam
+the `projects` extension (SPEC-004) uses to run the loop on a repo under
+`projects/` with the factory's rules and its state kept in the factory.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** nothing.
+
 ## 2026-12-21 · The README's pictures hold still
 
 The README's four animations played on a loop that can't be paused, which is
