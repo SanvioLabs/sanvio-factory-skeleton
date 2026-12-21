@@ -67,9 +67,10 @@ class Image(unittest.TestCase):
         self.assertIn("--cap-add=NET_ADMIN", text)
         self.assertIn("init-firewall.sh", text)
 
-    def test_its_scripts_keep_lf_in_a_windows_checkout(self):
+    def test_every_text_file_keeps_lf_in_a_windows_checkout(self):
+        """With CRLF on disk, git inside the Linux container calls every file modified."""
         text = (ROOT / ".gitattributes").read_text(encoding="utf-8")
-        self.assertIn(".devcontainer/** text eol=lf", text)
+        self.assertRegex(text, r"(?m)^\* text=auto eol=lf$")
 
     def test_the_firewall_checks_itself_and_rejects_the_rest(self):
         text = (BOX / "init-firewall.sh").read_text(encoding="utf-8")
