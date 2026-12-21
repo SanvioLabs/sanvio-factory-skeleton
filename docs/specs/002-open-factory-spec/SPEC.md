@@ -19,7 +19,7 @@ Question below is resolved. A person sets it.
 A command that writes a Sanvio factory out as an Open Factory Spec tree, and
 reads an Open Factory Spec tree into a Sanvio factory, reporting every part
 that doesn't carry across instead of dropping it. Sanvio Factory keeps its own
-layout (Pat, 2026-12-17: "customers alrady have our factory layout"); this is
+layout (Pat, 2026-12-17), since copies already run on it; this is
 the bridge, asked for the same day.
 
 ## Problem

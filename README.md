@@ -14,22 +14,29 @@ queue of issues, the loop that works them, and the checks between a pull
 request and a merge. The model is the engine. The harness holds one run to
 your rules, and the factory turns many runs into pull requests you review.
 
-Everything else Sanvio Factory does (more projects at once, dashboards, evals,
-other trackers, workflows) is meant to come as extensions you switch on at a
-version you pin. That part is still being designed:
-[`docs/specs/001-skeleton/SPEC.md`](docs/specs/001-skeleton/SPEC.md).
+Everything else Sanvio Factory does comes as extensions you switch on at a
+version you pin, each as a pull request you review. Workflows is the first:
+[Extensions](#extensions).
 
-**On this page:** [Set up](#set-up) · [Where things live](#where-things-live) · [Where something new goes](#where-something-new-goes) · [One file, every tool](#one-file-every-tool) · [Rules versus enforcement](#rules-versus-enforcement) · [Gates](#gates-done-is-a-scripts-call) · [The loop](#the-loop) · [The flywheel](#the-flywheel-and-the-loop-that-improves-it) · [Licence](#licence)
+**On this page:** [Set up](#set-up) · [Where things live](#where-things-live) · [Where something new goes](#where-something-new-goes) · [One file, every tool](#one-file-every-tool) · [Rules versus enforcement](#rules-versus-enforcement) · [Gates](#gates-done-is-a-scripts-call) · [The loop](#the-loop) · [The flywheel](#the-flywheel-and-the-loop-that-improves-it) · [Support](#support) · [Licence](#licence)
 
 ![scripts/loop.py takes issue #12 through five steps. Discover picks the loop-ready issue and writes ticket.md. Shape: a fresh agent writes plan.md. Build: another fresh agent makes the change in a worktree outside the clone. Validate: the script runs the tests and a second agent reads the diff; round 1 fails with review FIX, so it goes back to Build. Round 2 passes the tests and the review says PASS. Scale opens a pull request that closes #12 and doesn't merge it, and what went wrong goes to lessons.md. Each step writes one line to .loop/loop.log as it happens.](docs/one-issue-through-the-loop.gif)
 
 ## Set up
 
+The loop pushes branches and opens pull requests on `origin`, so your factory
+needs a GitHub repo of its own that you can push to. Create an empty one, then:
+
 ```bash
-git clone <this repo> my-factory && cd my-factory
+git clone https://github.com/SanvioLabs/sanvio-factory-skeleton.git my-factory && cd my-factory
+git remote set-url origin https://github.com/<you>/<your-factory>.git && git push -u origin main
+gh label create loop-ready && gh label create loop:blocked
 git config core.hooksPath .githooks
 python3 scripts/check_setup.py
 ```
+
+The labels are the ones the loop reads and writes. The setup check also asks
+for `main` to require CI before a merge; it names the setting when it's off.
 
 The middle line turns on the hook in [`.githooks/`](.githooks/), which stops a commit
 holding a credential file or key and runs any gates you add. Git won't run it
@@ -37,8 +44,10 @@ unless you point it there, and the setting doesn't travel with a clone. It's on
 by default: the setup check fails while it's unset, until you either set it or
 turn it off (*Turning off the pre-commit hook*, below).
 
-You need Python 3.9 or newer, `git`, and the GitHub CLI signed in
-(`gh auth login`). No packages. CI runs the tests on Linux, macOS and Windows.
+You need Python 3.9 or newer, `git`, the GitHub CLI signed in
+(`gh auth login`), and an agent to do the work: Claude Code's `claude` CLI,
+signed in, or Codex (*Using Codex*, below). No packages. CI runs the tests on
+Linux, macOS and Windows.
 
 On Windows, a command installed as a `.cmd` file, such as `claude` installed
 with npm, has to be named with its extension in `loop.json`
@@ -124,7 +133,7 @@ decided. Anything you'd hate to get wrong belongs in the second.
 | What the agent reads, and can skip | What checks the agent |
 |---|---|
 | [`AGENTS.md`](AGENTS.md), the rules for every session | [`scripts/check_setup.py`](scripts/check_setup.py), which says when the hook or CI is off |
-| [`steering/`](steering/), guidance by topic | [`.githooks/pre-commit`](.githooks/pre-commit), which blocks a commit holding a credential file or key, and runs the gates you add to it |
+| [`steering/`](steering/), guidance by topic | [`.githooks/pre-commit`](.githooks/pre-commit), which blocks a commit holding a credential file, an AWS access key ID or a private key (nothing wider), and runs the gates you add to it |
 | [`skills/`](skills/), step-by-step procedures | [CI](.github/workflows/ci.yml), which blocks a merge once its check is required |
 
 ## Gates: done is a script's call
@@ -233,6 +242,13 @@ Label only issues you wrote or have read. A ticket is an instruction to an
 agent that runs without anyone watching. The `loop-control` skill checks one
 before it goes on.
 
+**Where to run it.** The loop runs your tests, on code an agent just wrote,
+as the user you start it as, with that user's `gh` login, SSH keys and any
+cloud credentials. A hostile issue can get code onto that path. Run the loop
+in a container, a VM or a user of its own that holds only a token scoped to
+the factory's repo, and let only people you trust apply `loop-ready`
+(triage rights or above).
+
 ## The flywheel, and the loop that improves it
 
 Each issue is one turn of the flywheel: Discover, Shape, Build, Validate and
@@ -282,7 +298,12 @@ finds by name. For any other, name its repo and folder: `add <name> --from
 https://... --path <folder>`. [SPEC-003](docs/specs/003-extensions/SPEC.md)
 has the design.
 
+## Support
+
+Best effort, with no service level. Fixes land on `main` only. Report a
+security problem privately, as [`SECURITY.md`](SECURITY.md) says, not in an issue.
+
 ## Licence
 
-MIT ([`LICENSE`](LICENSE)). Parts that came from elsewhere keep their own
-licence, and their folder says which.
+MIT ([`LICENSE`](LICENSE)). A part that ever comes from elsewhere keeps its own
+licence, and its folder says which.

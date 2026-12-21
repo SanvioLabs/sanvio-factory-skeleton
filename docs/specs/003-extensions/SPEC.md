@@ -1,6 +1,6 @@
 ---
 id: SPEC-003
-status: ready
+status: complete
 created: 2026-12-18
 updated: 2026-12-18
 owner: Pat
