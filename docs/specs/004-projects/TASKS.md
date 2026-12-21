@@ -1,6 +1,6 @@
 ---
 spec: SPEC-004
-status: in-progress
+status: complete
 created: 2026-12-21
 updated: 2026-12-21
 ---
@@ -69,21 +69,25 @@ and the command that proves it. Test first in every task.
 
 ## Phase 3: Listed and tried (this repo and the sandbox)
 
-- [ ] T011 `known.json` lists `projects`; README's Extensions names it
+- [x] T011 `known.json` lists `projects`; README's Extensions names it
   - Requirements: REQ-012
   - Depends on: T010
   - Verification: `python3 -m unittest tests.test_extensions`
-- [ ] T012 In the sandbox: `add projects`, run one project issue to a pull request, `remove projects`, the tree as before apart from `CHANGELOG.md`
+  - Evidence: 2026-12-21, skeleton #23: known.json lists projects; `tests.test_extensions` passes with exactly the two public sources
+- [x] T012 In the sandbox: `add projects`, run one project issue to a pull request, `remove projects`, the tree as before apart from `CHANGELOG.md`
   - Requirements: AC-002, AC-006, Goal 5
   - Depends on: T011
   - Verification: the sandbox PRs, and `git diff <before> HEAD -- . ':!CHANGELOG.md'` empty
+  - Evidence: 2026-12-21, sandbox #20 (add, by `--from`), a private throwaway app repo cloned to projects/app, `projects.py run app --once --issue 1`: five steps, 1 round, PR opened in the app repo, state only in `.loop/projects/app/`, the factory's loop.log untouched, checkout in `~/.sanvio-loop/skeleton-sandbox/app`; sandbox #21 (remove): `git diff <before add> HEAD -- . ':!CHANGELOG.md'` empty. Found the PR body naming `.loop/issue-1/`; fixed in skeleton #24
 
 ## Final Verification
 
-- [ ] Acceptance criteria pass
-- [ ] Unit tests pass, here and in the extensions repo
-- [ ] Security requirements verified
-- [ ] Documentation updated
+- [x] Acceptance criteria pass
+- [x] Unit tests pass, here and in the extensions repo
+- [x] Security requirements verified
+- [x] Documentation updated
+
+- [ ] Independent review (review-spec): not run
 
 ## Requirement Traceability
 
