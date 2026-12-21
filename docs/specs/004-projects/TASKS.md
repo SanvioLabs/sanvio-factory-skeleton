@@ -1,6 +1,6 @@
 ---
 spec: SPEC-004
-status: draft
+status: in-progress
 created: 2026-12-21
 updated: 2026-12-21
 ---
@@ -13,18 +13,21 @@ and the command that proves it. Test first in every task.
 
 ## Phase 1: The core seam (this repo)
 
-- [ ] T001 `Loop(root, cfg, state=None, preamble="")`: the state folder holds the lock, log, status, lessons and `issue-N/`; defaults unchanged
+- [x] T001 `Loop(root, cfg, state=None, preamble="")`: the state folder holds the lock, log, status, lessons and `issue-N/`; defaults unchanged
   - Requirements: REQ-001, REQ-011, AC-001
   - Depends on: None
   - Verification: `python3 -m unittest tests.test_loop -k state`
-- [ ] T002 `agent()` starts every prompt with the preamble when there is one
+  - Evidence: 2026-12-21, `tests.test_loop -k state`: the state-folder test, seen failing first, passes
+- [x] T002 `agent()` starts every prompt with the preamble when there is one
   - Requirements: REQ-002, AC-001
   - Depends on: T001
   - Verification: `python3 -m unittest tests.test_loop -k preamble`
-- [ ] T003 The whole suite passes unchanged, `CoreIsolation` included, and the seam adds no more than 40 lines
+  - Evidence: 2026-12-21, `tests.test_loop -k preamble`: both preamble tests, seen failing first, pass
+- [x] T003 The whole suite passes unchanged, `CoreIsolation` included, and the seam adds no more than 40 lines
   - Requirements: AC-001, NFR-001
   - Depends on: T002
   - Verification: `python3 -m unittest discover -s tests`
+  - Evidence: 2026-12-21, `unittest discover -s tests`: all pass, CoreIsolation included; the seam is 7 lines, loop.py 898
 
 ## Phase 2: The extension (SanvioLabs/sanvio-factory-extensions)
 
