@@ -48,7 +48,10 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          python -m unittest discover -s tests
-          $code = $LASTEXITCODE
-          Write-Output "unittest exited $code"
-          exit $code
+          $failed = 0
+          foreach ($m in 'tests.test_check_setup', 'tests.test_extensions', 'tests.test_loop') {
+            python -m unittest $m
+            Write-Output "$m exited $LASTEXITCODE"
+            if ($LASTEXITCODE -ne 0) { $failed = 1 }
+          }
+          exit $failed
