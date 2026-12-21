@@ -87,7 +87,7 @@ and the command that proves it. Test first in every task.
 - [x] Security requirements verified
 - [x] Documentation updated
 
-- [ ] Independent review (review-spec): not run
+- [x] Independent review: 2026-12-21, a correctness reviewer (probe) found one HIGH (projects sharing a checkout when the factory sets `worktree_dir`), one MEDIUM (`list` trusting a stale `running`) and five LOW; all fixed with tests in sanvio-factory-extensions #3 and skeleton #28
 
 ## Requirement Traceability
 
