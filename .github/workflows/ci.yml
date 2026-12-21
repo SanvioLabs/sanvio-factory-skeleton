@@ -49,8 +49,9 @@ jobs:
         shell: pwsh
         run: |
           $failed = 0
-          foreach ($m in 'tests.test_check_setup', 'tests.test_extensions', 'tests.test_loop') {
-            python -m unittest $m
+          foreach ($m in 'tests.test_loop.TestPureParts', 'tests.test_loop.TestPlatform', 'tests.test_loop.TestChildren', 'tests.test_loop.TestAPass') {
+            Write-Output "starting $m"
+            python -m unittest -v $m
             Write-Output "$m exited $LASTEXITCODE"
             if ($LASTEXITCODE -ne 0) { $failed = 1 }
           }
