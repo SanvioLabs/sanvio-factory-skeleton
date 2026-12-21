@@ -7,6 +7,19 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-21 · Pull requests and comments say where the loop kept its state
+
+A loop run from `projects.py` keeps its plan, test output and review in
+`.loop/projects/<name>/issue-N/`, but its pull request and its blocked
+comments said `.loop/issue-N/`. They now name the folder the loop used,
+relative to the factory, and so does the message when the loop is already
+running. A loop with its state in `.loop/` reads as before. Found by running
+the `projects` extension on a real issue (SPEC-004 T012).
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** nothing.
+
 ## 2026-12-21 · projects is an extension you can add by name
 
 `python3 scripts/extensions.py add projects` turns on the `projects`

@@ -257,6 +257,21 @@ class TestAPass(unittest.TestCase):
         self.assertTrue((elsewhere / "issue-12" / "plan.md").is_file())
         self.assertFalse((self.work / ".loop").exists())
 
+    def test_pull_requests_and_comments_name_the_state_folder_it_used(self):
+        """A loop whose state is in the factory says where, so a person finds the plan and review."""
+        factory = Path(self.tmp.name) / "factory"
+        elsewhere = factory / ".loop" / "projects" / "work"
+        with mock.patch.object(loop, "ROOT", factory), contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            loop.Loop(self.work, self.cfg, state=elsewhere).run(once=True)
+        self.assertIn(".loop/projects/work/issue-12/ on the machine", (self.state / "gh-calls").read_text())
+        (self.state / "issues.json").write_text(json.dumps([issue(13)]))
+        (self.state / "verdict").write_text("FIX")
+        with mock.patch.object(loop, "ROOT", factory), contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            loop.Loop(self.work, self.cfg, state=elsewhere).run(once=True)
+        self.assertIn(".loop/projects/work/issue-13/ on the machine", self.comments()[-1])
+
     def test_a_preamble_starts_every_prompt(self):
         """SPEC-004 REQ-002: shape, build and review each begin with it."""
         (self.state / "record-prompts").write_text("")
