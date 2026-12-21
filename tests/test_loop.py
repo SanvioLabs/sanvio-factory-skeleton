@@ -138,6 +138,9 @@ elif "You are the reviewer" in prompt:
 else:
     open("feature.txt", "w").write("done")
     out.append("Added feature.txt.")
+if os.path.exists(os.path.join(state, "stderr-transcript")):
+    # As codex exec does: the reply on stdout, its whole session, the prompt and the reply again, on stderr.
+    sys.stderr.write("session transcript\\n" + prompt + "\\nVERDICT: FIX\\ntokens used\\n")
 cost = os.path.join(state, "cost")
 if os.path.exists(cost):
     print(json.dumps({"type": "result", "result": "\\n".join(out),
@@ -355,6 +358,30 @@ class TestAPass(unittest.TestCase):
         tree = Path(self.cfg["worktree_dir"]) / "issue-12"
         self.assertFalse((tree / "sneaky.txt").exists())
         self.assertNotIn("sneaky.txt", (self.work / ".loop" / "issue-12" / "diff.patch").read_text())
+
+    def test_an_agents_reply_is_its_stdout_and_its_stderr_is_kept_beside_it(self):
+        # codex exec prints its reply on stdout and its session on stderr: the reply alone is what the next agent
+        # reads, and the verdict comes from it, not from a VERDICT line in the session.
+        (self.state / "stderr-transcript").write_text("")
+        self.assertEqual(self.go(), 0)
+        folder = self.work / ".loop" / "issue-12"
+        review = (folder / "review.md").read_text()
+        self.assertNotIn("session transcript", review)
+        self.assertNotIn("session transcript", (folder / "plan.md").read_text())
+        self.assertEqual(self.status()["issues"][0]["state"], "pr")
+        self.assertIn("session transcript", (folder / "reader_agent.stderr.txt").read_text())
+        self.assertIn("session transcript", (folder / "agent.stderr.txt").read_text())
+
+    def test_an_agent_that_fails_says_why_from_its_stderr(self):
+        code, said = self.failing_agent()
+        self.assertEqual(code, 3)
+        self.assertIn("no such model", said)
+
+    def failing_agent(self):
+        script = self.state / "fails.py"
+        script.write_text("import sys\nsys.stdin.read()\nsys.stderr.write('no such model\\n')\nsys.exit(3)\n")
+        self.cfg["reader_agent"] = '"{}" "{}"'.format(sys.executable, script)
+        return loop.Loop(self.work, self.cfg).agent("reader_agent", "prompt", self.work)
 
     def test_checkouts_live_outside_the_clone(self):
         self.go()

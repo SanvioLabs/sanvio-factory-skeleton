@@ -61,8 +61,10 @@ Work that has a gate is done when its gate passes. Run it and show the output.
 Never say work is done while its gate fails, and never edit a gate to make work
 pass.
 
-The gates run in [`.githooks/pre-commit`](.githooks/pre-commit), along with a check for secrets. If a
-commit is blocked, fix what it names. Never commit with `--no-verify`.
+The gates run in [`.githooks/pre-commit`](.githooks/pre-commit), along with a check for credential files, AWS access key IDs and private keys. If a
+commit is blocked, fix what it names. Never commit with `--no-verify`. A factory
+may turn the hook off with `"pre_commit": false` in `loop.json`, and CI runs it
+anyway; that's the person's choice, never an agent's way around a block.
 
 ## Agents
 
@@ -81,5 +83,7 @@ something that moved, or anything someone has to act on) adds an entry at the
 top of [`CHANGELOG.md`](CHANGELOG.md) in the same change.
 
 That entry, and a row in a folder's README for a file the change adds to that
-folder, are part of every change. A ticket's *Out of scope* never excludes
+folder, are part of every change. To add or take out an extension, run
+`scripts/extensions.py`, never copy its files in by hand: `factory.json` is
+how `remove` knows what's its. A ticket's *Out of scope* never excludes
 them, so a ticket doesn't name them.

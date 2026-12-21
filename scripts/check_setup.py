@@ -14,6 +14,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import extensions  # noqa: E402 (its own folder, put on the path above)
 
 
 def git(root, *args):
@@ -36,11 +38,25 @@ def check_tools(which=shutil.which):
             "Install it, then sign gh in with: gh auth login")
 
 
+def loop_settings(root):
+    """loop.json as a dict, or {} when it's missing or isn't a JSON object."""
+    try:
+        found = json.loads((root / "loop.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return found if isinstance(found, dict) else {}
+
+
 def check_hooks(root):
+    """The pre-commit hook is on by default. "pre_commit": false in loop.json, and only false, turns it off."""
     path = git(root, "config", "core.hooksPath")
     if path == ".githooks":
         return ("PASS", "hooks: core.hooksPath is .githooks", None)
     fix = "git config core.hooksPath .githooks"
+    if loop_settings(root).get("pre_commit") is False:
+        return ("WARN", "hooks: pre_commit is off in loop.json, so a commit made here isn't checked for "
+                        "credentials or your gates before it's made; CI still runs it on every pull request",
+                "To turn it back on, remove pre_commit from loop.json and run: " + fix)
     if not path:
         return ("FAIL", "hooks: core.hooksPath is not set, so the pre-commit hook never runs", fix)
     return ("FAIL", "hooks: core.hooksPath is {}, not .githooks".format(path), fix)
@@ -56,15 +72,38 @@ def check_entry(root):
 
 def check_tests(root):
     """Whether the loop runs tests. Empty test_command is allowed, and it means the reviewer is the only check."""
-    try:
-        found = json.loads((root / "loop.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        found = {}
-    command = found.get("test_command", "default") if isinstance(found, dict) else "default"
+    command = loop_settings(root).get("test_command", "default")
     if isinstance(command, str) and not command.strip():
         return ("WARN", "tests: test_command is empty, so the loop runs no tests and a round passes on the "
                         "review alone", "Set test_command in loop.json once your project has tests.")
     return ("PASS", "tests: the loop runs test_command each round", None)
+
+
+def check_extensions(root):
+    """Every file factory.json lists for an extension that's on is there (SPEC-003 REQ-016). One changed here
+    is a note, since update and remove keep it; one missing is a FAIL, since the extension is half there."""
+    path = root / extensions.MANIFEST
+    if not path.is_file():
+        return ("PASS", "extensions: none are on", None)
+    try:
+        manifest = extensions.read_manifest(path.read_text(encoding="utf-8"))
+    except (OSError, extensions.Refused) as why:
+        return ("FAIL", "extensions: {}".format(why), "Fix factory.json, or put back the version from git.")
+    tree = extensions.Disk(root)
+    missing, changed = [], []
+    for name, entry in manifest["extensions"].items():
+        placed = dict(entry["files"])
+        for pack in entry.get("packs", []):
+            placed.update(pack.get("files", {}))
+        missing += sorted(p for p in placed if tree.get(p) is None)
+        changed += extensions.adapted(placed, tree)
+    if missing:
+        return ("FAIL", "extensions: files factory.json lists are missing: {}".format(", ".join(missing[:10])),
+                "Put them back from git, or run python3 scripts/extensions.py remove <name> to take it out.")
+    if changed:
+        return ("WARN", "extensions: changed here, so update and remove will keep them: {}".format(
+            ", ".join(changed[:10])), None)
+    return ("PASS", "extensions: {} on, every file in place".format(len(manifest["extensions"])), None)
 
 
 def gh_api(cmd):
@@ -115,7 +154,7 @@ def check_protection(base, run=gh_api):
 
 def run(root=ROOT, which=shutil.which, protection=check_protection):
     results = [check_python(), check_tools(which), check_hooks(root), check_entry(root), check_tests(root),
-               protection(base_branch(root))]
+               check_extensions(root), protection(base_branch(root))]
     for status, line, fix in results:
         print("{:4}  {}".format(status, line))
         if fix:
