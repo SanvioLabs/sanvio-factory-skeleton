@@ -272,6 +272,11 @@ class TestAPass(unittest.TestCase):
             loop.Loop(self.work, self.cfg, state=elsewhere).run(once=True)
         self.assertIn(".loop/projects/work/issue-13/ on the machine", self.comments()[-1])
 
+    def test_a_loop_with_its_state_in_its_own_repo_says_dot_loop(self):
+        """With no state folder given, messages say .loop whatever folder the repo is in."""
+        with mock.patch.object(loop, "ROOT", self.work.parent):
+            self.assertEqual(loop.Loop(self.work, self.cfg).where(), ".loop")
+
     def test_a_preamble_starts_every_prompt(self):
         """SPEC-004 REQ-002: shape, build and review each begin with it."""
         (self.state / "record-prompts").write_text("")
@@ -848,7 +853,10 @@ class TestPlatform(unittest.TestCase):
 
     def test_on_posix_pid_alive_asks_os_kill(self):
         with mock.patch.object(loop, "on_windows", return_value=False):
-            self.assertTrue(loop.pid_alive(os.getpid()))
+            # os.kill is answered for it: on Windows a real os.kill(pid, 0) is a Ctrl-C to the whole console,
+            # which ends the PowerShell the tests run in.
+            with mock.patch.object(loop.os, "kill", return_value=None):
+                self.assertTrue(loop.pid_alive(42))
             with mock.patch.object(loop.os, "kill", side_effect=ProcessLookupError):
                 self.assertFalse(loop.pid_alive(42))
             with mock.patch.object(loop.os, "kill", side_effect=PermissionError):
