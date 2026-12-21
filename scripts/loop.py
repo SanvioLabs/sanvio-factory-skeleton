@@ -390,11 +390,14 @@ def block_comment(number, why, rounds, cfg, fix=FIX_TICKET):
 
 
 class Loop:
-    def __init__(self, root=ROOT, cfg=None):
+    def __init__(self, root=ROOT, cfg=None, state=None, preamble=""):
+        """root is the repo worked; state is where the lock, log, status and issue folders go, .loop/ in root
+        unless given; preamble starts every prompt. An extension that works another repo sets the last two."""
         self.root = Path(root)
         self.cfg = cfg or load_config(self.root)
-        self.dir = self.root / ".loop"
-        self.dir.mkdir(exist_ok=True)
+        self.dir = Path(state) if state else self.root / ".loop"
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.preamble = preamble
         self.me = None
         self.status = self.read_status()
         self.current = None  # the issue whose agents are running, so their cost is charged to it
@@ -518,7 +521,7 @@ class Loop:
         issue that reports no cost gets one BUDGET line, since the budget can't see what it spent.
         """
         cmd = with_json(split_command(self.cfg[which]))
-        code, out, err = self.sh(cmd, cwd=cwd, stdin=prompt, timeout=self.cfg["agent_timeout"], which=which,
+        code, out, err = self.sh(cmd, cwd=cwd, stdin=self.preamble + prompt, timeout=self.cfg["agent_timeout"], which=which,
                                  apart=True)
         number = self.current
         if number is not None and err.strip():
