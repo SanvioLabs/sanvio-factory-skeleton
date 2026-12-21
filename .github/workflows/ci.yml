@@ -49,4 +49,6 @@ jobs:
         shell: pwsh
         run: |
           python -m unittest discover -s tests
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $code = $LASTEXITCODE
+          Write-Output "unittest exited $code"
+          exit $code
