@@ -85,14 +85,16 @@ class Manifest(unittest.TestCase):
         self.assertEqual(text, '{\n  "extensions": {\n    "a": {},\n    "b": {\n      "a": 2,\n      "z": 1\n'
                                '    }\n  }\n}\n')
 
-    def test_known_sources_name_only_public_sanvio_factory(self):
+    def test_known_sources_name_only_public_sanvio_repos(self):
         known = json.loads((ROOT / "extensions" / "known.json").read_text(encoding="utf-8"))
-        self.assertEqual(sorted(known), ["workflows"])
+        self.assertEqual(sorted(known), ["projects", "workflows"])
+        public = {"workflows": "https://github.com/SanvioLabs/sanvio-factory",
+                  "projects": "https://github.com/SanvioLabs/sanvio-factory-extensions"}
         for name, source in known.items():
-            self.assertEqual(source["repo"], "https://github.com/SanvioLabs/sanvio-factory", name)
+            self.assertEqual(source["repo"], public[name], name)
             ext.check_source(dict(source, commit=SHA))
         text = (ROOT / "extensions" / "known.json").read_text(encoding="utf-8")
-        self.assertEqual(text.count("SanvioLabs/"), text.count("SanvioLabs/sanvio-factory"))
+        self.assertEqual(text.count("SanvioLabs/"), len(known))
 
     def test_a_pin_that_isnt_a_full_commit_is_refused(self):
         for commit in ("main", "v1.2.0", "abc1234", "^1", SHA.upper(), "", None):

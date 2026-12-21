@@ -7,6 +7,34 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-21 · Pull requests and comments say where the loop kept its state
+
+A loop run from `projects.py` keeps its plan, test output and review in
+`.loop/projects/<name>/issue-N/`, but its pull request and its blocked
+comments said `.loop/issue-N/`. They now name the folder the loop used,
+relative to the factory, and so does the message when the loop is already
+running. A loop with its state in `.loop/` reads as before. Found by running
+the `projects` extension on a real issue (SPEC-004 T012).
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** nothing.
+
+## 2026-12-21 · projects is an extension you can add by name
+
+`python3 scripts/extensions.py add projects` turns on the `projects`
+extension, from the new public repo
+[`SanvioLabs/sanvio-factory-extensions`](https://github.com/SanvioLabs/sanvio-factory-extensions). It runs the loop on each code
+repo cloned under `projects/`, with your factory's `AGENTS.md` first in every
+prompt and each project's loop state kept in the factory. A project's own
+`loop.json` sets how it's tested and may set only `test_timeout`, `base` and
+the two labels besides. Needs the loop from the entry below.
+[SPEC-004](docs/specs/004-projects/SPEC.md) has the design.
+
+Files: `extensions/known.json`, `README.md`, `tests/test_extensions.py`.
+
+**Do:** nothing, unless you want it: `add projects`, then its setup lines.
+
 ## 2026-12-21 · The loop can keep its state elsewhere and lead every prompt with given rules
 
 `Loop` takes two optional arguments: `state`, the folder for its lock, log,
