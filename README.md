@@ -14,29 +14,40 @@ queue of issues, the loop that works them, and the checks between a pull
 request and a merge. The model is the engine. The harness holds one run to
 your rules, and the factory turns many runs into pull requests you review.
 
-Everything else Sanvio Factory does (more projects at once, dashboards, evals,
-other trackers, workflows) is meant to come as extensions you switch on at a
-version you pin. That part is still being designed:
-[`docs/specs/001-skeleton/SPEC.md`](docs/specs/001-skeleton/SPEC.md).
+Everything else Sanvio Factory does comes as extensions you switch on at a
+version you pin, each as a pull request you review. Workflows is the first:
+[Extensions](#extensions).
 
-**On this page:** [Set up](#set-up) · [Where things live](#where-things-live) · [Where something new goes](#where-something-new-goes) · [One file, every tool](#one-file-every-tool) · [Rules versus enforcement](#rules-versus-enforcement) · [Gates](#gates-done-is-a-scripts-call) · [The loop](#the-loop) · [The flywheel](#the-flywheel-and-the-loop-that-improves-it) · [Licence](#licence)
+**On this page:** [Set up](#set-up) · [Where things live](#where-things-live) · [Where something new goes](#where-something-new-goes) · [One file, every tool](#one-file-every-tool) · [Rules versus enforcement](#rules-versus-enforcement) · [Gates](#gates-done-is-a-scripts-call) · [The loop](#the-loop) · [The flywheel](#the-flywheel-and-the-loop-that-improves-it) · [Support](#support) · [Licence](#licence)
 
 ![scripts/loop.py takes issue #12 through five steps. Discover picks the loop-ready issue and writes ticket.md. Shape: a fresh agent writes plan.md. Build: another fresh agent makes the change in a worktree outside the clone. Validate: the script runs the tests and a second agent reads the diff; round 1 fails with review FIX, so it goes back to Build. Round 2 passes the tests and the review says PASS. Scale opens a pull request that closes #12 and doesn't merge it, and what went wrong goes to lessons.md. Each step writes one line to .loop/loop.log as it happens.](docs/one-issue-through-the-loop.gif)
 
 ## Set up
 
+The loop pushes branches and opens pull requests on `origin`, so your factory
+needs a GitHub repo of its own that you can push to. Create an empty one, then:
+
 ```bash
-git clone <this repo> my-factory && cd my-factory
+git clone https://github.com/SanvioLabs/sanvio-factory-skeleton.git my-factory && cd my-factory
+git remote set-url origin https://github.com/<you>/<your-factory>.git && git push -u origin main
+gh label create loop-ready && gh label create loop:blocked
 git config core.hooksPath .githooks
 python3 scripts/check_setup.py
 ```
 
-Don't skip the middle line. Git won't run the hook in [`.githooks/`](.githooks/) unless you
-point it there, the setting doesn't travel with a clone, and without it every
-check in the hook silently does nothing.
+The labels are the ones the loop reads and writes. The setup check also asks
+for `main` to require CI before a merge; it names the setting when it's off.
 
-You need Python 3.9 or newer, `git`, and the GitHub CLI signed in
-(`gh auth login`). No packages. CI runs the tests on Linux, macOS and Windows.
+The middle line turns on the hook in [`.githooks/`](.githooks/), which stops a commit
+holding a credential file or key and runs any gates you add. Git won't run it
+unless you point it there, and the setting doesn't travel with a clone. It's on
+by default: the setup check fails while it's unset, until you either set it or
+turn it off (*Turning off the pre-commit hook*, below).
+
+You need Python 3.9 or newer, `git`, the GitHub CLI signed in
+(`gh auth login`), and an agent to do the work: Claude Code's `claude` CLI,
+signed in, or Codex (*Using Codex*, below). No packages. CI runs the tests on
+Linux, macOS and Windows.
 
 On Windows, a command installed as a `.cmd` file, such as `claude` installed
 with npm, has to be named with its extension in `loop.json`
@@ -72,7 +83,8 @@ Inside this repo:
 | [`gates/`](gates/) | Scripts that block work that isn't ready |
 | [`company/`](company/) | Who the agent works for. Yours, and gitignored |
 | [`projects/`](projects/) | Your code repos, each its own clone. Gitignored |
-| [`scripts/`](scripts/) | The loop and the setup check |
+| [`scripts/`](scripts/) | The loop, the setup check and the extensions command |
+| [`extensions/`](extensions/) | The extensions `add` knows by name. What's on is in [`factory.json`](factory.json) |
 | [`tests/`](tests/) | Tests for the loop, the setup check and your gates |
 | [`docs/`](docs/) | Specs and longer write-ups |
 
@@ -121,7 +133,7 @@ decided. Anything you'd hate to get wrong belongs in the second.
 | What the agent reads, and can skip | What checks the agent |
 |---|---|
 | [`AGENTS.md`](AGENTS.md), the rules for every session | [`scripts/check_setup.py`](scripts/check_setup.py), which says when the hook or CI is off |
-| [`steering/`](steering/), guidance by topic | [`.githooks/pre-commit`](.githooks/pre-commit), which blocks a commit holding a credential file or key, and runs the gates you add to it |
+| [`steering/`](steering/), guidance by topic | [`.githooks/pre-commit`](.githooks/pre-commit), which blocks a commit holding a credential file, an AWS access key ID or a private key (nothing wider), and runs the gates you add to it |
 | [`skills/`](skills/), step-by-step procedures | [CI](.github/workflows/ci.yml), which blocks a merge once its check is required |
 
 ## Gates: done is a script's call
@@ -196,12 +208,29 @@ Settings go in a `loop.json` at the root. Every key is optional:
 | `max_rounds` | `5` |
 | `max_issue_cost_usd` | `0` (no budget) |
 | `agent_timeout`, `test_timeout` | `1800` seconds each |
+| `pre_commit` | `true`. `false` makes the pre-commit hook optional |
 
 **Skipping the tests.** Set `"test_command": ""` to start before your project
 has tests, or while they're too slow to run every round. A round then passes
 on the reviewer alone. The log says `tests skipped`, `status.json` says
 `skipped`, and the pull request and the issue comment both say the change is
 untested. The setup check warns while it's empty. Tests stay on by default.
+
+**Turning off the pre-commit hook.** Set `"pre_commit": false` to work
+without it, for example when another tool already checks your commits. The
+setup check then warns instead of failing while `core.hooksPath` is unset.
+CI still runs the same hook over every tracked file on each pull request and
+push, so a credential file or a failing gate is still caught before a merge,
+only later. Only `false` turns it off. If `core.hooksPath` is still set, the
+hook keeps running.
+
+**Using Codex.** Any command that takes the prompt on stdin works. For
+Codex, set `"agent": "codex exec --sandbox workspace-write -"` and
+`"reader_agent": "codex exec --sandbox read-only -"`. Checked end to end on
+codex-cli 0.177.4: plan, build, tests, review and pull request. An agent's
+reply is what it prints on stdout; Codex prints its whole session on stderr,
+and the loop keeps that in `.loop/issue-N/<agent>.stderr.txt`. Codex reports
+no cost, so `max_issue_cost_usd` can't see what it spends.
 
 **Set a budget.** `max_issue_cost_usd` is the most one issue may spend, added
 up from what each agent reports. It's checked before each agent starts, so an
@@ -212,6 +241,13 @@ none counts as $0, and the log says so once per issue.
 Label only issues you wrote or have read. A ticket is an instruction to an
 agent that runs without anyone watching. The `loop-control` skill checks one
 before it goes on.
+
+**Where to run it.** The loop runs your tests, on code an agent just wrote,
+as the user you start it as, with that user's `gh` login, SSH keys and any
+cloud credentials. A hostile issue can get code onto that path. Run the loop
+in a container, a VM or a user of its own that holds only a token scoped to
+the factory's repo, and let only people you trust apply `loop-ready`
+(triage rights or above).
 
 ## The flywheel, and the loop that improves it
 
@@ -232,7 +268,42 @@ a repeated mistake into a rule.
 
 ![In session 1 the agent pushes to main. You say "learn from that", and the rule is written into AGENTS.md with the date. Session 2 starts with fresh context, reads AGENTS.md, and opens a pull request instead.](docs/mistake-to-rule.gif)
 
+## Extensions
+
+An extension adds a capability, such as running and building workflows, from
+another git repo: its skills, scripts, docs, tests and an optional pack of
+ready-made items. One command turns it on and one takes it out, and each opens
+a pull request you read and merge, so nothing reaches your factory unreviewed.
+
+```bash
+python3 scripts/extensions.py add workflows --dry-run   # what it would write
+python3 scripts/extensions.py add workflows             # opens the pull request
+python3 scripts/extensions.py list
+python3 scripts/extensions.py update workflows          # moves the pin, as a pull request
+python3 scripts/extensions.py remove workflows          # takes out exactly what it placed
+```
+
+![Add and update download the extension and its pack at a pinned commit into a temporary repo that nothing runs from, check the pin, the paths and any overwrite, and open a pull request that copies the files in, pins them in factory.json and adds the rows; a bad pin, path or overwrite is refused with nothing changed. Remove reads factory.json, downloads nothing, and opens a pull request that deletes the listed files. You read and merge each pull request, and only then does factory.json change.](docs/extensions.png)
+
+Each source is pinned to a full commit, never a branch, and fetched with no
+checkout, so none of its hooks or scripts run. [`factory.json`](factory.json)
+records every file an extension placed, with its hash. A file you've changed
+since is yours: `update` and `remove` leave it and say so, and `remove
+--drop-adapted` takes it too. `remove` never touches a file the extension
+didn't place, and it's refused while another extension needs this one. The
+loop never reads `factory.json` and works the same with no extensions on.
+
+[`extensions/known.json`](extensions/known.json) lists the extensions `add`
+finds by name. For any other, name its repo and folder: `add <name> --from
+https://... --path <folder>`. [SPEC-003](docs/specs/003-extensions/SPEC.md)
+has the design.
+
+## Support
+
+Best effort, with no service level. Fixes land on `main` only. Report a
+security problem privately, as [`SECURITY.md`](SECURITY.md) says, not in an issue.
+
 ## Licence
 
-MIT ([`LICENSE`](LICENSE)). Parts that came from elsewhere keep their own
-licence, and their folder says which.
+MIT ([`LICENSE`](LICENSE)). A part that ever comes from elsewhere keeps its own
+licence, and its folder says which.

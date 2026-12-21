@@ -5,4 +5,5 @@ Standard library Python, 3.9 or newer. Each one runs on its own.
 | Script | Does |
 |---|---|
 | [`loop.py`](loop.py) | The loop: takes a `loop-ready` issue to a pull request. [`README.md`](../README.md) (*The loop*) has how |
-| [`check_setup.py`](check_setup.py) | Says whether this clone is wired up: Python, `git` and `gh`, the hook path, `CLAUDE.md`'s import, and whether the base branch requires a pull request and a CI check |
+| [`check_setup.py`](check_setup.py) | Says whether this clone is wired up: Python, `git` and `gh`, the hook path, `CLAUDE.md`'s import, every file an extension placed, and whether the base branch requires a pull request and a CI check |
+| [`extensions.py`](extensions.py) | Turns an extension on, updates it or takes it out, each as a pull request: `add`, `update`, `remove`, `list`. [`README.md`](../README.md) (*Extensions*) has how |

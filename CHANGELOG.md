@@ -7,6 +7,88 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-21 · Support, security reporting and a fuller set-up
+
+The README now says how to give the factory a repo of its own to push to, the
+two labels to create, and that the loop needs an agent CLI (Claude Code or
+Codex). It says where to run the loop safely, since the loop runs tests on
+code an agent wrote, as your user. Support is best effort, fixes land on
+`main` only, and `SECURITY.md` says how to report a problem privately. The
+pre-commit hook is described as what it checks: credential files, AWS access
+key IDs and private keys. Stale lines in the README and the specs are fixed.
+
+Files: `README.md`, `SECURITY.md`, `AGENTS.md`,
+`docs/specs/001-skeleton/SPEC.md`, `docs/specs/002-open-factory-spec/SPEC.md`,
+`docs/specs/003-extensions/SPEC.md`.
+
+**Do:** nothing. If you run the loop as your everyday user, read *Where to run
+it* in the README.
+
+## 2026-12-19 · The pre-commit hook is optional
+
+Set `"pre_commit": false` in `loop.json` and the setup check warns, rather
+than fails, while `core.hooksPath` is unset. CI now runs the same hook over
+every tracked file on each pull request and push, with
+`PRE_COMMIT_ALL=1 sh .githooks/pre-commit`, so a credential file or a failing
+gate is still caught before a merge. The hook stays on by default.
+
+Files: `scripts/check_setup.py`, `.githooks/pre-commit`,
+`.github/workflows/ci.yml`, `tests/test_check_setup.py`, `README.md`,
+`AGENTS.md`, `gates/README.md`, `docs/specs/001-skeleton/SPEC.md`.
+
+**Do:** nothing to keep the hook. To turn it off, add `"pre_commit": false` to
+`loop.json`.
+
+## 2026-12-19 · An extension turns on, off and on again without a hand clean-up
+
+Two things the first live `add workflows` and `remove workflows` found, in a
+sandbox factory. `tests/test_extensions.py` required `factory.json` to be
+empty, so a factory with an extension on failed its own CI; it now checks the
+file is sound and canonical, whatever it lists. And each run left its
+`extension/<op>-<name>` branch behind locally, so the next run of the same
+name was refused until a person deleted it. The local branch now always goes,
+and one left on origin is deleted when its pull request was merged; an open
+or unmerged one still stops the run.
+
+Files: `scripts/extensions.py`, `tests/test_extensions.py`.
+
+**Do:** nothing.
+
+## 2026-12-18 · Extensions: turn a capability on or off as a pull request
+
+`scripts/extensions.py` adds an extension from another git repo, updates it,
+or takes it out, and each opens a pull request: `add`, `update`, `remove` and
+`list`, each with `--dry-run`. Sources are pinned to a full commit and fetched
+with no checkout, so nothing in them runs. `factory.json` records every file
+an extension placed and its hash; `remove` takes out exactly those, keeps any
+you've changed, and gives back the factory it found. `check_setup.py` now
+fails when a file an extension placed is missing. The loop is unchanged and
+never reads `factory.json`. A pack can bring a file each item names, such as
+a workflow's blueprint. `workflows`, the first extension, arrives with its
+`extension.json` in Sanvio Factory.
+
+Files: `scripts/extensions.py`, `factory.json`, `extensions/`,
+`scripts/check_setup.py`, `tests/test_extensions.py`,
+`tests/test_check_setup.py`, `README.md`, `AGENTS.md`, `docs/extensions.png`,
+the folder READMEs.
+
+**Do:** nothing until you want an extension. Then run
+`python3 scripts/extensions.py add <name> --dry-run` to see what it writes.
+
+## 2026-12-18 · An agent's reply is its stdout, so Codex works as the loop's agent
+
+What an agent said is now what it printed on stdout. Its stderr is kept in
+`.loop/issue-N/<agent>.stderr.txt`, and is added to the reply only when the
+agent fails or prints nothing on stdout, so the reason it failed is still
+seen. `codex exec` prints its whole session on stderr, the prompt included, so
+before this the plan and review the next agent read carried Codex's full
+transcript, and a `VERDICT` line in it could decide the round. The README
+says how to set Codex as both agents.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`, `README.md`.
+
+**Do:** nothing.
+
 ## 2026-12-18 · A merged or closed pull request's checkout is removed
 
 Issue checkouts no longer pile up in `~/.sanvio-loop/`. Before each pick, the

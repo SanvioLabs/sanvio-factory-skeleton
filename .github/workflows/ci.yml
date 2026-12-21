@@ -33,6 +33,10 @@ jobs:
       - shell: bash
         run: git config --global user.name ci && git config --global user.email ci@example.invalid
       # bash on every runner, Git Bash on Windows, so the step reads the same everywhere.
+      # The same hook a commit runs, over every tracked file, so turning it off locally doesn't skip it here.
+      - name: The pre-commit hook over every tracked file
+        shell: bash
+        run: PRE_COMMIT_ALL=1 sh .githooks/pre-commit
       - shell: bash
         run: |
           python -m unittest discover -s tests -v
