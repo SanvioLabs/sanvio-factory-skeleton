@@ -7,6 +7,18 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-21 · The README's pictures hold still
+
+The README's four animations played on a loop that can't be paused, which is
+hard going for anyone sensitive to motion or reading at their own pace. Each
+now shows as a still of its last complete frame, with a link to the animated
+version. The pictures' descriptions are unchanged.
+
+Files: `README.md`, `docs/README.md`, `docs/one-issue-through-the-loop.png`,
+`docs/where-it-goes.png`, `docs/main-loop.png`, `docs/mistake-to-rule.png`.
+
+**Do:** nothing.
+
 ## 2026-12-21 · Support, security reporting and a fuller set-up
 
 The README now says how to give the factory a repo of its own to push to, the

@@ -5,5 +5,5 @@ Longer write-ups that don't belong in a rule or a skill.
 | Folder | Holds |
 |---|---|
 | [`specs/`](specs/) | One folder per feature, `specs/<NNN>-<name>/SPEC.md`: what it must do, how to check it, and the questions still open |
-| `*.gif`, `*.png` | The pictures in the [README](../README.md), from Sanvio Factory. Each one shows only what this skeleton has |
+| `*.gif`, `*.png` | The pictures in the [README](../README.md), from Sanvio Factory. Each one shows only what this skeleton has. The README shows a still `.png` of each animation, its last complete frame, and links the `.gif`, since an animation that loops can't be paused |
 | `extensions.png` | How `add`, `update` and `remove` reach your factory, drawn for [SPEC-003](specs/003-extensions/SPEC.md) |
