@@ -1,4 +1,9 @@
 {
+  "projects": {
+    "path": "projects",
+    "ref": "main",
+    "repo": "https://github.com/SanvioLabs/sanvio-factory-extensions"
+  },
   "workflows": {
     "path": "extensions/workflows",
     "ref": "main",
