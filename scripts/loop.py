@@ -406,7 +406,9 @@ class Loop:
         self.kept = set()  # (issue, why) tidy() has already said it kept, so it says each once a run
 
     def where(self):
-        """The state folder as a person reads it: relative to the factory when it's inside it, else .loop."""
+        """The state folder as a person reads it: .loop in the repo worked, else relative to the factory."""
+        if self.dir == self.root / ".loop":
+            return ".loop"
         try:
             return self.dir.resolve().relative_to(ROOT.resolve()).as_posix()
         except ValueError:
