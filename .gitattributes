@@ -1,0 +1,3 @@
+# Scripts that run inside the Linux container keep LF, even in a Windows checkout with autocrlf on.
+.devcontainer/** text eol=lf
+.githooks/* text eol=lf

@@ -52,3 +52,26 @@ jobs:
           $code = $LASTEXITCODE
           Write-Output "unittest exited $code"
           exit $code
+
+  # The container (SPEC-005): it builds with docker alone, and inside it the egress allowlist lets GitHub
+  # through and refuses a host off the list. Without NET_ADMIN, start-loop refuses to run the loop.
+  container:
+    name: container (linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: docker build -t skeleton-box .devcontainer
+      - name: The allowlist holds
+        run: |
+          docker run --rm --cap-add=NET_ADMIN --cap-add=NET_RAW -v "$PWD:/workspace" --entrypoint bash skeleton-box -c '
+            sudo /usr/local/bin/init-firewall.sh /workspace
+            curl -fsS --max-time 10 -o /dev/null https://api.github.com/zen
+            if curl -fsS --max-time 5 -o /dev/null https://example.com; then echo "example.com reachable"; exit 1; fi'
+      - name: No firewall, no loop
+        run: |
+          if docker run --rm -v "$PWD:/workspace" -e LOOP_MODE=once skeleton-box; then
+            echo "the loop started without its firewall"; exit 1
+          fi

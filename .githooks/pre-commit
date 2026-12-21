@@ -5,7 +5,7 @@
 
 status=0
 # PRE_COMMIT_ALL=1 checks every tracked file instead of the staged ones. CI runs it that way, so a factory
-# that turned the hook off (loop.json "pre_commit": false) is still checked before a merge.
+# that leaves the hook off, the default, is still checked before a merge.
 if [ -n "$PRE_COMMIT_ALL" ]; then
   staged=$(git ls-files)
 else
