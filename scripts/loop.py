@@ -360,11 +360,11 @@ def review_prompt(plan, diff, tests, code):
 UNTESTED = "Untested: test_command is empty, so no tests ran and only the reviewer checked this change."
 
 
-def pr_body(number, tested=True):
+def pr_body(number, tested=True, where=".loop"):
     """Closes the issue when the pull request merges into the default branch."""
     return ("Closes #{n}.\n\n{untested}Opened by the loop. Plan, test output and review are in "
-            ".loop/issue-{n}/ on the machine that ran it.\n").format(
-        n=number, untested="" if tested else "**" + UNTESTED + "**\n\n")
+            "{where}/issue-{n}/ on the machine that ran it.\n").format(
+        n=number, where=where, untested="" if tested else "**" + UNTESTED + "**\n\n")
 
 
 def pr_comment(url, rounds, tested=True):
@@ -377,16 +377,16 @@ def pr_comment(url, rounds, tested=True):
 # the budget, for one that spent it; the machine, for anything that stopped before the work could be judged.
 FIX_TICKET = "fix the ticket (usually the Done means)"
 FIX_BUDGET = "raise max_issue_cost_usd in loop.json, or split the issue so one run spends less"
-FIX_MACHINE = "fix what stopped it on the machine that ran it (its log is .loop/loop.log)"
+FIX_MACHINE = "fix what stopped it on the machine that ran it (its log is {where}/loop.log)"
 
 
-def block_comment(number, why, rounds, cfg, fix=FIX_TICKET):
+def block_comment(number, why, rounds, cfg, fix=FIX_TICKET, where=".loop"):
     """Why it stopped and how to put it back. The reason is the loop's own words, never agent output."""
     took = " after {} round{}".format(rounds, "" if rounds == 1 else "s") if rounds else ""
     return ("The loop stopped on this issue{took}: {why}. The plan, test output and review are in "
-            ".loop/issue-{n}/ on the machine that ran it. To try again, {fix}, then take {blocked} off and put "
-            "{ready} back.").format(
-        took=took, why=why, n=number, fix=fix, blocked=cfg["blocked_label"], ready=cfg["ready_label"])
+            "{where}/issue-{n}/ on the machine that ran it. To try again, {fix}, then take {blocked} off and put "
+            "{ready} back.").format(took=took, why=why, n=number, fix=fix.format(where=where), where=where,
+                                    blocked=cfg["blocked_label"], ready=cfg["ready_label"])
 
 
 class Loop:
@@ -404,6 +404,13 @@ class Loop:
         self.spent = {}  # dollars each issue's agents reported this run
         self.costless = set()  # issues already told that an agent reported no cost
         self.kept = set()  # (issue, why) tidy() has already said it kept, so it says each once a run
+
+    def where(self):
+        """The state folder as a person reads it: relative to the factory when it's inside it, else .loop."""
+        try:
+            return self.dir.resolve().relative_to(ROOT.resolve()).as_posix()
+        except ValueError:
+            return ".loop"
 
     # -- plumbing ---------------------------------------------------------
 
@@ -592,7 +599,7 @@ class Loop:
         self.gh("issue", "edit", str(number), "--remove-label", self.cfg["ready_label"])
         self.gh("issue", "edit", str(number), "--add-label", self.cfg["blocked_label"])
         self.log("BLOCKED", why, number)
-        self.comment(number, block_comment(number, why, rounds, self.cfg, fix))
+        self.comment(number, block_comment(number, why, rounds, self.cfg, fix, self.where()))
         self.mark(number, state="blocked", note=why)
 
     def lesson(self, number, rounds, problems, passed):
@@ -683,8 +690,8 @@ class Loop:
                 round_no, findings(review) if rcode == 0 else "review did not run"))
 
         self.lesson(number, self.cfg["max_rounds"], problems, passed=False)
-        self.block(number, "still failing after {} rounds, see .loop/issue-{}/".format(
-            self.cfg["max_rounds"], number), rounds=self.cfg["max_rounds"])
+        self.block(number, "still failing after {} rounds, see {}/issue-{}/".format(
+            self.cfg["max_rounds"], self.where(), number), rounds=self.cfg["max_rounds"])
 
     def scale(self, issue, branch, rounds, problems):
         number = issue["number"]
@@ -696,7 +703,7 @@ class Loop:
         code, out = self.git("push", "-q", "-u", "origin", branch)
         if code != 0:
             return self.block(number, "push failed: " + out.strip()[:200], fix=FIX_MACHINE)
-        body = pr_body(number, self.tested())
+        body = pr_body(number, self.tested(), self.where())
         code, out = self.gh("pr", "create", "--base", self.cfg["base"], "--head", branch,
                             "--title", "{} (#{})".format(issue["title"], number), "--body", body)
         if code != 0:
@@ -824,7 +831,7 @@ class Loop:
             self.log("ERROR", "max_issue_cost_usd {}. Fix it in loop.json, or set 0 for no budget.".format(why))
             return 1
         if not self.take_lock():
-            print("The loop is already running here (see .loop/lock).", file=sys.stderr)
+            print("The loop is already running here (see {}/lock).".format(self.where()), file=sys.stderr)
             return 1
         try:
             with stop_on_signals():
