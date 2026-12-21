@@ -7,6 +7,30 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-21 · Epics in order, stop on a blocked issue, metrics, and the hook off by default
+
+From SPEC-005:
+
+- **Epics.** Label an issue with GitHub sub-issues `loop-ready`, and the loop
+  works its sub-issues one at a time, in order, each to its own pull request,
+  holding the epic while the next one is blocked, someone else's or waiting on
+  its merge. When every sub-issue is closed, the epic's label comes off.
+- **`stop_on_block`**, `false` by default: `true` takes no issue while any open
+  issue is blocked.
+- **`metrics`**: one JSON record per finished issue, appended to a file, POSTed
+  to an endpoint with a bearer token from an environment variable, or both.
+  Numbers and states only; a failed push is a `WARN`.
+- **The pre-commit hook is off by default.** The setup check no longer fails
+  without `core.hooksPath`; `"pre_commit": true` makes it require it. CI still
+  runs the hook over every file.
+
+Files: `scripts/loop.py`, `scripts/check_setup.py`, `tests/test_loop.py`,
+`tests/test_check_setup.py`, `README.md`, `AGENTS.md`, `gates/README.md`,
+`.githooks/pre-commit`.
+
+**Do:** nothing. To keep the hook required, add `"pre_commit": true` to
+`loop.json`.
+
 ## 2026-12-21 · The tests run in PowerShell on Windows too
 
 CI's Windows job now runs the suite a second time in PowerShell, the shell a

@@ -61,6 +61,12 @@ DEFAULTS = {
     "agent_timeout": 1800,
     "test_timeout": 1800,
     "poll_seconds": 60,
+    # true: while any open issue carries blocked_label, take no other, so dependent work waits for a person.
+    "stop_on_block": False,
+    # Where each finished issue's record goes: {"file": "<path>"} appends a JSON line, {"url": "https://..."}
+    # POSTs it, with "token_env" naming an environment variable that holds a bearer token. Both may be set.
+    # Empty sends nothing. A record holds numbers and states, never a title, a body or an agent's words.
+    "metrics": {},
     # Where the build checkouts go. Empty means ~/.sanvio-loop/<this folder's name>. Keep it outside the
     # clone: an agent started in a nested folder loads this repo's CLAUDE.md too, which tells it to stop.
     "worktree_dir": "",
@@ -235,6 +241,19 @@ def cost_budget(cfg):
     return None, "isn't a number of dollars above 0 ({!r})".format(value)
 
 
+def metrics_problem(value):
+    """Why loop.json's metrics can't be used, or None. A url must be https, or http to this machine."""
+    if not value:
+        return None
+    if not isinstance(value, dict) or set(value) - {"file", "url", "token_env"} or \
+            not all(isinstance(v, str) and v for v in value.values()):
+        return 'must be {"file": "<path>", "url": "<https url>", "token_env": "<variable>"}, each optional'
+    url = value.get("url", "")
+    if url and not re.match(r"^(https://|http://(127\.0\.0\.1|localhost)(:\d+)?/)", url):
+        return "url must start https://, or http://127.0.0.1 or http://localhost for one on this machine"
+    return None
+
+
 def with_json(cmd):
     """A claude command with --output-format json added, so it reports what it cost. Any other command,
     or a claude command that already names an output format, is left as it is."""
@@ -404,6 +423,7 @@ class Loop:
         self.spent = {}  # dollars each issue's agents reported this run
         self.costless = set()  # issues already told that an agent reported no cost
         self.kept = set()  # (issue, why) tidy() has already said it kept, so it says each once a run
+        self.said = set()  # (issue, text) once() has logged this run
 
     def where(self):
         """The state folder as a person reads it: .loop in the repo worked, else relative to the factory."""
@@ -466,6 +486,49 @@ class Loop:
             # Off the queue the moment it ends, as its label is: the next look at GitHub agrees.
             self.status["queue"] = [q for q in self.status["queue"] if q["number"] != number]
         self.save_status()
+        if fields.get("state") in ("pr", "blocked", "skipped"):
+            self.report(row)
+
+    def report(self, row):
+        """One finished issue's record to the metrics file and endpoint. A failure is a WARN, never a stop."""
+        target = self.cfg.get("metrics") or {}
+        if not target:
+            return
+        started = row.get("started")
+        minutes = None
+        if started:
+            minutes = round((datetime.now() - datetime.fromisoformat(started)).total_seconds() / 60, 1)
+        record = {"time": datetime.now().isoformat(timespec="seconds"), "repo": self.repo_name(),
+                  "issue": row["number"], "outcome": row["state"], "rounds": row.get("round"),
+                  "cost_usd": row.get("cost_usd"), "minutes": minutes, "tests": row.get("tests"),
+                  "review": row.get("review"), "pr": row.get("pr")}
+        line = json.dumps(record, sort_keys=True)
+        if target.get("file"):
+            try:
+                path = Path(target["file"]).expanduser()
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with open(path, "a", encoding="utf-8") as handle:
+                    handle.write(line + "\n")
+            except OSError as err:
+                self.log("WARN", "metrics: could not write {}: {}".format(target["file"], err), row["number"])
+        if target.get("url"):
+            import urllib.request  # only when a url is set: a run without one opens no socket
+            headers = {"Content-Type": "application/json"}
+            token = os.environ.get(target.get("token_env", "")) if target.get("token_env") else None
+            if token:
+                headers["Authorization"] = "Bearer " + token
+            try:
+                urllib.request.urlopen(urllib.request.Request(
+                    target["url"], data=line.encode("utf-8"), headers=headers, method="POST"), timeout=10).close()
+            except Exception as err:  # any failure to send: the run goes on
+                self.log("WARN", "metrics: could not send to the endpoint ({})".format(
+                    type(err).__name__), row["number"])
+
+    def repo_name(self):
+        """owner/repo from origin, or the folder's name: never a URL, which can carry a token."""
+        out = self.git("remote", "get-url", "origin")[1].strip()
+        found = re.search(r"[:/]([^/:]+/[^/]+?)(\.git)?$", out)
+        return found.group(1) if found else self.root.name
 
     def sh(self, cmd, cwd=None, stdin=None, timeout=None, shell=False, which=None, apart=False):
         """(exit code, combined output), or with apart (exit code, stdout, stderr). A missing command or a
@@ -568,7 +631,62 @@ class Loop:
             return None
         waiting = ready(json.loads(out or "[]"), self.whoami(), self.cfg)
         self.save_status(queue=[{"number": i["number"], "title": i["title"]} for i in waiting])
-        return pick(waiting, self.whoami(), self.cfg, only)
+        if self.cfg.get("stop_on_block"):
+            code, out = self.gh("issue", "list", "--state", "open", "--label", self.cfg["blocked_label"],
+                                "--limit", "1", "--json", "number")
+            held = json.loads(out or "[]") if code == 0 else []
+            if code != 0 or held:
+                why = "#{} is blocked".format(held[0]["number"]) if held else "blocked issues can't be listed"
+                self.once("-", "WAIT", why + ", and stop_on_block is on, so no other issue is taken until it's "
+                                        "unblocked")
+                return None
+        for issue in waiting:
+            if only is None or issue["number"] == only:
+                work = self.epic_step(issue)
+                if work is not None:
+                    return work
+        return None
+
+    def once(self, number, step, text):
+        """A log line said once a run, for something a poll would otherwise repeat every minute."""
+        if (number, text) not in self.said:
+            self.said.add((number, text))
+            self.log(step, text, None if number == "-" else number)
+
+    def epic_step(self, issue):
+        """The issue to work for a ready issue: itself, or, for an epic, its first open sub-issue, in the epic's
+        order. None while that one is blocked, someone else's or has a pull request open, and once every one is
+        closed, when the epic's ready label comes off."""
+        number = issue["number"]
+        code, out = self.gh("api", "repos/{owner}/{repo}/issues/" + str(number) + "/sub_issues?per_page=100")
+        try:
+            subs = json.loads(out) if code == 0 else []
+        except ValueError:
+            subs = []
+        if not isinstance(subs, list) or not subs:
+            return issue
+        left = [s for s in subs if s.get("state", "").lower() == "open"]
+        if not left:
+            self.gh("issue", "edit", str(number), "--remove-label", self.cfg["ready_label"])
+            self.comment(number, "Every sub-issue is closed, so the loop is done with this epic and took {} "
+                                 "off.".format(self.cfg["ready_label"]))
+            self.log("EPIC", "every sub-issue is closed; took {} off".format(self.cfg["ready_label"]), number)
+            return None
+        step = left[0]
+        labels = {l["name"] for l in step.get("labels", [])}
+        who = [a["login"] for a in step.get("assignees", [])]
+        code, out = self.gh("pr", "list", "--state", "open", "--head", "loop/issue-{}".format(step["number"]),
+                            "--json", "number", "-q", "length")
+        if self.cfg["blocked_label"] in labels:
+            why = "#{} is blocked".format(step["number"])
+        elif who and self.whoami() not in who:
+            why = "#{} is assigned to someone else".format(step["number"])
+        elif code != 0 or out.strip() not in ("", "0"):
+            why = "#{}'s pull request is open; it goes on once that merges".format(step["number"])
+        else:
+            return step
+        self.once(number, "WAIT", "epic #{} waits: {}".format(number, why))
+        return None
 
     def worktrees(self):
         if self.cfg["worktree_dir"]:
@@ -624,7 +742,8 @@ class Loop:
         self.current = number
         self.spent[number] = 0.0
         self.mark(number, title=issue["title"], step="SHAPE", state="working", round=0,
-                  tests=None, review=None, pr=None, note="", cost_usd=None, max_rounds=self.cfg["max_rounds"])
+                  tests=None, review=None, pr=None, note="", cost_usd=None, max_rounds=self.cfg["max_rounds"],
+                  started=datetime.now().isoformat(timespec="seconds"))
 
         code, plan = self.agent("reader_agent", shape_prompt(issue), self.root)
         if code != 0 or not plan.strip():
@@ -831,6 +950,13 @@ class Loop:
         why = cost_budget(self.cfg)[1]
         if why:
             self.log("ERROR", "max_issue_cost_usd {}. Fix it in loop.json, or set 0 for no budget.".format(why))
+            return 1
+        if not isinstance(self.cfg.get("stop_on_block", False), bool):
+            self.log("ERROR", "stop_on_block must be true or false in loop.json")
+            return 1
+        why = metrics_problem(self.cfg.get("metrics"))
+        if why:
+            self.log("ERROR", "metrics {}. Fix it in loop.json, or remove it to send nothing.".format(why))
             return 1
         if not self.take_lock():
             print("The loop is already running here (see {}/lock).".format(self.where()), file=sys.stderr)

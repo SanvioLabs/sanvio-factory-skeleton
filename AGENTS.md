@@ -63,8 +63,8 @@ pass.
 
 The gates run in [`.githooks/pre-commit`](.githooks/pre-commit), along with a check for credential files, AWS access key IDs and private keys. If a
 commit is blocked, fix what it names. Never commit with `--no-verify`. A factory
-may turn the hook off with `"pre_commit": false` in `loop.json`, and CI runs it
-anyway; that's the person's choice, never an agent's way around a block.
+leaves the hook off by default, or turns it on with `"pre_commit": true` in `loop.json`,
+and CI runs it anyway; that's the person's choice, never an agent's way around a block.
 
 ## Agents
 
