@@ -1,8 +1,8 @@
 ---
 id: SPEC-001
-status: draft
+status: in-progress
 created: 2026-12-17
-updated: 2026-12-18
+updated: 2026-12-21
 owner: Pat
 ---
 
@@ -200,9 +200,8 @@ full factory's does is an Open Question below.
 - File layout follows Sanvio Factory's (Pat, 2026-12-17).
 - Updates are versioned extends with one pin for the whole tree, delivered as
   a pull request (Pat, 2026-12-17).
-- Licence is MIT (Pat, 2026-12-17, replacing FSL-1.1-MIT the same day).
-  Parts vendored from elsewhere keep their licence and notices, which includes
-  the skills copied from Stelliad under MIT.
+- Licence is MIT (Pat, 2026-12-17). A part vendored from elsewhere keeps its
+  licence and notices.
 - No customer names, and no comparisons with other vendors' products, in this
   repo. Citing the source of a format the factory reads is fine.
 
@@ -239,5 +238,7 @@ The status stays `draft` until Pat sets it.
   harness.
 - [x] Q5. **Waits for Q1.** While the factory doesn't consume the skeleton, no
   existing copy moves onto it, so there is no migration path to choose yet.
-- [x] Q6. **Public only on Pat's word, after `check-outbound` passes on
-  `main`.** Until then it stays private.
+- [x] Q6. **Public.** Ruled first as public only after `check-outbound`
+  passed; the repo went public before that, and Pat ruled on 2026-12-21 that
+  it stays public. `check-outbound` ran on `staging` that day, and its
+  findings are fixed in the same change as this line.

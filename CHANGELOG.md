@@ -7,6 +7,23 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-21 · Support, security reporting and a fuller set-up
+
+The README now says how to give the factory a repo of its own to push to, the
+two labels to create, and that the loop needs an agent CLI (Claude Code or
+Codex). It says where to run the loop safely, since the loop runs tests on
+code an agent wrote, as your user. Support is best effort, fixes land on
+`main` only, and `SECURITY.md` says how to report a problem privately. The
+pre-commit hook is described as what it checks: credential files, AWS access
+key IDs and private keys. Stale lines in the README and the specs are fixed.
+
+Files: `README.md`, `SECURITY.md`, `AGENTS.md`,
+`docs/specs/001-skeleton/SPEC.md`, `docs/specs/002-open-factory-spec/SPEC.md`,
+`docs/specs/003-extensions/SPEC.md`.
+
+**Do:** nothing. If you run the loop as your everyday user, read *Where to run
+it* in the README.
+
 ## 2026-12-19 · The pre-commit hook is optional
 
 Set `"pre_commit": false` in `loop.json` and the setup check warns, rather

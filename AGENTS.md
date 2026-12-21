@@ -61,7 +61,7 @@ Work that has a gate is done when its gate passes. Run it and show the output.
 Never say work is done while its gate fails, and never edit a gate to make work
 pass.
 
-The gates run in [`.githooks/pre-commit`](.githooks/pre-commit), along with a check for secrets. If a
+The gates run in [`.githooks/pre-commit`](.githooks/pre-commit), along with a check for credential files, AWS access key IDs and private keys. If a
 commit is blocked, fix what it names. Never commit with `--no-verify`. A factory
 may turn the hook off with `"pre_commit": false` in `loop.json`, and CI runs it
 anyway; that's the person's choice, never an agent's way around a block.
