@@ -220,6 +220,7 @@ Settings go in a `loop.json` at the root. Every key is optional:
 | `max_rounds` | `5` |
 | `max_issue_cost_usd` | `0` (no budget) |
 | `agent_timeout`, `test_timeout` | `1800` seconds each |
+| `egress_allow` | none. Hosts the container may reach besides GitHub and the agent's API (*In a container*, below) |
 | `pre_commit` | `false`. `true` makes the setup check require the pre-commit hook |
 | `stop_on_block` | `false`. `true` takes no issue while any open issue is blocked |
 | `metrics` | none. Where each finished issue's record goes (*Metrics*, below) |
@@ -270,6 +271,28 @@ none counts as $0, and the log says so once per issue.
 Label only issues you wrote or have read. A ticket is an instruction to an
 agent that runs without anyone watching. The `loop-control` skill checks one
 before it goes on.
+
+**In a container.** [`.devcontainer/`](.devcontainer/) holds a Linux image with Python,
+git, the GitHub CLI and Claude Code, which builds with `docker build` alone and
+runs on Docker Desktop for Windows as well as macOS and Linux. At start it
+limits outbound traffic to GitHub, the agent's API and any hosts you list in
+`loop.json`'s `egress_allow` (your package registries, say), checks the limit
+holds, and won't run the loop if it can't. Open the folder in VS Code's Dev
+Containers, or run the loop headless and let it exit:
+
+```bash
+docker build -t my-factory .devcontainer
+docker run --rm --cap-add=NET_ADMIN --cap-add=NET_RAW -v "$PWD:/workspace" \
+  -e LOOP_MODE=once -e GH_TOKEN -e ANTHROPIC_API_KEY my-factory
+```
+
+`LOOP_MODE` is `run` (until stopped), `once`, `issue:12`, or `shell`. Sign-ins
+come from the environment, never the image: `GH_TOKEN` for `gh` and git, and
+`ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` for Claude Code. On Windows,
+clone with `git clone -c core.symlinks=true`, so the links in the repo stay
+links. The container exits with the loop's code. It keeps your machine's
+credentials and network out; it doesn't limit what runs inside it among the
+hosts it allows, and it can read and change the shared workspace.
 
 **Where to run it.** The loop runs your tests, on code an agent just wrote,
 as the user you start it as, with that user's `gh` login, SSH keys and any

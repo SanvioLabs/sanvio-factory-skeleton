@@ -7,6 +7,24 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-21 · A container that runs on Windows, with an egress allowlist
+
+[`.devcontainer/`](.devcontainer/) builds a Linux image with `docker build` alone: Python,
+git, the GitHub CLI and Claude Code, as a user of its own. It runs on Docker
+Desktop for Windows as well as macOS and Linux, as a dev container or
+headless with `LOOP_MODE` (`run`, `once`, `issue:N`), exiting with the loop's
+code. At start, `init-firewall.sh` lets outbound traffic reach only GitHub,
+the agent's API and the hosts in `loop.json`'s `egress_allow`, checks that it
+holds, and the loop doesn't start if it can't. Sign-ins come from
+`GH_TOKEN` and `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`, never the
+image. `.gitattributes` keeps the container's scripts LF in a Windows
+checkout. CI builds the image and checks the allowlist (SPEC-005).
+
+Files: `.devcontainer/`, `.gitattributes`, `.github/workflows/ci.yml`,
+`tests/test_container.py`, `README.md`.
+
+**Do:** nothing, unless you want it: the README's *In a container* has the
+two commands.
 ## 2026-12-21 · Epics in order, stop on a blocked issue, metrics, and the hook off by default
 
 From SPEC-005:
