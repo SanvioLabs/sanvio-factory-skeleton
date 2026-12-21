@@ -48,18 +48,18 @@ def loop_settings(root):
 
 
 def check_hooks(root):
-    """The pre-commit hook is on by default. "pre_commit": false in loop.json, and only false, turns it off."""
+    """The pre-commit hook is off by default. "pre_commit": true in loop.json, and only true, requires it."""
     path = git(root, "config", "core.hooksPath")
     if path == ".githooks":
-        return ("PASS", "hooks: core.hooksPath is .githooks", None)
+        return ("PASS", "hooks: the pre-commit hook is on (core.hooksPath is .githooks)", None)
     fix = "git config core.hooksPath .githooks"
-    if loop_settings(root).get("pre_commit") is False:
-        return ("WARN", "hooks: pre_commit is off in loop.json, so a commit made here isn't checked for "
-                        "credentials or your gates before it's made; CI still runs it on every pull request",
-                "To turn it back on, remove pre_commit from loop.json and run: " + fix)
+    if loop_settings(root).get("pre_commit") is not True:
+        return ("PASS", "hooks: the pre-commit hook is off, the default; CI still runs it on every pull request. "
+                        'To check commits here too, set "pre_commit": true in loop.json and run: ' + fix, None)
     if not path:
-        return ("FAIL", "hooks: core.hooksPath is not set, so the pre-commit hook never runs", fix)
-    return ("FAIL", "hooks: core.hooksPath is {}, not .githooks".format(path), fix)
+        return ("FAIL", "hooks: pre_commit is true in loop.json, but core.hooksPath is not set, so the hook "
+                        "never runs", fix)
+    return ("FAIL", "hooks: pre_commit is true in loop.json, but core.hooksPath is {}, not .githooks".format(path), fix)
 
 
 def check_entry(root):

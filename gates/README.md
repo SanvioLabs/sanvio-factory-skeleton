@@ -16,8 +16,8 @@ Your gates go here, one per job: `gates/<job>_gate.py`.
 Then add a block to [`.githooks/pre-commit`](../.githooks/pre-commit) that runs it on the staged files it
 covers, and a step to [`.github/workflows/ci.yml`](../.github/workflows/ci.yml).
 
-The hook only runs after `git config core.hooksPath .githooks`, and anyone can
-skip it, or turn it off with `"pre_commit": false` in `loop.json`. CI runs it
+The hook only runs after `git config core.hooksPath .githooks`, and it's off by
+default (`"pre_commit": true` in `loop.json` makes the setup check require it). CI runs it
 over every tracked file either way, and only blocks a merge if the branch
 requires its check. Set both, and
 [`scripts/check_setup.py`](../scripts/check_setup.py) tells you if either is missing.
