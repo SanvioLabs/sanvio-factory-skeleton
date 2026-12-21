@@ -124,6 +124,9 @@ AGENT = """#!/usr/bin/env python3
 import json, os, sys
 prompt = sys.stdin.read()
 state = os.environ["LOOP_TEST_STATE"]
+if os.path.exists(os.path.join(state, "record-prompts")):
+    with open(os.path.join(state, "prompts"), "a") as seen:
+        seen.write(prompt + "\\n=====\\n")
 out = []
 if "You are planning" in prompt:
     if os.path.exists(os.path.join(state, "fail-plan")):
@@ -239,6 +242,35 @@ class TestAPass(unittest.TestCase):
     def go(self, **kwargs):
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             return loop.Loop(self.work, self.cfg).run(once=True, **kwargs)
+
+    def prompts(self):
+        return [p for p in (self.state / "prompts").read_text().split("\n=====\n") if p.strip()]
+
+    def test_a_state_folder_of_its_own_holds_the_log_status_lock_and_issue_folders(self):
+        """SPEC-004 REQ-001: a loop given a state folder keeps everything there and writes no .loop/ in the repo."""
+        elsewhere = Path(self.tmp.name) / "factory" / ".loop" / "projects" / "work"
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(loop.Loop(self.work, self.cfg, state=elsewhere).run(once=True), 0)
+        steps = [l.split()[2] for l in (elsewhere / "loop.log").read_text().splitlines()]
+        self.assertEqual(steps, ["DISCOVER", "SHAPE", "BUILD", "VALIDATE", "SCALE"])
+        self.assertTrue((elsewhere / "status.json").is_file())
+        self.assertTrue((elsewhere / "issue-12" / "plan.md").is_file())
+        self.assertFalse((self.work / ".loop").exists())
+
+    def test_a_preamble_starts_every_prompt(self):
+        """SPEC-004 REQ-002: shape, build and review each begin with it."""
+        (self.state / "record-prompts").write_text("")
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            loop.Loop(self.work, self.cfg, preamble="FACTORY RULES\n\n").run(once=True)
+        seen = self.prompts()
+        self.assertGreaterEqual(len(seen), 3)
+        for prompt in seen:
+            self.assertTrue(prompt.startswith("FACTORY RULES\n\n"), prompt[:80])
+
+    def test_without_a_preamble_the_prompts_are_as_they_were(self):
+        (self.state / "record-prompts").write_text("")
+        self.go()
+        self.assertTrue(self.prompts()[0].startswith("You are planning"))
 
     def test_a_good_change_opens_a_pull_request_in_five_steps(self):
         self.assertEqual(self.go(), 0)
