@@ -27,10 +27,11 @@ the checkboxes and the traceability table. Test first in every task.
   - Depends on: T002
   - Verification: `python3 -m unittest tests.test_loop`
   - Evidence: 2026-12-21, `tests.test_loop`: 3 tests, seen failing first (a `for` entry stopped the loop), pass; whole suite passes. As the other skeleton session advised, the loop filters before checking and names entries by their place in `loop.json`; `hooks.py` is unchanged, so Sanvio Factory's pinned copy holds
-- [ ] T004 `gateway.py` and its test in `extensions.py`'s `CORE`; README (*Hooks*, *Gateway*); `scripts/README.md` row; changelog; the whole suite
+- [x] T004 `gateway.py` and its test in `extensions.py`'s `CORE`; README (*Hooks*, *Gateway*); `scripts/README.md` row; changelog; the whole suite
   - Requirements: REQ-001, REQ-015
   - Depends on: T003
   - Verification: `python3 -m unittest discover -s tests`
+  - Evidence: 2026-12-21, done across #44 and #45: `gateway.py` and `test_gateway.py` in `CORE`, the `scripts/README.md` row, README (*The gateway* and its hooks paragraph), two changelog entries. The whole suite passes in #45's CI on Linux, macOS and Windows
 
 ## Phase 2: The first caller (Sanvio Factory, on its loop)
 
@@ -58,7 +59,7 @@ the checkboxes and the traceability table. Test first in every task.
 
 | ID | Task | Status |
 |---|---|---|
-| REQ-001 | T001, T004 | NOT STARTED |
+| REQ-001 | T001, T004 | PASS (`scripts/gateway.py`) |
 | REQ-002 | T001, T006 | NOT STARTED |
 | REQ-003 | T001 | PASS (`scripts/gateway.py`) |
 | REQ-004 | T001 | PASS (`scripts/gateway.py`) |
@@ -72,7 +73,7 @@ the checkboxes and the traceability table. Test first in every task.
 | REQ-012 | T002 | PASS (`scripts/gateway.py`) |
 | REQ-013 | T001 | PASS (`scripts/gateway.py`) |
 | REQ-014 | T001 | PASS (`scripts/gateway.py`) |
-| REQ-015 | T003, T004 | NOT STARTED |
+| REQ-015 | T003, T004 | PASS (`scripts/loop.py`) |
 | REQ-016 | T002 | PASS (`scripts/gateway.py`) |
 | REQ-017 | T002, T005 | NOT STARTED |
 | REQ-018 | T003 | PASS (`scripts/loop.py`) |
