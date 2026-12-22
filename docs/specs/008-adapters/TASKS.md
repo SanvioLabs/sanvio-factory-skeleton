@@ -27,10 +27,11 @@ the traceability table. Test first in every task.
   - Depends on: T002
   - Verification: `python3 -m unittest tests.test_loop tests.test_adapters`
   - Evidence: 2026-12-21, `tests.test_adapters`: 3 loop tests (no `gh` or `github.com` in `loop.py`; an unknown `tracker` or `code_host` stops the run, naming the setting), seen failing first, pass; `tests.test_loop` 98 pass with no assertion changed. Test inputs that changed: the stand-in `gh`'s patch line (`loop.GH` to `adapters.github.GH`), its `pr list` answer (a link or nothing, for T002's `open_pr`), and `ready()`/`pick()` fed items through `github.as_item`. A failure that fell back silently before (sub-issues, an open pull request, a pull request's state) now logs one line, once a run; the fallback is unchanged. `loop.py` 1,126 lines. The `projects` extension's tests patch `loop.GH`, so they need the same one-line move when its CI pin passes this commit
-- [ ] T004 `fields`: the tracker's `fields(number)` added to the prompt and `ticket.md` under a heading marking them as the tracker's text; refused at start with a tracker that has none
+- [x] T004 `fields`: the tracker's `fields(number)` added to the prompt and `ticket.md` under a heading marking them as the tracker's text; refused at start with a tracker that has none
   - Requirements: REQ-007, SEC-003
   - Depends on: T003
   - Verification: `python3 -m unittest tests.test_loop tests.test_adapters`
+  - Evidence: 2026-12-21, `tests.test_loop -k fields`: 4 tests, seen failing first, pass; the whole suite passes. Chosen fields go into `ticket.md` and the shape prompt under *Fields from the tracker*, each under its own heading, in `loop.json`'s order, empty ones left out; a field's text never reaches a `gh` command line. Fields that can't be read block the issue (fix the machine), quoting the reason, not the fields. `loop.py` 1,167 lines
 - [ ] T005 `check_setup.py` checks tools, sign-in and the base's protection through the configured adapters
   - Requirements: REQ-008
   - Depends on: T003
@@ -95,7 +96,7 @@ the traceability table. Test first in every task.
 | AC-006 | T011 | NOT STARTED |
 | SEC-001 | T007 | NOT STARTED |
 | SEC-002 | T002, T008 | NOT STARTED |
-| SEC-003 | T004, T008 | NOT STARTED |
+| SEC-003 | T004, T008 | PASS for the loop (`scripts/loop.py`); T008 for Azure |
 | SEC-004 | T007 | NOT STARTED |
 
 ## Review Findings

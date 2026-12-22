@@ -529,6 +529,57 @@ class TestAPass(unittest.TestCase):
         self.go(dry_run=True)
         self.assertEqual(len([l for l in self.lines() if " HOOK would run at " in l]), 1)
 
+    # -- fields (SPEC-008 REQ-007) ------------------------------------------
+
+    def with_fields(self, found=None, fails=False):
+        """The GitHub tracker, standing in for one with custom fields."""
+        class FieldTracker(github.Tracker):
+            has_fields = True
+
+            def fields(self, number):
+                if fails:
+                    raise loop.adapters.AdapterError("read #{}'s fields".format(number), "board", "HTTP 500")
+                return dict(found or {})
+        patch = mock.patch.object(github, "Tracker", FieldTracker)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_chosen_fields_join_the_ticket_under_the_trackers_heading_and_never_a_command_line(self):
+        self.with_fields({"Custom.AcceptanceNotes": "Signs in with SSO\nand lands on the board",
+                          "Custom.Secret": "not chosen", "Custom.Empty": " "})
+        self.cfg["fields"] = ["Custom.AcceptanceNotes", "Custom.Empty", "Custom.Missing"]
+        (self.state / "record-prompts").write_text("")
+        self.assertEqual(self.go(), 0)
+        ticket = (self.work / ".loop" / "issue-12" / "ticket.md").read_text()
+        self.assertIn("## Fields from the tracker", ticket)
+        self.assertIn("### Custom.AcceptanceNotes\n\nSigns in with SSO\nand lands on the board", ticket)
+        self.assertNotIn("not chosen", ticket)
+        self.assertNotIn("Custom.Empty", ticket)
+        self.assertNotIn("Custom.Missing", ticket)
+        self.assertIn("Signs in with SSO", self.prompts()[0])
+        self.assertNotIn("Signs in with SSO", (self.state / "gh-calls").read_text())
+
+    def test_fields_that_cant_be_read_block_the_issue_without_quoting_them(self):
+        self.with_fields(fails=True)
+        self.cfg["fields"] = ["Custom.AcceptanceNotes"]
+        self.go()
+        self.assertEqual(self.status()["issues"][0]["state"], "blocked")
+        self.assertIn("could not read the ticket's fields: HTTP 500", "\n".join(self.lines()))
+
+    def test_fields_with_a_tracker_that_has_none_stop_the_loop_before_it_starts(self):
+        self.cfg["fields"] = ["Custom.AcceptanceNotes"]
+        self.assertEqual(self.go(), 1)
+        self.assertIn("the github tracker has none", self.lines()[-1])
+        self.assertFalse((self.work / ".loop" / "issue-12").exists())
+
+    def test_fields_that_arent_a_list_of_names_stop_the_loop(self):
+        self.with_fields()
+        for bad in ("Custom.AcceptanceNotes", [""], [3], {"a": 1}):
+            with self.subTest(fields=bad):
+                self.cfg["fields"] = bad
+                self.assertEqual(self.go(), 1)
+                self.assertIn("fields in loop.json must be a list of field names", self.lines()[-1])
+
     def test_a_dry_run_lists_the_hooks_and_runs_none(self):
         self.hook("pre:loop")
         self.hook("post:issue")
