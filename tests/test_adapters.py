@@ -1,4 +1,5 @@
 """scripts/adapters: the tracker and code host the loop talks to (SPEC-008)."""
+import json
 import sys
 import tempfile
 import textwrap
@@ -91,6 +92,126 @@ class Load(unittest.TestCase):
     def test_only_the_two_settings_are_known(self):
         with self.assertRaisesRegex(adapters.AdapterError, "tracker or code_host"):
             adapters.load("wiki", "github", None, {})
+
+
+class GitHub(unittest.TestCase):
+    """scripts/adapters/github.py, through a runner that records each gh command and gives a set answer."""
+
+    CFG = {"ready_label": "loop-ready", "blocked_label": "loop-blocked", "base": "main"}
+
+    def setUp(self):
+        self.asked, self.answers = [], {}
+
+    def answer(self, argv):
+        self.asked.append(argv)
+        key = " ".join(argv[1:3])
+        return self.answers.get(key, (0, ""))
+
+    def tracker(self):
+        return adapters.load("tracker", "github", self.answer, dict(self.CFG))
+
+    def host(self):
+        return adapters.load("code_host", "github", self.answer, dict(self.CFG))
+
+    def test_both_load_by_the_default_name(self):
+        self.assertIsInstance(self.tracker(), adapters.Tracker)
+        self.assertIsInstance(self.host(), adapters.CodeHost)
+
+    def test_me_is_the_signed_in_login(self):
+        self.answers["api user"] = (0, "pat\n")
+        self.assertEqual(self.tracker().me(), "pat")
+        self.assertEqual(self.asked, [["gh", "api", "user", "-q", ".login"]])
+
+    def test_ready_lists_open_ready_issues_in_the_one_shape(self):
+        self.answers["issue list"] = (0, json.dumps([
+            {"number": 7, "title": "B", "body": None, "labels": [{"name": "loop-ready"}],
+             "assignees": [{"login": "sam"}]},
+            {"number": 3, "title": "A", "body": "x", "labels": [], "assignees": []}]))
+        found = self.tracker().ready()
+        self.assertEqual(self.asked, [["gh", "issue", "list", "--state", "open", "--label", "loop-ready", "--limit",
+                                       "1000", "--json", "number,title,body,labels,assignees"]])
+        self.assertEqual(found[0], adapters.item(3, "A", "x", [], [], "open"))
+        self.assertEqual(found[1], adapters.item(7, "B", "", ["loop-ready"], ["sam"], "open"))
+
+    def test_blocked_lists_open_blocked_issues(self):
+        self.answers["issue list"] = (0, json.dumps([{"number": 4}]))
+        self.assertEqual([i["number"] for i in self.tracker().blocked()], [4])
+        self.assertEqual(self.asked[0][:7], ["gh", "issue", "list", "--state", "open", "--label", "loop-blocked"])
+
+    def test_children_are_the_sub_issues_in_the_epics_order(self):
+        self.answers["api repos/{owner}/{repo}/issues/12/sub_issues?per_page=100"] = (0, json.dumps([
+            {"number": 21, "title": "Second", "body": "b", "labels": [{"name": "loop-blocked"}], "assignees": [],
+             "state": "open"},
+            {"number": 20, "title": "First", "body": "a", "labels": [], "assignees": [], "state": "closed"}]))
+        found = self.tracker().children(12)
+        self.assertEqual([(i["number"], i["state"], i["markers"]) for i in found],
+                         [(21, "open", ["loop-blocked"]), (20, "closed", [])])
+
+    def test_state_is_open_or_closed(self):
+        self.answers["issue view"] = (0, "CLOSED\n")
+        self.assertEqual(self.tracker().state(12), "closed")
+        self.assertEqual(self.asked, [["gh", "issue", "view", "12", "--json", "state", "-q", ".state"]])
+
+    def test_mark_removes_then_adds_one_label_a_call_and_tries_every_one(self):
+        self.answers["issue edit"] = (1, "HTTP 403")
+        with self.assertRaisesRegex(adapters.AdapterError, "^github could not change the labels on #12: HTTP 403$"):
+            self.tracker().mark(12, add=["loop-blocked"], remove=["loop-ready"])
+        self.assertEqual(self.asked, [["gh", "issue", "edit", "12", "--remove-label", "loop-ready"],
+                                      ["gh", "issue", "edit", "12", "--add-label", "loop-blocked"]])
+
+    def test_comment(self):
+        self.tracker().comment(12, "Blocked: the tests failed")
+        self.assertEqual(self.asked, [["gh", "issue", "comment", "12", "--body", "Blocked: the tests failed"]])
+
+    def test_github_issues_have_no_custom_fields(self):
+        self.assertFalse(self.tracker().has_fields)
+        self.assertEqual(self.tracker().fields(12), {})
+
+    def test_a_failed_or_unreadable_answer_is_an_adapter_error_without_the_items_text(self):
+        self.answers["issue list"] = (1, "HTTP 502\nbad gateway")
+        with self.assertRaisesRegex(adapters.AdapterError, "^github could not list ready issues: HTTP 502 bad gateway$"):
+            self.tracker().ready()
+        self.answers["issue list"] = (0, "not json")
+        with self.assertRaisesRegex(adapters.AdapterError, "^github could not list ready issues: gh's answer"):
+            self.tracker().ready()
+
+    def test_open_pr_is_the_branchs_open_pull_request_or_none(self):
+        self.answers["pr list"] = (0, "https://example.test/pull/3\n")
+        self.assertEqual(self.host().open_pr("loop/issue-21"), "https://example.test/pull/3")
+        self.assertEqual(self.asked[0], ["gh", "pr", "list", "--state", "open", "--head", "loop/issue-21", "--json",
+                                         "url", "-q", ".[0].url // empty"])
+        self.answers["pr list"] = (0, "")
+        self.assertIsNone(self.host().open_pr("loop/issue-21"))
+
+    def test_create_pr_returns_the_link_gh_prints_last(self):
+        self.answers["pr create"] = (0, "Creating pull request\nhttps://example.test/pull/1\n")
+        link = self.host().create_pr("main", "loop/issue-12", "Add it (#12)", "Closes #12", None)
+        self.assertEqual(link, "https://example.test/pull/1")
+        self.assertEqual(self.asked, [["gh", "pr", "create", "--base", "main", "--head", "loop/issue-12", "--title",
+                                       "Add it (#12)", "--body", "Closes #12"]])
+
+    def test_pr_state_is_the_state_head_and_when_it_closed(self):
+        self.answers["pr view"] = (0, "MERGED abc123 2026-12-21T10:00:00Z\n")
+        self.assertEqual(self.host().pr_state("https://example.test/pull/1"),
+                         ("merged", "abc123", "2026-12-21T10:00:00Z"))
+        self.answers["pr view"] = (0, "OPEN abc123 \n")
+        self.assertEqual(self.host().pr_state("https://example.test/pull/1"), ("open", "abc123", None))
+        self.answers["pr view"] = (0, "garbled")
+        with self.assertRaises(adapters.AdapterError):
+            self.host().pr_state("https://example.test/pull/1")
+
+    def test_protection_reads_whether_base_needs_a_pull_request_and_a_check(self):
+        protected = {"required_pull_request_reviews": {}, "required_status_checks": {
+            "contexts": ["ci"], "checks": [{"context": "ci"}]}}
+        for answer, expected in (((0, json.dumps(protected)), (True, True)),
+                                 ((0, json.dumps({"required_status_checks": {"contexts": []}})), (False, False)),
+                                 ((1, json.dumps({"message": "Branch not protected"})), (False, False))):
+            with self.subTest(expected=expected):
+                self.answers["api repos/{owner}/{repo}/branches/main/protection"] = answer
+                self.assertEqual(self.host().protection("main"), expected)
+        self.answers["api repos/{owner}/{repo}/branches/main/protection"] = (1, json.dumps({"message": "Not Found"}))
+        with self.assertRaisesRegex(adapters.AdapterError, "^github could not read main's protection"):
+            self.host().protection("main")
 
 
 class Shapes(unittest.TestCase):

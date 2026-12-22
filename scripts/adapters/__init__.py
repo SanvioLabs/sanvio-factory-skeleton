@@ -49,6 +49,8 @@ class Adapter:
 class Tracker(Adapter):
     """Where the work items live. Markers are named by loop.json's ready_label and blocked_label."""
 
+    has_fields = True  # False for a tracker with no custom fields, where loop.json's "fields" is refused
+
     def me(self):
         """Who the loop acts as."""
         raise NotImplementedError
