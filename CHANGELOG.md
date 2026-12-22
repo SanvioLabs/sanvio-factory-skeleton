@@ -7,6 +7,25 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-21 · The container, fixed for a real Windows folder
+
+Three things found by running it on Docker Desktop for Windows:
+
+- **Line endings.** Every text file now keeps LF in a Windows checkout. With
+  CRLF on disk, git inside the container called every file modified, and a
+  commit made there would have rewritten them all.
+- **A checkout that went with its container.** `docker run --rm` takes the
+  loop's checkouts with it, and git's record of them stayed in the shared
+  clone, so the next run couldn't take an unfinished issue again, and a merged
+  one's branch was never removed. The loop now drops that one record.
+- **The README's `docker run` line** works in PowerShell as written.
+
+Files: `.gitattributes`, `scripts/loop.py`, `tests/test_loop.py`,
+`tests/test_container.py`, `README.md`.
+
+**Do:** on Windows, clone again, so files already on disk as CRLF come back
+as LF.
+
 ## 2026-12-21 · A container that runs on Windows, with an egress allowlist
 
 [`.devcontainer/`](.devcontainer/) builds a Linux image with `docker build` alone: Python,
