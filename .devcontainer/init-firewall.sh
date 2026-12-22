@@ -29,8 +29,9 @@ iptables -F OUTPUT
 ipset destroy allowed 2>/dev/null || true
 ipset create allowed hash:net
 
-# GitHub publishes its address ranges; take the ones git, the API and the web use.
-curl -fsS --max-time 20 https://api.github.com/meta \
+# GitHub publishes its address ranges; take the ones git, the API and the web use. Asked again on any refusal:
+# GitHub limits unsigned requests per address, and a shared address, such as a CI runner's, can run out.
+curl -fsS --max-time 20 --retry 4 --retry-all-errors --retry-delay 15 https://api.github.com/meta \
   | python3 -c 'import json, sys; m = json.load(sys.stdin); print("\n".join(sorted({c for k in ("web", "api", "git") for c in m.get(k, []) if ":" not in c})))' \
   | while read -r cidr; do ipset add allowed "$cidr" -exist; done
 
