@@ -7,6 +7,26 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-21 · azure-devops is an extension you can add by name
+
+The Azure DevOps tracker and code host are released in
+[Sanvio Factory extensions](https://github.com/SanvioLabs/sanvio-factory-extensions), and
+`extensions/known.json` now lists them. With the extension added, the loop
+takes its work from Azure Boards and opens pull requests in Azure Repos.
+Sign-in goes through `az login` with your organisation's own Microsoft Entra
+ID, and no token is kept. Tags are the loop's labels, epics and features are
+worked child by child in backlog order, and the custom fields you name go into
+the ticket. The `loop-control` skill now says how to read and label a work item
+on Azure Boards as well as an issue on GitHub. SPEC-006 is marked complete, and
+SPEC-007 and SPEC-008 in progress: each has its live proof still to run.
+
+Files: `extensions/known.json`, `tests/test_extensions.py`, `README.md`,
+`skills/loop-control/SKILL.md`, `docs/specs/006-loop-hooks/SPEC.md`,
+`docs/specs/007-workflow-hooks/SPEC.md`, `docs/specs/008-adapters/SPEC.md`.
+
+**Do:** to use it, `python3 scripts/extensions.py add azure-devops`, then follow
+the setup lines it prints. Nothing changes on GitHub.
+
 ## 2026-12-21 · The loop talks to a tracker and a code host, not to GitHub
 
 The loop reaches its work and its pull requests only through
