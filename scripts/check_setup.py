@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import extensions  # noqa: E402 (its own folder, put on the path above)
 import adapters  # noqa: E402 (the tracker and code host loop.json names, SPEC-008)
+import adapters.repo  # noqa: E402 (their interfaces)
 
 
 def git(root, *args):
@@ -155,7 +156,7 @@ def check_protection(base, run=gh_api, cfg=None):
     The hook can be skipped and a written rule relies on the agent, so this is what makes the tests binding.
     Read through loop.json's code host, signed in, so a failure here is often the sign-in."""
     cfg = cfg or {}
-    fix = adapters.CodeHost.PROTECT.format(base)
+    fix = adapters.repo.CodeHost.PROTECT.format(base)
     try:
         host = adapters.load("code_host", cfg.get("code_host", "github"), run, cfg)
         fix = host.PROTECT.format(base)

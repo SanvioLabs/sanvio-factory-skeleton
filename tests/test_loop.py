@@ -15,7 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import loop  # noqa: E402
-from adapters import github  # noqa: E402 (the default tracker and code host, where the stand-in gh is patched in)
+from adapters.repo import github  # noqa: E402 (the default tracker and code host, where the stand-in gh is patched in)
 
 CFG = dict(loop.DEFAULTS)
 EM_DASH = chr(0x2014)  # a code point, so this file passes its own check
@@ -533,7 +533,7 @@ class TestAPass(unittest.TestCase):
 
     BOARD = """
 import json, os
-from adapters import Tracker, CodeHost, item
+from adapters.repo import Tracker, CodeHost, item
 
 STATE = os.environ["LOOP_TEST_STATE"]
 
@@ -576,8 +576,8 @@ class CodeHost(CodeHost):
 
     def test_another_tracker_and_code_host_drive_the_loop_with_no_gh_at_all(self):
         folder = Path(self.tmp.name) / "adapters"
-        folder.mkdir()
-        (folder / "board.py").write_text(self.BOARD, encoding="utf-8")
+        (folder / "repo").mkdir(parents=True)
+        (folder / "repo" / "board.py").write_text(self.BOARD, encoding="utf-8")
         patch = mock.patch.object(loop.adapters, "FOLDER", folder)
         patch.start()
         self.addCleanup(patch.stop)

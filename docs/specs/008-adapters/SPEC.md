@@ -84,12 +84,13 @@ is written into its loop, not behind an interface.
 ```
 Affected:
 - this repo (core): scripts/loop.py (every gh call goes through an adapter);
-  scripts/adapters/__init__.py (the interface and the loader, new);
-  scripts/adapters/github.py (the built-in adapters, new);
+  scripts/adapters/__init__.py (the loader and AdapterError, new);
+  scripts/adapters/repo/__init__.py (the two interfaces, new);
+  scripts/adapters/repo/github.py (the built-in adapters, new);
   scripts/check_setup.py (setup and protection checks through the adapter);
   scripts/extensions.py (CORE); tests; README
 - SanvioLabs/sanvio-factory-extensions: azure-devops/ (extension.json,
-  scripts/adapters/azure_devops.py, its tests, docs)
+  scripts/adapters/repo/azure_devops.py, its tests, docs)
 ```
 
 ## Terms
@@ -135,7 +136,7 @@ Affected:
 | `protection(base)` | Whether the base requires a pull request and a check | `check_setup.py`'s `gh api .../protection` |
 
 **Choosing them.** `loop.json` sets `"tracker"` and `"code_host"`, both
-`"github"` by default. Any other name loads `scripts/adapters/<name>.py`, which
+`"github"` by default. Any other name loads `scripts/adapters/repo/<name>.py`, which
 an extension places, and the loop refuses to start, naming the setting, if
 there's no such file (Q1).
 
@@ -159,9 +160,9 @@ there's no such file (Q1).
 | ID | Pattern | Requirement |
 |---|---|---|
 | REQ-001 | Ubiquitous | `scripts/loop.py` shall make no `gh` call and name no host. Every tracker action goes through a Tracker adapter and every pull request action through a CodeHost adapter. |
-| REQ-002 | Ubiquitous | The core shall define the two interfaces and `AdapterError` in `scripts/adapters/__init__.py`, standard library only. |
-| REQ-003 | Ubiquitous | The core shall ship `scripts/adapters/github.py`, doing through `gh` exactly what the loop does today, and use it when `tracker` and `code_host` are unset or `"github"`. |
-| REQ-004 | Unwanted | If `tracker` or `code_host` names an adapter with no file in `scripts/adapters/`, or one missing a method, then the loop shall refuse to start and name the setting. |
+| REQ-002 | Ubiquitous | The core shall define the loader and `AdapterError` in `scripts/adapters/__init__.py`, and the two interfaces in `scripts/adapters/repo/__init__.py`, standard library only. |
+| REQ-003 | Ubiquitous | The core shall ship `scripts/adapters/repo/github.py`, doing through `gh` exactly what the loop does today, and use it when `tracker` and `code_host` are unset or `"github"`. |
+| REQ-004 | Unwanted | If `tracker` or `code_host` names an adapter with no file in `scripts/adapters/repo/`, or one missing a method, then the loop shall refuse to start and name the setting. |
 | REQ-005 | Ubiquitous | Markers shall be named by `ready_label` and `blocked_label`, defaulting to `loop-ready` and `loop-blocked`, whatever the tracker calls them. |
 | REQ-006 | Ubiquitous | `children(number)` shall return child items in the tracker's own order, and the loop shall work them one at a time as it works GitHub sub-issues today (SPEC-005). |
 | REQ-007 | Optional | Where `loop.json` names `fields`, the tracker shall return those fields' text for an item, and the loop shall add them to the ticket under a heading that marks them as the tracker's text. |
@@ -207,6 +208,10 @@ All answered by Pat, 2026-12-21, as recommended:
 
 - [x] Q1. An adapter is a Python module, `scripts/adapters/<name>.py`, placed
   by an extension through a reviewed pull request and imported by the loop.
+  **Amended by Pat, 2026-12-21:** other kinds of adapter may follow, so each
+  kind has a folder of its own. A tracker or code host is
+  `scripts/adapters/repo/<name>.py`; the loader and `AdapterError` stay in
+  `scripts/adapters/__init__.py`.
 - [x] Q2. An Azure DevOps epic's or feature's children are worked in backlog
   order, as the team sees them on the board.
 - [x] Q3. Custom fields are read-only, only the ones `loop.json` lists, added

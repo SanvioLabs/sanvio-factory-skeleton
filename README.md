@@ -303,9 +303,9 @@ issues, count the `post:issue` records. A URL must be `https`, or `http` to
 **Trackers and code hosts.** The loop never calls GitHub itself. It asks a
 tracker for its work (ready items, blocked ones, an epic's children, labels,
 comments) and a code host for pull requests, both through
-[`scripts/adapters/`](scripts/adapters/). `loop.json`'s `"tracker"` and `"code_host"` name
+[`scripts/adapters/repo/`](scripts/adapters/repo/). `loop.json`'s `"tracker"` and `"code_host"` name
 them, `"github"` by default, so nothing changes on GitHub. Another name loads
-`scripts/adapters/<name>.py`, which an extension places, such as
+`scripts/adapters/repo/<name>.py`, which an extension places, such as
 `azure-devops` for Azure Boards and Azure Repos; the two can differ, so Azure
 Boards can drive code on GitHub. A tracker with custom fields can add the ones
 you choose to the ticket the agents read, read-only, under their own heading:
