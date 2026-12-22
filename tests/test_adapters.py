@@ -214,6 +214,31 @@ class GitHub(unittest.TestCase):
             self.host().protection("main")
 
 
+class TheLoop(unittest.TestCase):
+    """SPEC-008 REQ-001, REQ-004, REQ-010: the loop reaches GitHub only through an adapter."""
+
+    def test_loop_py_names_no_gh_and_no_host(self):
+        source = (ROOT / "scripts" / "loop.py").read_text(encoding="utf-8")
+        self.assertNotRegex(source, r"[\"'](gh)[\"']")
+        self.assertNotIn("github.com", source)
+        self.assertNotIn("def gh(", source)
+
+    def test_an_unknown_adapter_stops_the_loop_before_it_starts_naming_the_setting(self):
+        import loop
+        with tempfile.TemporaryDirectory() as tmp:
+            for kind in ("tracker", "code_host"):
+                with self.subTest(kind=kind):
+                    cfg = dict(loop.DEFAULTS, **{kind: "jira"})
+                    runner = loop.Loop(Path(tmp), cfg)
+                    self.assertEqual(runner.run(once=True), 1)
+                    said = (Path(tmp) / ".loop" / "loop.log").read_text(encoding="utf-8").splitlines()[-1]
+                    self.assertIn("{} in loop.json is 'jira'".format(kind), said)
+
+    def test_an_adapter_error_keeps_its_reason_apart(self):
+        err = adapters.AdapterError("comment on #12", "github", "HTTP 403: comments are locked")
+        self.assertEqual(err.why, "HTTP 403: comments are locked")
+
+
 class Shapes(unittest.TestCase):
 
     def test_an_item_carries_the_one_shape_the_loop_reads(self):

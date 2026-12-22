@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import loop  # noqa: E402
+from adapters import github  # noqa: E402 (the default tracker and code host, where the stand-in gh is patched in)
 
 CFG = dict(loop.DEFAULTS)
 EM_DASH = chr(0x2014)  # a code point, so this file passes its own check
@@ -38,8 +39,9 @@ class TestPureParts(unittest.TestCase):
         self.assertEqual(loop.findings(text), "Missing a test. / Header is wrong.")
 
     def test_pick_takes_the_lowest_ready_issue_you_may_take(self):
-        issues = [issue(9), issue(3, assignees=("sam",)), issue(5, labels=("loop-ready", "loop-blocked")),
-                  issue(4, labels=("bug",)), issue(7)]
+        issues = [github.as_item(i) for i in (issue(9), issue(3, assignees=("sam",)),
+                                              issue(5, labels=("loop-ready", "loop-blocked")),
+                                              issue(4, labels=("bug",)), issue(7))]
         self.assertEqual(loop.pick(issues, "pat", CFG)["number"], 7)
         self.assertEqual(loop.pick(issues, "sam", CFG)["number"], 3)
         self.assertEqual(loop.pick(issues, "pat", CFG, only=9)["number"], 9)
@@ -47,8 +49,9 @@ class TestPureParts(unittest.TestCase):
         self.assertIsNone(loop.pick([], "pat", CFG))
 
     def test_ready_lists_every_issue_the_loop_may_take_in_order(self):
-        issues = [issue(9), issue(3, assignees=("sam",)), issue(5, labels=("loop-ready", "loop-blocked")),
-                  issue(4, labels=("bug",)), issue(7)]
+        issues = [github.as_item(i) for i in (issue(9), issue(3, assignees=("sam",)),
+                                              issue(5, labels=("loop-ready", "loop-blocked")),
+                                              issue(4, labels=("bug",)), issue(7))]
         self.assertEqual([i["number"] for i in loop.ready(issues, "pat", CFG)], [7, 9])
         self.assertEqual([i["number"] for i in loop.ready(issues, "sam", CFG)], [3, 7, 9])
 
@@ -175,7 +178,7 @@ elif args[:2] == ["pr", "list"]:
     path = os.path.join(state, "open-prs")
     head = args[args.index("--head") + 1] if "--head" in args else ""
     heads = open(path).read().split() if os.path.exists(path) else []
-    print("1" if head in heads else "0")
+    print("https://example.test/pull/2" if head in heads else "")
 elif args[:2] == ["issue", "view"]:
     path = os.path.join(state, "issue-state")
     print(open(path).read().strip() if os.path.exists(path) else "OPEN")
@@ -227,7 +230,7 @@ class TestAPass(unittest.TestCase):
         (self.state / "issues.json").write_text(json.dumps([issue(12)]))
         (self.state / "verdict").write_text("PASS")
         os.environ["LOOP_TEST_STATE"] = str(self.state)
-        self.gh = mock.patch.object(loop, "GH", [sys.executable, str(bin_dir / "gh")])
+        self.gh = mock.patch.object(github, "GH", [sys.executable, str(bin_dir / "gh")])
         self.gh.start()
         # The stand-ins read and print UTF-8, as gh and claude do, whatever this machine's locale is.
         self.utf8 = mock.patch.dict(os.environ, {"PYTHONUTF8": "1"})

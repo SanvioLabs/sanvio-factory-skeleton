@@ -29,9 +29,10 @@ class AdapterError(Exception):
     """One line: which adapter couldn't do what, and why, with no item text in it."""
 
     def __init__(self, action, adapter=None, why=None):
+        self.why = " ".join(str(why).split()) if why else ""
         text = action if adapter is None else "{} could not {}".format(adapter, action)
-        if why:
-            text += ": " + " ".join(str(why).split())
+        if self.why:
+            text += ": " + self.why
         super().__init__(text)
 
 
@@ -117,11 +118,13 @@ def load(kind, name, run, cfg):
     if not path.is_file():
         raise AdapterError("{}, and there's no scripts/adapters/{}.py: add the extension that supplies it, or "
                            "set github".format(said, module))
+    loaded = sys.modules.get("adapters." + module)  # loaded once, so a test can stand in for what it calls
     try:
-        spec = importlib.util.spec_from_file_location("adapters." + module, path)
-        loaded = importlib.util.module_from_spec(spec)
-        sys.modules[spec.name] = loaded
-        spec.loader.exec_module(loaded)
+        if loaded is None or Path(getattr(loaded, "__file__", "")).resolve() != path.resolve():
+            spec = importlib.util.spec_from_file_location("adapters." + module, path)
+            loaded = importlib.util.module_from_spec(spec)
+            sys.modules[spec.name] = loaded
+            spec.loader.exec_module(loaded)
     except Exception as err:  # whatever the adapter's own import raised, said as the reason it can't be used
         sys.modules.pop("adapters." + module, None)
         raise AdapterError("{}, and scripts/adapters/{}.py can't be loaded".format(said, module), why=err)
