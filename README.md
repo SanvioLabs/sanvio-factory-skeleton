@@ -282,15 +282,17 @@ Containers, or run the loop headless and let it exit:
 
 ```bash
 docker build -t my-factory .devcontainer
-docker run --rm --cap-add=NET_ADMIN --cap-add=NET_RAW -v "$PWD:/workspace" \
-  -e LOOP_MODE=once -e GH_TOKEN -e ANTHROPIC_API_KEY my-factory
+docker run --rm --cap-add=NET_ADMIN --cap-add=NET_RAW -v "${PWD}:/workspace" -e LOOP_MODE=once -e GH_TOKEN -e ANTHROPIC_API_KEY my-factory
 ```
+
+Both lines work as they are in PowerShell too, braces included.
 
 `LOOP_MODE` is `run` (until stopped), `once`, `issue:12`, or `shell`. Sign-ins
 come from the environment, never the image: `GH_TOKEN` for `gh` and git, and
-`ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` for Claude Code. On Windows,
-clone with `git clone -c core.symlinks=true`, so the links in the repo stay
-links. The container exits with the loop's code. It keeps your machine's
+`ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` for Claude Code.
+[`.gitattributes`](.gitattributes) keeps LF line endings in a Windows checkout, since git in the
+container would call every CRLF file modified; a clone from before
+2026-12-21 needs cloning again to pick that up. The container exits with the loop's code. It keeps your machine's
 credentials and network out; it doesn't limit what runs inside it among the
 hosts it allows, and it can read and change the shared workspace.
 
