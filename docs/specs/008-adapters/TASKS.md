@@ -66,10 +66,11 @@ the traceability table. Test first in every task.
   - Depends on: T007
   - Verification: the extension's tests
   - Evidence: 2026-12-21, sanvio-factory-extensions #10: `tests.test_azure_devops`, 68 tests, one through `check_setup.check_protection` (FAIL, PASS, WARN); they failed before the class and pass on Python 3.9 and 3.12; the whole skeleton suite passes; Bandit clean at medium. Protection counts required build validations only, since the Status policy's type id isn't in the docs read; the policy list isn't paged past 1000. T011 checks both live
-- [ ] T010 `azure-devops/extension.json`, `docs/azure-devops.md` (sign-in with `az login`, the tags, `fields`), setup lines, README and changelog, CI pinned to a skeleton commit with the seam
+- [x] T010 `azure-devops/extension.json`, `docs/azure-devops.md` (sign-in with `az login`, the tags, `fields`), setup lines, README and changelog, CI pinned to a skeleton commit with the seam
   - Requirements: REQ-009; AC-005
   - Depends on: T008, T009
   - Verification: the extension repo's CI
+  - Evidence: 2026-12-21, sanvio-factory-extensions #11: `azure-devops/extension.json` and `docs/azure-devops.md`; `extensions.py add azure-devops --dry-run` at that commit, in a clean skeleton at `95af83f`, plans the four files; a CI step reads every `extension.json` with `extensions.read_extension` and `check_to`; the extension's CI is green on Linux, macOS and Windows, pinned to `95af83f`
 
 ## Phase 3: Proof
 
@@ -92,18 +93,18 @@ the traceability table. Test first in every task.
 | REQ-002 | T001, T006 | PASS (`scripts/adapters/__init__.py`, `scripts/adapters/repo/__init__.py`) |
 | REQ-003 | T002 | PASS (`scripts/adapters/repo/github.py`) |
 | REQ-004 | T001 | PASS (`scripts/adapters/__init__.py`) |
-| REQ-005 | T002, T008 | NOT STARTED |
-| REQ-006 | T002, T006, T008 | NOT STARTED |
-| REQ-007 | T004, T006, T008 | NOT STARTED |
+| REQ-005 | T002, T008 | PASS (GitHub labels; Azure Boards tags, spelled back as loop.json spells them) |
+| REQ-006 | T002, T006, T008 | PASS (GitHub sub-issues; Azure Child links in backlog order); Azure live in T011 |
+| REQ-007 | T004, T006, T008 | PASS (`scripts/loop.py` `with_fields()`; the extension's `fields()`) |
 | REQ-008 | T005 | PASS (`scripts/check_setup.py`) |
-| REQ-009 | T007 to T010 | NOT STARTED |
+| REQ-009 | T007 to T010 | PASS (sanvio-factory-extensions `azure-devops/`); live proof is T011 |
 | REQ-010 | T003 | PASS (`scripts/loop.py`) |
 | REQ-011 | T003, T006 | PASS (`tests/test_loop.py`) |
 | AC-001 | T003 | PASS (`tests/test_adapters.py`) |
 | AC-002 | T003, T006 | PASS (the whole suite) |
 | AC-003 | T001 | PASS (`tests/test_adapters.py`) |
 | AC-004 | T006 | PASS (`tests/test_loop.py`) |
-| AC-005 | T010 | NOT STARTED |
+| AC-005 | T010 | PASS (the extension's `tests/test_azure_devops.py`, on a fake on 127.0.0.1) |
 | AC-006 | T011 | NOT STARTED |
 | SEC-001 | T007 | PASS (extensions `scripts/adapters/repo/azure_devops.py`) |
 | SEC-002 | T002, T008 | PASS (GitHub's `scripts/adapters/repo/github.py`; Azure's errors carry an action and a status, tested in the extension) |
