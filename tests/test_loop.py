@@ -325,90 +325,204 @@ class TestAPass(unittest.TestCase):
         self.assertTrue(any("Every sub-issue is closed" in c for c in self.comments()), self.comments())
         self.assertFalse(any(c.startswith("pr create") for c in calls))
 
-    # -- metrics (SPEC-005 REQ-008, REQ-009) -------------------------------
+    # -- hooks (SPEC-006) --------------------------------------------------
 
-    def test_metrics_go_to_a_file_as_one_json_line_per_finished_issue(self):
-        out = Path(self.tmp.name) / "metrics.jsonl"
-        self.cfg["metrics"] = {"file": str(out)}
+    def hook(self, at, body="", **settings):
+        """Add a hook that appends its event to events.jsonl, then runs body."""
+        script = Path(self.tmp.name) / "hook{}.py".format(len(self.cfg["hooks"]))
+        script.write_text("import json, os, subprocess, sys, time\n"
+                          "event = json.load(sys.stdin)\n"
+                          "with open({!r}, 'a') as out:\n    out.write(json.dumps(event) + chr(10))\n{}\n".format(
+                              str(self.state / "events.jsonl"), body))
+        self.cfg["hooks"] = self.cfg["hooks"] + [
+            dict({"at": at, "run": '"{}" "{}"'.format(sys.executable, script)}, **settings)]
+
+    def events(self, at=None):
+        path = self.state / "events.jsonl"
+        found = [json.loads(l) for l in path.read_text().splitlines()] if path.exists() else []
+        return [e for e in found if at in (None, e["at"])]
+
+    def test_hooks_run_before_and_after_the_loop_and_every_step_in_order(self):
+        points = ["loop", "discover", "issue", "shape", "build", "validate", "scale"]
+        for point in points:
+            self.hook("pre:" + point)
+            self.hook("post:" + point)
+        self.assertEqual(self.go(), 0)
+        self.assertEqual([e["at"] for e in self.events()], [
+            "pre:loop", "pre:discover", "post:discover", "pre:issue", "pre:shape", "post:shape", "pre:build",
+            "post:build", "pre:validate", "post:validate", "pre:scale", "post:scale", "post:issue", "post:loop"])
+        keys = {"v", "at", "time", "repo", "issue", "round", "outcome", "tests", "review", "cost_usd", "minutes", "pr",
+                "pr_closed_at", "folder", "checkout"}
+        for event in self.events():
+            self.assertEqual(set(event), keys, event["at"])
+            self.assertNotIn("Add the thing", json.dumps(event))  # no title
+            self.assertEqual(event["issue"], None if event["at"] in ("pre:loop", "pre:discover", "post:loop") else 12)
+        ended = self.events("post:issue")[0]
+        self.assertEqual((ended["outcome"], ended["round"], ended["tests"], ended["review"], ended["pr"]),
+                         ("pr", 1, "passed", "PASS", "https://example.test/pull/1"))
+        self.assertTrue(Path(ended["checkout"]).is_dir() and Path(ended["folder"]).is_dir())
+        self.assertIsNone(self.events("post:validate")[0]["outcome"])
+        self.assertEqual(self.events("post:loop")[0]["outcome"], "ended")
+
+    def test_a_failing_hook_warns_once_and_the_loop_goes_on(self):
+        self.hook("pre:build", "print('why it failed'); sys.exit(3)")
+        self.assertEqual(self.go(), 0)
+        warned = [l for l in self.lines() if " WARN " in l]
+        self.assertEqual(len(warned), 1, warned)
+        self.assertIn("pre:build hook failed (exit 3)", warned[0])
+        self.assertIn("why it failed", (self.work / ".loop" / "issue-12" / "hooks.txt").read_text())
+        self.assertIn("SCALE", [l.split()[2] for l in self.lines()])
+
+    def test_a_hook_past_its_timeout_is_ended_and_warned_about(self):
+        self.hook("post:shape", "time.sleep(60)", timeout=1)
+        began = time.time()
+        self.assertEqual(self.go(), 0)
+        self.assertLess(time.time() - began, 30)
+        self.assertTrue(any("post:shape hook failed (timed out)" in l for l in self.lines()))
+
+    def test_a_hook_that_may_block_stops_the_step_and_the_issue(self):
+        for at, never in (("pre:issue", "SHAPE"), ("pre:shape", "SHAPE"), ("pre:build", "BUILD"),
+                          ("pre:validate", "VALIDATE"), ("post:validate", "SCALE"), ("pre:scale", "SCALE")):
+            with self.subTest(at=at):
+                self.tearDown()
+                self.setUp()
+                self.hook(at, "sys.exit(1)", on_fail="block")
+                self.hook("post:issue")
+                self.go()
+                self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
+                self.assertNotIn(never, [l.split()[2] for l in self.lines()])
+                self.assertIn("the {} hook failed (exit 1)".format(at), self.comments()[-1])
+                self.assertNotIn("hook0.py", self.comments()[-1])  # the command stays on this machine
+                self.assertEqual(self.events("post:issue")[0]["outcome"], "blocked")
+
+    def test_a_blocking_hook_before_discover_or_the_loop_takes_no_issue(self):
+        for at, code in (("pre:discover", 0), ("pre:loop", 1)):
+            with self.subTest(at=at):
+                self.tearDown()
+                self.setUp()
+                self.hook(at, "sys.exit(1)", on_fail="block")
+                self.assertEqual(self.go(), code)
+                self.assertNotIn("DISCOVER", [l.split()[2] for l in self.lines()])
+                self.assertTrue(any("the {} hook failed".format(at) in l for l in self.lines()))
+                self.assertFalse((self.work / ".loop" / "lock").exists())
+
+    def test_a_during_hook_ends_with_its_step_and_so_does_what_it_started(self):
+        pids = self.state / "pids"
+        self.hook("during:validate",
+                  "kid = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+                  "open({!r}, 'w').write('{{}} {{}}'.format(os.getpid(), kid.pid))\ntime.sleep(120)".format(str(pids)))
+        wait = "import os, sys, time\nfor _ in range(200):\n    if os.path.exists({0!r}) and open({0!r}).read(): break\n" \
+               "    time.sleep(0.1)\nsys.exit(0 if os.path.exists('feature.txt') else 1)\n".format(str(pids))
+        (self.state / "wait.py").write_text(wait)
+        self.cfg["test_command"] = '"{}" "{}"'.format(sys.executable, self.state / "wait.py")
+        began = time.time()
+        self.assertEqual(self.go(), 0)
+        self.assertLess(time.time() - began, 60)
+        for pid in map(int, pids.read_text().split()):
+            for _ in range(50):
+                if not loop.pid_alive(pid):
+                    break
+                time.sleep(0.1)
+            self.assertFalse(loop.pid_alive(pid), pid)
+        self.assertEqual(list((self.work / ".loop").glob("child*")), [])
+        self.assertFalse(any(" WARN " in l for l in self.lines()), self.lines())
+
+    def test_every_starts_a_during_hook_again_with_the_loop_as_it_is_now(self):
+        self.hook("during:loop", every=0.2)
+        self.hook("during:issue", "sys.exit(1)", every=0.2)
+        self.cfg["test_command"] = '"{}" -c "import time; time.sleep(3)"'.format(sys.executable)
+        self.assertEqual(self.go(), 0)
+        self.assertGreater(len(self.events("during:loop")), 2)
+        self.assertGreater(len(self.events("during:issue")), 2)
+        self.assertEqual(self.events("during:issue")[-1]["round"], 1)
+        self.assertEqual(len([l for l in self.lines() if " WARN " in l]), 1)  # said once, not on every repeat
+
+    def test_post_issue_doesnt_run_for_an_issue_that_was_stopped(self):
+        self.hook("post:issue")
+        self.hook("post:shape", "open({!r}, 'w').close()".format(str(self.work / ".loop" / "STOP")))
         self.go()
-        records = [json.loads(l) for l in out.read_text().splitlines()]
-        self.assertEqual(len(records), 1)
-        record = records[0]
-        self.assertEqual((record["issue"], record["outcome"], record["rounds"], record["tests"], record["review"]),
-                         (12, "pr", 1, "passed", "PASS"))
-        self.assertEqual(record["pr"], "https://example.test/pull/1")
-        for key in ("time", "repo", "cost_usd", "minutes"):
-            self.assertIn(key, record)
-        self.assertNotIn("Add the thing", json.dumps(record))  # no title, body or agent output
+        self.assertEqual(self.status()["issues"][0]["state"], "stopped")
+        self.assertEqual(self.events("post:issue"), [])
 
-    def metrics_after(self, pr_state, ticks=1, before=None):
-        """The records after issue 12's pull request opens and tidy() then runs, ticks times, in new loops."""
-        out = Path(self.tmp.name) / "metrics.jsonl"
-        self.cfg["metrics"] = {"file": str(out)}
+    def test_an_edit_a_hook_makes_to_the_checkout_is_never_tested_or_pushed(self):
+        self.hook("pre:validate", "open(os.path.join(event['checkout'], 'extra.txt'), 'w').close()")
+        self.cfg["test_command"] = '"{}" -c "import os, sys; sys.exit(os.path.exists(\'extra.txt\'))"'.format(sys.executable)
+        self.assertEqual(self.go(), 0)
+        self.assertTrue(any("a hook edited files; discarded" in l for l in self.lines()), self.lines())
+        self.assertEqual(self.status()["issues"][0]["tests"], "passed")
+
+    def pr_events(self, pr_state, ticks=1, before=None):
+        """What post:issue and post:pr saw: issue 12's pull request opens, then tidy() runs, ticks times."""
+        self.hook("post:issue")
+        self.hook("post:pr")
         _, tree, tip = self.opened()
         if before:
             before(tree)
         (self.state / "pr-state").write_text(pr_state.format(tip))
-        for _ in range(ticks):
-            loop.Loop(self.work, self.cfg).tidy()
-        return [json.loads(l) for l in out.read_text().splitlines()]
+        with contextlib.redirect_stdout(io.StringIO()):
+            for _ in range(ticks):
+                loop.Loop(self.work, self.cfg).tidy()
+        return self.events()
 
-    def test_a_merged_or_closed_pull_request_gets_a_record_of_its_own(self):
+    def test_a_merged_or_closed_pull_request_runs_post_pr_once(self):
         for state in ("MERGED", "CLOSED"):
             with self.subTest(state=state):
                 self.tearDown()
                 self.setUp()
-                opened, ended = self.metrics_after(state + " {} 2026-12-22T09:00:00Z", ticks=2)
+                opened, ended = self.pr_events(state + " {} 2026-12-22T09:00:00Z", ticks=2)
                 self.assertEqual((opened["outcome"], opened["pr_closed_at"]), ("pr", None))
                 self.assertEqual((ended["outcome"], ended["pr_closed_at"]), (state.lower(), "2026-12-22T09:00:00Z"))
-                self.assertEqual(set(ended), set(opened))
-                for key in ("repo", "issue", "rounds", "cost_usd", "minutes", "tests", "review", "pr"):
+                for key in ("repo", "issue", "round", "cost_usd", "minutes", "tests", "review", "pr"):
                     self.assertEqual(ended[key], opened[key], key)  # minutes too: the time it took, not the wait
 
-    def test_a_merged_pull_request_is_recorded_once_while_its_checkout_is_kept(self):
-        records = self.metrics_after("MERGED {} 2026-12-22T09:00:00Z", ticks=3,
-                                     before=lambda tree: (tree / "mine.txt").write_text("a person's edit"))
-        self.assertEqual([r["outcome"] for r in records], ["pr", "merged"])
+    def test_post_pr_runs_once_while_a_merged_ones_checkout_is_kept(self):
+        events = self.pr_events("MERGED {} 2026-12-22T09:00:00Z", ticks=3,
+                                before=lambda tree: (tree / "mine.txt").write_text("a person's edit"))
+        self.assertEqual([e["outcome"] for e in events], ["pr", "merged"])
 
-    def test_an_open_pull_request_gets_no_second_record(self):
-        self.assertEqual([r["outcome"] for r in self.metrics_after("OPEN {} null")], ["pr"])
+    def test_an_open_pull_request_doesnt_run_post_pr(self):
+        self.assertEqual([e["outcome"] for e in self.pr_events("OPEN {} null")], ["pr"])
 
-    def test_metrics_post_to_an_endpoint_with_the_token_from_the_environment(self):
-        import http.server, threading
-        got = []
-
-        class Handler(http.server.BaseHTTPRequestHandler):
-            def do_POST(self):
-                body = self.rfile.read(int(self.headers["Content-Length"]))
-                got.append((self.headers.get("Authorization"), json.loads(body)))
-                self.send_response(204)
-                self.end_headers()
-
-            def log_message(self, *args):
-                pass
-
-        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.shutdown)
-        self.cfg["metrics"] = {"url": "http://127.0.0.1:{}/runs".format(server.server_port),
-                               "token_env": "LOOP_TEST_METRICS_TOKEN"}
-        with mock.patch.dict(os.environ, {"LOOP_TEST_METRICS_TOKEN": "t0k"}):
-            self.go()
-        self.assertEqual(len(got), 1)
-        self.assertEqual(got[0][0], "Bearer t0k")
-        self.assertEqual(got[0][1]["outcome"], "pr")
-        self.assertFalse(any("t0k" in l for l in self.lines()))
-
-    def test_a_dead_endpoint_logs_a_warning_and_the_run_goes_on(self):
-        self.cfg["metrics"] = {"url": "http://127.0.0.1:9/runs"}
-        self.assertEqual(self.go(), 0)
-        self.assertTrue(any(" WARN " in l and "metrics" in l for l in self.lines()), self.lines())
-        self.assertIn("SCALE", [l.split()[2] for l in self.lines()])
-
-    def test_metrics_refuse_a_url_that_isnt_https_or_this_machine(self):
-        self.cfg["metrics"] = {"url": "http://example.test/runs"}
+    def test_a_malformed_hook_stops_the_loop_before_it_starts_and_is_named(self):
+        good = {"at": "pre:build", "run": "true"}
+        for bad in ("true", {"at": "pre:build"}, {"run": "true"}, dict(good, at="pre:pr"), dict(good, at="around:build"),
+                    dict(good, at="pre:lunch"), dict(good, run=" "), dict(good, command="true"), dict(good, timeout=0),
+                    dict(good, timeout=True), dict(good, every=5), dict(good, on_fail="stop"),
+                    dict(good, at="post:build", on_fail="block"), dict(good, at="during:build", on_fail="block")):
+            with self.subTest(hook=bad):
+                self.cfg["hooks"] = [good, bad]
+                self.assertEqual(self.go(), 1)
+                self.assertIn("hooks entry 2", self.lines()[-1])
+        self.cfg["hooks"] = good
         self.assertEqual(self.go(), 1)
-        self.assertIn("metrics", self.lines()[-1])
+        self.assertIn("hooks isn't a list", self.lines()[-1])
+
+    def test_the_old_metrics_setting_is_refused_with_the_hooks_that_replace_it(self):
+        self.cfg["metrics"] = {"url": "https://example.test/runs", "token_env": "METRICS_TOKEN"}
+        self.assertEqual(self.go(), 1)
+        said = self.lines()[-1]
+        entries = json.loads(said[said.index("["):said.rindex("]") + 1])
+        self.assertEqual([e["at"] for e in entries], ["post:issue", "post:pr"])
+        self.assertEqual(entries[0]["run"],
+                         "python3 scripts/export.py --url https://example.test/runs --token-env METRICS_TOKEN")
+        self.assertIsNone(loop.hooks_problem({"hooks": entries}))
+
+    def test_a_dry_run_lists_the_hooks_and_runs_none(self):
+        self.hook("pre:loop")
+        self.hook("post:issue")
+        self.go(dry_run=True)
+        self.assertEqual(self.events(), [])
+        self.assertEqual(len([l for l in self.lines() if " HOOK would run at " in l]), 2)
+
+    def test_a_during_hook_a_killed_run_left_running_is_ended_by_the_next(self):
+        runner = loop.Loop(self.work, self.cfg)
+        left = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], **loop.own_group())
+        self.addCleanup(left.wait)
+        runner.record_child(runner.dir / "child-build-0", left.pid, "hook", "x", self.work, True, 12)
+        with contextlib.redirect_stdout(io.StringIO()):
+            runner.recover()
+        self.assertIsNotNone(left.wait(timeout=10))
+        self.assertFalse((runner.dir / "child-build-0").exists())
 
     def test_a_state_folder_of_its_own_holds_the_log_status_lock_and_issue_folders(self):
         """SPEC-004 REQ-001: a loop given a state folder keeps everything there and writes no .loop/ in the repo."""

@@ -223,7 +223,7 @@ Settings go in a `loop.json` at the root. Every key is optional:
 | `egress_allow` | none. Hosts the container may reach besides GitHub and the agent's API (*In a container*, below) |
 | `pre_commit` | `false`. `true` makes the setup check require the pre-commit hook |
 | `stop_on_block` | `false`. `true` takes no issue while any open issue is blocked |
-| `metrics` | none. Where each finished issue's record goes (*Metrics*, below) |
+| `hooks` | none. Your own commands before, beside and after the loop's steps (*Hooks*, below) |
 
 **Skipping the tests.** Set `"test_command": ""` to start before your project
 has tests, or while they're too slow to run every round. A round then passes
@@ -245,18 +245,60 @@ no issue while any open issue carries `loop:blocked`, and logs one `WAIT` line
 naming it. Use it when your issues depend on each other, so a failure isn't
 built on. Take the label off once it's fixed, and the loop goes on.
 
-**Metrics.** `"metrics": {"file": "metrics.jsonl"}` appends one JSON line for
-each issue the loop finishes, and another once its pull request is merged or closed; `{"url": "https://...", "token_env": "METRICS_TOKEN"}`
-also POSTs it, with the variable's value as a bearer token. A record is the
-time, the repo, the issue number, how it ended (`pr`, `blocked` or `skipped`,
-then `merged` or `closed`), its rounds, cost, minutes, tests, review verdict and
-pull request link, and `pr_closed_at`, GitHub's time for the merge or close. The
-loop looks for that before each issue it takes, and each `poll_seconds` while it waits, so a
-merge made while no loop runs is recorded at the next run. To count issues,
-leave out the `merged` and `closed` records: each repeats its issue's numbers. A record
-never holds a title, a body, a plan or anything an agent wrote. A push that
-fails logs one `WARN` line and the loop goes on. A URL must be `https`, or
-`http` to `127.0.0.1` or `localhost`.
+**Hooks.** Run your own commands before (`pre`), beside (`during`) and after
+(`post`) the whole loop and each of its steps, without editing `loop.py`. Each
+entry in `hooks` says when, and what to run:
+
+```json
+"hooks": [
+  {"at": "during:loop",  "run": "./scripts/alive.sh", "every": 60},
+  {"at": "pre:scale",    "run": "./scripts/scan.sh", "on_fail": "block"},
+  {"at": "post:issue",   "run": "python3 scripts/export.py --file metrics.jsonl"},
+  {"at": "post:pr",      "run": "python3 scripts/export.py --file metrics.jsonl"}
+]
+```
+
+| Point | `pre` | `during` | `post` |
+|---|---|---|---|
+| `loop` | Before anything | While the loop runs, idle or not | It ended, or was interrupted |
+| `discover` | Before each look for an issue | While it looks | It looked; `issue` is what it took, or `null` |
+| `issue` | An issue is picked | While it's worked | It ended: a pull request, blocked or skipped |
+| `shape` | Before the plan | While it's written | The plan is saved |
+| `build` | Before each round's build | While the agent builds | The round is committed |
+| `validate` | Before the tests | While the tests and review run | The verdict is in |
+| `scale` | Before the push | While the pull request is opened | It's open |
+| `pr` | | | It was merged or closed |
+
+- **What it's told:** one JSON object on stdin, with the same keys at every
+  point: `at`, `time`, `repo`, `issue`, `round`, `outcome`, `tests`, `review`,
+  `cost_usd`, `minutes`, `pr`, `pr_closed_at`, `folder` and `checkout`, the
+  last two being paths. Never the issue's text or anything an agent wrote.
+- **When it fails:** one `WARN` line, its output in `hooks.txt` in the issue's
+  folder, or in `.loop/` outside an issue, and the loop goes on. With
+  `"on_fail": "block"`, on a `pre` hook or `post:validate`, the step doesn't
+  happen: the issue is blocked, or, before `discover`, no issue is taken until
+  it passes, or, before `loop`, the loop doesn't start.
+- **How long it has:** `timeout` seconds, 60 unless you say. A `during` hook is
+  ended when its step ends, and `every` starts it again that many seconds after
+  it finishes.
+- A `post` hook runs only when its step finished. An edit a hook makes to the
+  checkout before the tests is thrown away unless it's made at `pre:build`,
+  where the round's commit takes it in.
+
+**A hook runs as you**, from the factory's root, outside the agent's limits,
+with your files and sign-ins. The loop reads `hooks` once, when it starts, from
+the clone it runs in, so an agent's change to them does nothing until you merge
+it and start the loop again. `run --dry-run` lists them and runs none.
+
+**Metrics.** [`scripts/export.py`](scripts/export.py) is a hook that sends the event on: `--file`
+appends a JSON line, and `--url https://... --token-env METRICS_TOKEN` POSTs it,
+with that variable's value as a bearer token. At `post:issue` it gives one
+record for each issue the loop finishes, and at `post:pr` another once its pull
+request is merged or closed, with GitHub's time for that in `pr_closed_at`. The
+loop looks for merges before each issue it takes, and each `poll_seconds` while
+it waits, so one made while no loop runs is recorded at the next run. To count
+issues, count the `post:issue` records. A URL must be `https`, or `http` to
+`127.0.0.1` or `localhost`. A send that fails isn't tried again.
 
 **Using Codex.** Any command that takes the prompt on stdin works. For
 Codex, set `"agent": "codex exec --sandbox workspace-write -"` and

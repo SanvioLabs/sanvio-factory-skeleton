@@ -67,6 +67,9 @@ has no egress limit: its container README says so.
 | REQ-011 | Event-Driven | When the first open sub-issue is blocked, or has an open pull request from the loop, the loop shall leave the epic and say why. |
 | REQ-012 | Event-Driven | When a ready epic has no open sub-issues left, the loop shall take the ready label off it and comment that every sub-issue is closed. |
 
+REQ-008's `metrics` setting became a hook, `scripts/export.py`, in SPEC-006. The
+record REQ-009 describes is unchanged but for `at`, which says which hook sent it.
+
 ## Acceptance Criteria
 
 | ID | Requirements | Criterion | Check |
@@ -88,7 +91,7 @@ has no egress limit: its container README says so.
 ## Constraints
 
 - `scripts/loop.py` stays standard library only and under SPEC-001's 1,500 lines.
-- `CoreIsolation`: a run with `metrics` off opens no socket.
+- `CoreIsolation`: `scripts/loop.py` opens no socket (SPEC-006 took metrics out of it).
 
 ## Open Questions
 

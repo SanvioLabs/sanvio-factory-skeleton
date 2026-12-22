@@ -7,6 +7,28 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-21 · Your own commands before, during and after the loop and each step
+
+`hooks` in `loop.json` runs your commands at any point of the flywheel without
+editing `scripts/loop.py`: `pre`, `during` or `post`, then `loop`, `discover`,
+`issue`, `shape`, `build`, `validate` or `scale`, and `post:pr` once a pull
+request is merged or closed. Each gets one JSON event on stdin. A failure is a
+`WARN`, or, with `"on_fail": "block"`, stops the step, so a scan can hold back
+a pull request (SPEC-006). The runner is a module of its own,
+[`scripts/hooks.py`](scripts/hooks.py), which the loop imports.
+
+Metrics are the first hook: [`scripts/export.py`](scripts/export.py) sends the event to a file or an
+endpoint, and the `metrics` setting is gone from the loop.
+
+Files: `scripts/loop.py`, `scripts/hooks.py`, `scripts/export.py`,
+`scripts/extensions.py`, `scripts/README.md`, `tests/test_loop.py`,
+`tests/test_hooks.py`, `tests/test_export.py`, `README.md`,
+`docs/specs/005-team-run/SPEC.md`, `docs/specs/006-loop-hooks/SPEC.md`.
+
+**Do:** if your `loop.json` has `metrics`, the loop won't start. The error
+prints the two `hooks` entries that do the same: paste them in and take
+`metrics` out.
+
 ## 2026-12-21 · Metrics say when a pull request is merged or closed
 
 With `metrics` on, the loop sends a second record for an issue once its pull

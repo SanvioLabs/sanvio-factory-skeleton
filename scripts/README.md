@@ -7,3 +7,5 @@ Standard library Python, 3.9 or newer. Each one runs on its own.
 | [`loop.py`](loop.py) | The loop: takes a `loop-ready` issue to a pull request. [`README.md`](../README.md) (*The loop*) has how |
 | [`check_setup.py`](check_setup.py) | Says whether this clone is wired up: Python, `git` and `gh`, the hook path, `CLAUDE.md`'s import, every file an extension placed, and whether the base branch requires a pull request and a CI check |
 | [`extensions.py`](extensions.py) | Turns an extension on, updates it or takes it out, each as a pull request: `add`, `update`, `remove`, `list`. [`README.md`](../README.md) (*Extensions*) has how |
+| [`hooks.py`](hooks.py) | Runs the hooks: the format, the order, the timeouts and what a failure does. `loop.py` imports it. Not run by itself. [`README.md`](../README.md) (*Hooks*) has how |
+| [`export.py`](export.py) | A hook that sends the loop's events to a file or an HTTP endpoint, such as one metrics record per finished issue. [`README.md`](../README.md) (*Metrics*) has how |
