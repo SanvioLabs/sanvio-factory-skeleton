@@ -43,6 +43,9 @@ def item(number, title, body, markers, assignees, state):
 
 
 class Adapter:
+    TOOLS = ()  # the commands it needs on this machine, for scripts/check_setup.py
+    SIGN_IN = ""  # the command that signs it in, said in the fix when a tool is missing
+
     def __init__(self, run, cfg):
         self.run, self.cfg = run, cfg
 
@@ -88,6 +91,8 @@ class Tracker(Adapter):
 class CodeHost(Adapter):
     """Where the loop's branches go and its pull requests open."""
 
+    PROTECT = "In the repo's settings, protect {} so a change needs a pull request and a passing check."
+
     def open_pr(self, branch):
         """The open pull request for branch, as its link, or None."""
         raise NotImplementedError
@@ -101,7 +106,8 @@ class CodeHost(Adapter):
         raise NotImplementedError
 
     def protection(self, base):
-        """(whether base needs a pull request, whether it needs a check to pass)."""
+        """(whether base needs a pull request, how many checks it needs to pass), or (False, 0) when it isn't
+        protected. AdapterError when it can't be read, which isn't the same as unprotected."""
         raise NotImplementedError
 
 

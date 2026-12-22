@@ -32,10 +32,11 @@ the traceability table. Test first in every task.
   - Depends on: T003
   - Verification: `python3 -m unittest tests.test_loop tests.test_adapters`
   - Evidence: 2026-12-21, `tests.test_loop -k fields`: 4 tests, seen failing first, pass; the whole suite passes. Chosen fields go into `ticket.md` and the shape prompt under *Fields from the tracker*, each under its own heading, in `loop.json`'s order, empty ones left out; a field's text never reaches a `gh` command line. Fields that can't be read block the issue (fix the machine), quoting the reason, not the fields. `loop.py` 1,167 lines
-- [ ] T005 `check_setup.py` checks tools, sign-in and the base's protection through the configured adapters
+- [x] T005 `check_setup.py` checks tools, sign-in and the base's protection through the configured adapters
   - Requirements: REQ-008
   - Depends on: T003
   - Verification: `python3 -m unittest tests.test_check_setup`
+  - Evidence: 2026-12-21, `tests.test_check_setup`: 4 adapter tests, seen failing first, pass; every earlier setup test passes with no assertion changed; the whole suite passes; Bandit clean. New `adapters:` line (FAIL naming the setting); the tools and the sign-in command in the fix come from each adapter's `TOOLS` and `SIGN_IN`; protection is read through the code host, whose `PROTECT` says how to fix it. Sign-in is checked by that read, which is signed in: a failure says why (for GitHub, no access or not signed in), so no extra network call was added. `protection()` now returns how many checks are required, not just whether, so the line still counts them
 - [ ] T006 A stand-in adapter in a test drives the loop end to end (ready item, an epic's children in order, fields, a pull request); the package and its tests in `CORE`; README, `scripts/README.md`, changelog; the whole suite; `loop.py` under 1,500 lines
   - Requirements: REQ-002, REQ-006, REQ-007, REQ-011; AC-002, AC-004
   - Depends on: T004, T005
@@ -84,7 +85,7 @@ the traceability table. Test first in every task.
 | REQ-005 | T002, T008 | NOT STARTED |
 | REQ-006 | T002, T006, T008 | NOT STARTED |
 | REQ-007 | T004, T006, T008 | NOT STARTED |
-| REQ-008 | T005 | NOT STARTED |
+| REQ-008 | T005 | PASS (`scripts/check_setup.py`) |
 | REQ-009 | T007 to T010 | NOT STARTED |
 | REQ-010 | T003 | PASS (`scripts/loop.py`) |
 | REQ-011 | T003, T006 | NOT STARTED |

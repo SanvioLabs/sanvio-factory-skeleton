@@ -14,6 +14,8 @@ LIMIT = 1000  # the most issues one list asks for: a low cap would hide the olde
 
 class GitHubSide:
     NAME = "github"
+    TOOLS = ("gh",)
+    SIGN_IN = "gh auth login"
 
     def gh(self, action, *args):
         """gh's output for args, or AdapterError naming action. gh writes an API error's JSON to stdout, so the
@@ -91,6 +93,9 @@ class Tracker(GitHubSide, adapters.Tracker):
 class CodeHost(GitHubSide, adapters.CodeHost):
     """GitHub pull requests."""
 
+    PROTECT = ("In the repo's Settings > Branches, protect {} with \"Require a pull request before merging\" and "
+               "\"Require status checks to pass\", naming the CI job.")
+
     def open_pr(self, branch):
         link = self.gh("list {}'s pull requests".format(branch), "pr", "list", "--state", "open", "--head", branch,
                        "--json", "url", "-q", ".[0].url // empty").strip()
@@ -113,8 +118,8 @@ class CodeHost(GitHubSide, adapters.CodeHost):
         return words[0].lower(), words[1], words[2] if len(words) == 3 else None
 
     def protection(self, base):
-        """(needs a pull request, needs a check). A branch with no protection is (False, False); one whose
-        protection can't be read is an AdapterError, since that isn't the same as unprotected."""
+        """(needs a pull request, how many checks it needs). A branch with no protection is (False, 0); one
+        whose protection can't be read is an AdapterError, since that isn't the same as unprotected."""
         action = "read {}'s protection".format(base)
         code, out = self.run(GH + ["api", "repos/{owner}/{repo}/branches/" + base + "/protection"])
         try:
@@ -123,7 +128,7 @@ class CodeHost(GitHubSide, adapters.CodeHost):
             found = None
         if code != 0:
             if isinstance(found, dict) and found.get("message") == "Branch not protected":
-                return False, False
+                return False, 0
             raise adapters.AdapterError(action, self.NAME, "no access, no GitHub remote, or the plan doesn't offer it")
         if not isinstance(found, dict):
             raise adapters.AdapterError(action, self.NAME, "gh's answer wasn't an object")
@@ -131,4 +136,4 @@ class CodeHost(GitHubSide, adapters.CodeHost):
         # GitHub lists each required check twice, in contexts and again in checks, so count names once.
         named = set(checks.get("contexts") or []) | {
             one.get("context") for one in checks.get("checks") or [] if isinstance(one, dict)}
-        return "required_pull_request_reviews" in found, bool(named)
+        return "required_pull_request_reviews" in found, len(named)
