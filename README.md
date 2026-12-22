@@ -300,6 +300,18 @@ it waits, so one made while no loop runs is recorded at the next run. To count
 issues, count the `post:issue` records. A URL must be `https`, or `http` to
 `127.0.0.1` or `localhost`. A send that fails isn't tried again.
 
+**Trackers and code hosts.** The loop never calls GitHub itself. It asks a
+tracker for its work (ready items, blocked ones, an epic's children, labels,
+comments) and a code host for pull requests, both through
+[`scripts/adapters/`](scripts/adapters/). `loop.json`'s `"tracker"` and `"code_host"` name
+them, `"github"` by default, so nothing changes on GitHub. Another name loads
+`scripts/adapters/<name>.py`, which an extension places, such as
+`azure-devops` for Azure Boards and Azure Repos; the two can differ, so Azure
+Boards can drive code on GitHub. A tracker with custom fields can add the ones
+you choose to the ticket the agents read, read-only, under their own heading:
+`"fields": ["Custom.AcceptanceNotes"]`. GitHub issues have none, so `fields`
+is refused there.
+
 **The gateway.** [`scripts/gateway.py`](scripts/gateway.py) is one way in and one way out for
 anything that runs named jobs, such as an extension's workflows, whichever way a
 run starts: from chat, the loop, a schedule or another job (SPEC-007).

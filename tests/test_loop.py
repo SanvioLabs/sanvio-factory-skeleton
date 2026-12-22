@@ -529,6 +529,73 @@ class TestAPass(unittest.TestCase):
         self.go(dry_run=True)
         self.assertEqual(len([l for l in self.lines() if " HOOK would run at " in l]), 1)
 
+    # -- another tracker and code host (SPEC-008 AC-004) ---------------------
+
+    BOARD = """
+import json, os
+from adapters import Tracker, CodeHost, item
+
+STATE = os.environ["LOOP_TEST_STATE"]
+
+
+def note(*args):
+    with open(os.path.join(STATE, "board-calls.jsonl"), "a") as out:
+        out.write(json.dumps(args) + chr(10))
+
+
+def items():
+    return {d["id"]: d for d in json.load(open(os.path.join(STATE, "board.json")))}
+
+
+def as_item(d):
+    return item(d["id"], d["title"], d["body"], d["tags"], d["who"], d["state"])
+
+
+class Tracker(Tracker):
+    has_fields = True
+
+    def me(self): return "pat"
+    def ready(self): return [as_item(d) for d in items().values() if self.cfg["ready_label"] in d["tags"]]
+    def blocked(self): return [as_item(d) for d in items().values() if self.cfg["blocked_label"] in d["tags"]]
+    def children(self, number): return [as_item(items()[c]) for c in items()[number].get("children", [])]
+    def state(self, number): return items()[number]["state"]
+    def mark(self, number, add=(), remove=()): note("mark", number, list(add), list(remove))
+    def comment(self, number, text): note("comment", number, text)
+    def fields(self, number): return {"Custom.AcceptanceNotes": "Opens on the board for " + str(number)}
+
+
+class CodeHost(CodeHost):
+    def open_pr(self, branch): return None
+    def pr_state(self, link): return ("open", "abc", None)
+    def protection(self, base): return (True, 1)
+
+    def create_pr(self, base, branch, title, body, item):
+        note("create_pr", base, branch, title, item["number"])
+        return "https://boards.example.test/pr/7"
+"""
+
+    def test_another_tracker_and_code_host_drive_the_loop_with_no_gh_at_all(self):
+        folder = Path(self.tmp.name) / "adapters"
+        folder.mkdir()
+        (folder / "board.py").write_text(self.BOARD, encoding="utf-8")
+        patch = mock.patch.object(loop.adapters, "FOLDER", folder)
+        patch.start()
+        self.addCleanup(patch.stop)
+        card = {"body": "Do it", "tags": [], "who": [], "state": "open"}
+        (self.state / "board.json").write_text(json.dumps([
+            dict(card, id=30, title="The feature", tags=["loop-ready"], children=[31, 33, 32]),
+            dict(card, id=31, title="First", state="closed"), dict(card, id=33, title="Second"),
+            dict(card, id=32, title="Third")]))
+        self.cfg.update(tracker="board", code_host="board", fields=["Custom.AcceptanceNotes"])
+        self.assertEqual(self.go(), 0)
+        said = [json.loads(line) for line in (self.state / "board-calls.jsonl").read_text().splitlines()]
+        self.assertIn(["create_pr", "main", "loop/issue-33", "Second (#33)", 33], said)
+        self.assertIn(["mark", 33, [], ["loop-ready"]], said)
+        self.assertTrue(any(c[0] == "comment" and c[1] == 33 and "boards.example.test/pr/7" in c[2] for c in said))
+        ticket = (self.work / ".loop" / "issue-33" / "ticket.md").read_text()
+        self.assertIn("Opens on the board for 33", ticket)
+        self.assertFalse((self.state / "gh-calls").exists())
+
     # -- fields (SPEC-008 REQ-007) ------------------------------------------
 
     def with_fields(self, found=None, fails=False):

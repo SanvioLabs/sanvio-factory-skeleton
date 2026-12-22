@@ -37,10 +37,11 @@ the traceability table. Test first in every task.
   - Depends on: T003
   - Verification: `python3 -m unittest tests.test_check_setup`
   - Evidence: 2026-12-21, `tests.test_check_setup`: 4 adapter tests, seen failing first, pass; every earlier setup test passes with no assertion changed; the whole suite passes; Bandit clean. New `adapters:` line (FAIL naming the setting); the tools and the sign-in command in the fix come from each adapter's `TOOLS` and `SIGN_IN`; protection is read through the code host, whose `PROTECT` says how to fix it. Sign-in is checked by that read, which is signed in: a failure says why (for GitHub, no access or not signed in), so no extra network call was added. `protection()` now returns how many checks are required, not just whether, so the line still counts them
-- [ ] T006 A stand-in adapter in a test drives the loop end to end (ready item, an epic's children in order, fields, a pull request); the package and its tests in `CORE`; README, `scripts/README.md`, changelog; the whole suite; `loop.py` under 1,500 lines
+- [x] T006 A stand-in adapter in a test drives the loop end to end (ready item, an epic's children in order, fields, a pull request); the package and its tests in `CORE`; README, `scripts/README.md`, changelog; the whole suite; `loop.py` under 1,500 lines
   - Requirements: REQ-002, REQ-006, REQ-007, REQ-011; AC-002, AC-004
   - Depends on: T004, T005
   - Verification: `python3 -m unittest discover -s tests`
+  - Evidence: 2026-12-21, `tests.test_loop -k another_tracker`: a stand-in tracker and code host, loaded from a folder of their own, drive the loop end to end: a feature's first open child in the tracker's order (33, listed before 32), its field in `ticket.md`, the pull request through the code host, the marker off, the comment, and no `gh` call at all. It passed on its first run, since T003 and T004 built what it checks. `scripts/adapters/__init__.py`, `github.py` and `tests/test_adapters.py` in `CORE`; README (*Trackers and code hosts*), `scripts/README.md`, changelog. The whole suite passes; `loop.py` 1,167 lines, under 1,500
 
 ## Phase 2: The `azure-devops` extension (`sanvio-factory-extensions`)
 
@@ -79,7 +80,7 @@ the traceability table. Test first in every task.
 | Requirement | Task | Status |
 |---|---|---|
 | REQ-001 | T003 | PASS (`scripts/loop.py`) |
-| REQ-002 | T001, T006 | NOT STARTED |
+| REQ-002 | T001, T006 | PASS (`scripts/adapters/__init__.py`) |
 | REQ-003 | T002 | PASS (`scripts/adapters/github.py`) |
 | REQ-004 | T001 | PASS (`scripts/adapters/__init__.py`) |
 | REQ-005 | T002, T008 | NOT STARTED |
@@ -88,11 +89,11 @@ the traceability table. Test first in every task.
 | REQ-008 | T005 | PASS (`scripts/check_setup.py`) |
 | REQ-009 | T007 to T010 | NOT STARTED |
 | REQ-010 | T003 | PASS (`scripts/loop.py`) |
-| REQ-011 | T003, T006 | NOT STARTED |
+| REQ-011 | T003, T006 | PASS (`tests/test_loop.py`) |
 | AC-001 | T003 | PASS (`tests/test_adapters.py`) |
-| AC-002 | T003, T006 | NOT STARTED |
+| AC-002 | T003, T006 | PASS (the whole suite) |
 | AC-003 | T001 | PASS (`tests/test_adapters.py`) |
-| AC-004 | T006 | NOT STARTED |
+| AC-004 | T006 | PASS (`tests/test_loop.py`) |
 | AC-005 | T010 | NOT STARTED |
 | AC-006 | T011 | NOT STARTED |
 | SEC-001 | T007 | NOT STARTED |

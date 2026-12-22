@@ -7,6 +7,23 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-21 · The loop talks to a tracker and a code host, not to GitHub
+
+The loop reaches its work and its pull requests only through
+[`scripts/adapters/`](scripts/adapters/): `loop.json`'s `tracker` and `code_host`, both
+`github` by default, so a GitHub factory works as before. An extension can
+add another, such as Azure DevOps. `fields` names custom fields a tracker
+holds to add to the ticket. `check_setup.py` checks the adapters, their tools
+and the base branch's protection through them (SPEC-008 Phase 1).
+
+Files: `scripts/adapters/__init__.py`, `scripts/adapters/github.py`,
+`scripts/loop.py`, `scripts/check_setup.py`, `scripts/extensions.py`,
+`tests/test_adapters.py`, `tests/test_loop.py`, `tests/test_check_setup.py`,
+`README.md`, `scripts/README.md`.
+
+**Do:** take `scripts/adapters/` with `loop.py`; the loop doesn't start without
+it. A test or extension that patched `loop.GH` patches `adapters.github.GH`
+now.
 ## 2026-12-21 · The container asks GitHub for its addresses again when refused
 
 The container's firewall asks GitHub for its address list up to four more
