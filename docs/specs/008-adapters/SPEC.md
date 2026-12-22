@@ -1,6 +1,6 @@
 ---
 id: SPEC-008
-status: draft
+status: ready
 created: 2026-12-21
 updated: 2026-12-21
 owner: Pat
@@ -203,21 +203,15 @@ there's no such file (Q1).
 
 ## Open Questions
 
-- [ ] Q1. **How an adapter is loaded.** (a) A Python module,
-  `scripts/adapters/<name>.py`, that an extension places and the loop imports;
-  (b) a separate command speaking JSON on stdin and stdout, in any language.
-  Recommended: (a). It's simplest, and the extension is reviewed code placed by
-  a pull request.
-- [ ] Q2. **The order of an Azure DevOps feature's children.** (a) Backlog order
-  (the board's stack rank), as the team sees it; (b) by ID. Recommended: (a).
-- [ ] Q3. **Custom fields.** (a) Read-only, the ones `loop.json` lists, added
-  to the ticket under their own heading; (b) every field on the work item.
-  Recommended: (a). A field nobody chose shouldn't reach a prompt.
-- [ ] Q4. **Two adapters or one.** (a) A tracker and a code host chosen
-  separately, so Azure Boards can drive code on GitHub; (b) one platform
-  setting. Recommended: (a). It costs nothing extra in the interface.
-- [ ] Q5. **Where the Azure DevOps adapter's code comes from.** It ports Sanvio
-  Factory's `scripts/azure_devops.py` into the public, MIT
-  `sanvio-factory-extensions`, and that code carries no licence today.
-  (a) Release it under MIT there; (b) write it again from the REST
-  documentation. Recommended: (a). It's Sanvio's own code; this is your call.
+All answered by Pat, 2026-12-21, as recommended:
+
+- [x] Q1. An adapter is a Python module, `scripts/adapters/<name>.py`, placed
+  by an extension through a reviewed pull request and imported by the loop.
+- [x] Q2. An Azure DevOps epic's or feature's children are worked in backlog
+  order, as the team sees them on the board.
+- [x] Q3. Custom fields are read-only, only the ones `loop.json` lists, added
+  to the ticket under a heading marking them as the tracker's text.
+- [x] Q4. The tracker and the code host are chosen separately, `"tracker"` and
+  `"code_host"`, both `"github"` by default.
+- [x] Q5. The Azure DevOps adapter ports Sanvio Factory's
+  `scripts/azure_devops.py`, released under MIT in `sanvio-factory-extensions`.
