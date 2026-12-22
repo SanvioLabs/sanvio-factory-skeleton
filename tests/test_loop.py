@@ -507,6 +507,25 @@ class TestAPass(unittest.TestCase):
                          "python3 scripts/export.py --url https://example.test/runs --token-env METRICS_TOKEN")
         self.assertIsNone(loop.hooks_problem({"hooks": entries}))
 
+    def test_the_gateways_entries_dont_stop_the_loop_and_never_run_in_it(self):
+        """SPEC-007 REQ-018: an entry with "for" is the gateway's, whatever its at, and the loop leaves it alone."""
+        self.hook("pre:build")
+        self.hook("pre:draft", for_="workflows")
+        self.cfg["hooks"][-1]["for"] = self.cfg["hooks"][-1].pop("for_")
+        self.assertEqual(self.go(), 0)
+        self.assertEqual([e["at"] for e in self.events()], ["pre:build"])
+
+    def test_a_malformed_hook_after_a_gateway_entry_is_named_by_its_place_in_loop_json(self):
+        self.cfg["hooks"] = [{"at": "pre:draft", "run": "true", "for": "workflows"}, {"at": "pre:lunch", "run": "true"}]
+        self.assertEqual(self.go(), 1)
+        self.assertIn("hooks entry 2", self.lines()[-1])
+
+    def test_a_dry_run_lists_only_the_loops_own_hooks(self):
+        self.hook("pre:loop")
+        self.cfg["hooks"].append({"at": "pre:draft", "run": "true", "for": "workflows"})
+        self.go(dry_run=True)
+        self.assertEqual(len([l for l in self.lines() if " HOOK would run at " in l]), 1)
+
     def test_a_dry_run_lists_the_hooks_and_runs_none(self):
         self.hook("pre:loop")
         self.hook("post:issue")

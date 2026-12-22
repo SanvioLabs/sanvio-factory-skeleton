@@ -313,6 +313,17 @@ by the next call. Every call leaves one line in `.loop/calls/<job>.jsonl`:
 days, or `SANVIO_KEEP_DAYS`, and none are dropped while `SANVIO_HOLD` is on.
 The loop doesn't use it for its own issues.
 
+Hooks sit around a call too, in the same `hooks` list: an entry with
+`"for": "<caller>"`, or `"<caller>/<job>"` for one job, is the gateway's, and
+the loop neither checks nor runs it. Its points are `pre:handoff` (a call with
+a parent), `pre:request`, `pre:invoke`, `pre:` and `post:` each step the caller
+names (`gateway.py at <run> pre:draft`), `post:invoke` and `post:request` (at
+`finish`), and `during:request` and `during:invoke` beside a process the caller
+starts. `"on_fail": "block"` works at the `pre:` points and stops the call there,
+recorded as refused at that point. A job's own hooks, passed by its caller, run
+after the factory's and can't change one. The event holds the call's keys and
+never the caller's input. They're read once, when the call opens.
+
 **Using Codex.** Any command that takes the prompt on stdin works. For
 Codex, set `"agent": "codex exec --sandbox workspace-write -"` and
 `"reader_agent": "codex exec --sandbox read-only -"`. Checked end to end on

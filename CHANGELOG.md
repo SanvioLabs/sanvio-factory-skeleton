@@ -7,6 +7,21 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-21 · Hooks around every call through the gateway
+
+`hooks` entries marked `"for": "<caller>"` (or `"<caller>/<job>"`) now run
+around calls through [`scripts/gateway.py`](scripts/gateway.py): before a hand-off, before the
+request and the run, before and after each of the caller's own steps, at the
+end, and beside a process the caller starts. A `pre:` hook with
+`"on_fail": "block"` stops the call, recorded as refused there. The loop skips
+those entries, and names a bad one of its own by its place in `loop.json`
+(SPEC-007 T002, T003).
+
+Files: `scripts/gateway.py`, `scripts/loop.py`, `tests/test_gateway.py`,
+`tests/test_loop.py`, `README.md`.
+
+**Do:** nothing.
+
 ## 2026-12-21 · One way in and out for every job a caller runs
 
 [`scripts/gateway.py`](scripts/gateway.py) opens and closes each call to run a named job, whichever
