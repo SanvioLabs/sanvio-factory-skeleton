@@ -225,7 +225,8 @@ class AdapterTest(unittest.TestCase):
     """SPEC-008 REQ-008: the tools, the settings and the base's protection come from loop.json's adapters."""
 
     BOARD = """
-from adapters import Tracker, CodeHost, AdapterError
+from adapters import AdapterError
+from adapters.repo import Tracker, CodeHost
 
 class Tracker(Tracker):
     TOOLS = ("az",)
@@ -255,7 +256,8 @@ class CodeHost(CodeHost):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.folder = Path(tmp.name)
-        (self.folder / "board.py").write_text(self.BOARD, encoding="utf-8")
+        (self.folder / "repo").mkdir()
+        (self.folder / "repo" / "board.py").write_text(self.BOARD, encoding="utf-8")
         self.cfg = {"tracker": "board", "code_host": "board"}
 
     def folder_patch(self):

@@ -6,7 +6,7 @@ From Sanvio Factory Skeleton by Sanvio Labs, MIT: https://github.com/SanvioLabs/
 """
 import json
 
-import adapters
+from adapters import AdapterError, repo
 
 GH = ["gh"]
 LIMIT = 1000  # the most issues one list asks for: a low cap would hide the oldest ready issue
@@ -22,23 +22,23 @@ class GitHubSide:
         exit code decides."""
         code, out = self.run(GH + list(args))
         if code != 0:
-            raise adapters.AdapterError(action, self.NAME, (out or "").strip()[:200] or "exit {}".format(code))
+            raise AdapterError(action, self.NAME, (out or "").strip()[:200] or "exit {}".format(code))
         return out or ""
 
     def json(self, action, *args):
         try:
             return json.loads(self.gh(action, *args) or "null")
         except ValueError:
-            raise adapters.AdapterError(action, self.NAME, "gh's answer wasn't JSON")
+            raise AdapterError(action, self.NAME, "gh's answer wasn't JSON")
 
 
 def as_item(issue, state="open"):
-    return adapters.item(issue["number"], issue.get("title"), issue.get("body"),
+    return repo.item(issue["number"], issue.get("title"), issue.get("body"),
                          [label["name"] for label in issue.get("labels") or []],
                          [person["login"] for person in issue.get("assignees") or []], issue.get("state") or state)
 
 
-class Tracker(GitHubSide, adapters.Tracker):
+class Tracker(GitHubSide, repo.Tracker):
     """GitHub Issues: labels are the markers, sub-issues an epic's children."""
 
     has_fields = False  # GitHub issues have no custom fields, so loop.json's "fields" is refused with this tracker
@@ -50,7 +50,7 @@ class Tracker(GitHubSide, adapters.Tracker):
         found = self.json(action, "issue", "list", "--state", "open", "--label", label, "--limit", str(limit),
                           "--json", fields)
         if not isinstance(found, list):
-            raise adapters.AdapterError(action, self.NAME, "gh's answer wasn't a list")
+            raise AdapterError(action, self.NAME, "gh's answer wasn't a list")
         return sorted((as_item(issue) for issue in found), key=lambda i: i["number"])
 
     def ready(self):
@@ -63,7 +63,7 @@ class Tracker(GitHubSide, adapters.Tracker):
         found = self.json("read #{}'s sub-issues".format(number),
                           "api", "repos/{owner}/{repo}/issues/" + str(number) + "/sub_issues?per_page=100")
         if not isinstance(found, list):
-            raise adapters.AdapterError("read #{}'s sub-issues".format(number), self.NAME, "gh's answer wasn't a list")
+            raise AdapterError("read #{}'s sub-issues".format(number), self.NAME, "gh's answer wasn't a list")
         return [as_item(issue) for issue in found]
 
     def state(self, number):
@@ -78,7 +78,7 @@ class Tracker(GitHubSide, adapters.Tracker):
             for label in labels:
                 try:
                     self.gh("change the labels on #{}".format(number), "issue", "edit", str(number), flag, label)
-                except adapters.AdapterError as err:
+                except AdapterError as err:
                     failed = failed or err
         if failed:
             raise failed
@@ -90,7 +90,7 @@ class Tracker(GitHubSide, adapters.Tracker):
         return {}
 
 
-class CodeHost(GitHubSide, adapters.CodeHost):
+class CodeHost(GitHubSide, repo.CodeHost):
     """GitHub pull requests."""
 
     PROTECT = ("In the repo's Settings > Branches, protect {} with \"Require a pull request before merging\" and "
@@ -106,7 +106,7 @@ class CodeHost(GitHubSide, adapters.CodeHost):
                       "--title", title, "--body", body)
         lines = out.strip().splitlines()
         if not lines:
-            raise adapters.AdapterError("open a pull request for {}".format(branch), self.NAME, "gh printed no link")
+            raise AdapterError("open a pull request for {}".format(branch), self.NAME, "gh printed no link")
         return lines[-1].strip()
 
     def pr_state(self, link):
@@ -114,7 +114,7 @@ class CodeHost(GitHubSide, adapters.CodeHost):
         words = self.gh(action, "pr", "view", link, "--json", "state,headRefOid,closedAt",
                         "-q", '.state + " " + .headRefOid + " " + (.closedAt // "")').split()
         if len(words) not in (2, 3) or words[0] not in ("OPEN", "MERGED", "CLOSED"):
-            raise adapters.AdapterError(action, self.NAME, "gh's answer wasn't a state and a commit")
+            raise AdapterError(action, self.NAME, "gh's answer wasn't a state and a commit")
         return words[0].lower(), words[1], words[2] if len(words) == 3 else None
 
     def protection(self, base):
@@ -129,9 +129,9 @@ class CodeHost(GitHubSide, adapters.CodeHost):
         if code != 0:
             if isinstance(found, dict) and found.get("message") == "Branch not protected":
                 return False, 0
-            raise adapters.AdapterError(action, self.NAME, "no access, no GitHub remote, or the plan doesn't offer it")
+            raise AdapterError(action, self.NAME, "no access, no GitHub remote, or the plan doesn't offer it")
         if not isinstance(found, dict):
-            raise adapters.AdapterError(action, self.NAME, "gh's answer wasn't an object")
+            raise AdapterError(action, self.NAME, "gh's answer wasn't an object")
         checks = found.get("required_status_checks") or {}
         # GitHub lists each required check twice, in contexts and again in checks, so count names once.
         named = set(checks.get("contexts") or []) | {

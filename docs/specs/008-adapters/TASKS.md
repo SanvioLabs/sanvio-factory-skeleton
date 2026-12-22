@@ -43,9 +43,15 @@ the traceability table. Test first in every task.
   - Verification: `python3 -m unittest discover -s tests`
   - Evidence: 2026-12-21, `tests.test_loop -k another_tracker`: a stand-in tracker and code host, loaded from a folder of their own, drive the loop end to end: a feature's first open child in the tracker's order (33, listed before 32), its field in `ticket.md`, the pull request through the code host, the marker off, the comment, and no `gh` call at all. It passed on its first run, since T003 and T004 built what it checks. `scripts/adapters/__init__.py`, `github.py` and `tests/test_adapters.py` in `CORE`; README (*Trackers and code hosts*), `scripts/README.md`, changelog. The whole suite passes; `loop.py` 1,167 lines, under 1,500
 
+- [x] T006a The repo adapters move into `scripts/adapters/repo/` (Q1 as amended by Pat, 2026-12-21: other kinds of adapter may follow, each in a folder of its own)
+  - Requirements: REQ-002, REQ-003, REQ-004
+  - Depends on: T006
+  - Verification: `python3 -m unittest discover -s tests`
+  - Evidence: 2026-12-21, the tests pointed at the new layout first (`tests.test_adapters` failed: no `adapters.repo`), then the move; the whole suite passes. `KINDS` maps each setting to its folder and interface, so a new kind is a folder and a row. The paths in T001 to T006 above are where those files were then
+
 ## Phase 2: The `azure-devops` extension (`sanvio-factory-extensions`)
 
-- [ ] T007 The client ported from Sanvio Factory's `scripts/azure_devops.py` under MIT (Q5), with its fake REST backend: fixed calls, `az` token per need and none kept, throttling, HTML to Markdown
+- [ ] T007 The client ported from Sanvio Factory's `scripts/azure_devops.py` under MIT (Q5) into `scripts/adapters/repo/azure_devops.py`, with its fake REST backend: fixed calls, `az` token per need and none kept, throttling, HTML to Markdown
   - Requirements: REQ-009, SEC-001, SEC-004
   - Depends on: T006 released to the skeleton's `main`
   - Verification: the extension's tests inside the pinned skeleton
@@ -80,8 +86,8 @@ the traceability table. Test first in every task.
 | Requirement | Task | Status |
 |---|---|---|
 | REQ-001 | T003 | PASS (`scripts/loop.py`) |
-| REQ-002 | T001, T006 | PASS (`scripts/adapters/__init__.py`) |
-| REQ-003 | T002 | PASS (`scripts/adapters/github.py`) |
+| REQ-002 | T001, T006 | PASS (`scripts/adapters/__init__.py`, `scripts/adapters/repo/__init__.py`) |
+| REQ-003 | T002 | PASS (`scripts/adapters/repo/github.py`) |
 | REQ-004 | T001 | PASS (`scripts/adapters/__init__.py`) |
 | REQ-005 | T002, T008 | NOT STARTED |
 | REQ-006 | T002, T006, T008 | NOT STARTED |

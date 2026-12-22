@@ -54,7 +54,7 @@ DEFAULTS = {
     # then passes on the reviewer alone, and the log, status.json and the pull request say it's untested.
     "test_command": "python3 -m unittest discover -s tests",
     "base": "main",
-    # Where the work comes from and where pull requests go: scripts/adapters/<name>.py. github is built in; an
+    # Where the work comes from and where pull requests go: scripts/adapters/repo/<name>.py. github is built in; an
     # extension can add another, such as azure-devops.
     "tracker": "github",
     "code_host": "github",

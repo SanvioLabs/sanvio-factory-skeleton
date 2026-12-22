@@ -19,14 +19,14 @@ Link: [`./SPEC.md`](SPEC.md), ready 2026-12-21 with Pat's answers to Q1 to Q5.
 | `scripts/loop.py`, the prompt (316) and `ticket.md` (758) | The ticket the agents read is the title and `body`. Custom fields (REQ-007) join the body there |
 | `scripts/check_setup.py` (168 lines) | `gh` is a required tool (34) and branch protection is read through `gh api` (128) |
 | `tests/test_loop.py` | A stand-in `gh` script (`GH`, line 155) that answers from a state folder, patched in as `loop.GH` (230). Every loop test runs through it |
-| `scripts/extensions.py` `CORE` (37) | Core files no extension may write. The adapter package and its tests join it; `scripts/adapters/<name>.py` for any other name stays writable, which is how an extension places one (Q1) |
+| `scripts/extensions.py` `CORE` (37) | Core files no extension may write. The adapter package and its tests join it; `scripts/adapters/repo/<name>.py` for any other name stays writable, which is how an extension places one (Q1) |
 | Sanvio Factory `scripts/loop.py`, `GitHubTracker`, `AzureTracker`, `AzureCodeHost` (its SPEC-013) | The same split already made in the factory: a tracker and a code host per platform. Its Azure classes answer `(code, output)` in gh's shape; this spec's interface returns values and raises `AdapterError` (SPEC.md, *The interface*), so the port reshapes their returns and keeps their calls |
 | Sanvio Factory `scripts/azure_devops.py` (520 lines), `tests/fake_azure_devops.py` (320), `tests/test_loop_azure.py` | The client (fixed list of calls, `az` token, throttling, HTML to Markdown) and a fake REST backend. Released under MIT into the extension (Q5) |
 | `sanvio-factory-extensions` `projects/extension.json`, `.github/workflows/ci.yml` | An extension's layout, and CI that tests it inside a skeleton pinned by commit |
 
 ## Architecture Impact
 
-A new core package, `scripts/adapters/`: the two interfaces, `AdapterError`
+A new core package, `scripts/adapters/` (Q1 as amended 2026-12-21): the loader and `AdapterError` in `__init__.py`, and in `repo/` the two interfaces
 and `load(kind, name)` in `__init__.py`, and the built-in `github.py`. The
 loop builds one tracker and one code host at start from `tracker` and
 `code_host` (Q4), hands each a runner for commands (so timeouts, process
@@ -38,14 +38,14 @@ GitHub's. `git push` and `git fetch` don't change.
 `check_setup.py` asks the configured adapters for their tools, sign-in and the
 base's protection.
 
-The `azure-devops` extension places `scripts/adapters/azure_devops.py` (the
+The `azure-devops` extension places `scripts/adapters/repo/azure_devops.py` (the
 client and both adapters), its tests and a doc.
 
 ## Decisions this plan makes
 
 - **The stand-in `gh` moves with the calls.** `GH` leaves `loop.py` for
-  `scripts/adapters/github.py` (REQ-001), so `tests/test_loop.py`'s one patch
-  line moves from `loop.GH` to `adapters.github.GH`. Every test's assertions stay
+  `scripts/adapters/repo/github.py` (REQ-001), so `tests/test_loop.py`'s one patch
+  line moves from `loop.GH` to `adapters.repo.github.GH`. Every test's assertions stay
   as they are, which is how this plan reads REQ-011.
 - **`fields` with a tracker that has none is refused at start**, naming the
   setting, as REQ-004 refuses an unknown adapter. The GitHub tracker has no

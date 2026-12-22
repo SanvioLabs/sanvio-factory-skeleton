@@ -10,9 +10,10 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import adapters  # noqa: E402 (after the sys.path line above)
+from adapters import repo  # noqa: E402 (the tracker and code host interfaces, SPEC-008)
 
 WHOLE_TRACKER = """
-    from adapters import Tracker
+    from adapters.repo import Tracker
 
     class Tracker(Tracker):
         def me(self): return "pat"
@@ -26,7 +27,7 @@ WHOLE_TRACKER = """
 """
 
 WHOLE_CODE_HOST = """
-    from adapters import CodeHost
+    from adapters.repo import CodeHost
 
     class CodeHost(CodeHost):
         def open_pr(self, branch): return None
@@ -37,13 +38,14 @@ WHOLE_CODE_HOST = """
 
 
 class Load(unittest.TestCase):
-    """load() finds scripts/adapters/<name>.py, here a temporary folder, and refuses what it can't use."""
+    """load() finds scripts/adapters/repo/<name>.py, here in a temporary folder, and refuses what it can't use."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.folder = Path(tmp.name)
-        patch = mock.patch.object(adapters, "FOLDER", self.folder)
+        self.folder = Path(tmp.name) / "repo"
+        self.folder.mkdir()
+        patch = mock.patch.object(adapters, "FOLDER", self.folder.parent)
         patch.start()
         self.addCleanup(patch.stop)
 
@@ -65,7 +67,7 @@ class Load(unittest.TestCase):
         self.assertEqual(adapters.load("tracker", "azure-devops", None, {}).me(), "pat")
 
     def test_a_name_with_no_file_is_refused_naming_the_setting(self):
-        with self.assertRaisesRegex(adapters.AdapterError, r"^tracker in loop\.json is 'jira'.*adapters/jira\.py"):
+        with self.assertRaisesRegex(adapters.AdapterError, r"^tracker in loop\.json is 'jira'.*scripts/adapters/repo/jira\.py"):
             adapters.load("tracker", "jira", None, {})
 
     def test_a_name_that_could_leave_the_folder_is_refused_before_any_file_is_read(self):
@@ -95,7 +97,7 @@ class Load(unittest.TestCase):
 
 
 class GitHub(unittest.TestCase):
-    """scripts/adapters/github.py, through a runner that records each gh command and gives a set answer."""
+    """scripts/adapters/repo/github.py, through a runner that records each gh command and gives a set answer."""
 
     CFG = {"ready_label": "loop-ready", "blocked_label": "loop-blocked", "base": "main"}
 
@@ -114,8 +116,8 @@ class GitHub(unittest.TestCase):
         return adapters.load("code_host", "github", self.answer, dict(self.CFG))
 
     def test_both_load_by_the_default_name(self):
-        self.assertIsInstance(self.tracker(), adapters.Tracker)
-        self.assertIsInstance(self.host(), adapters.CodeHost)
+        self.assertIsInstance(self.tracker(), repo.Tracker)
+        self.assertIsInstance(self.host(), repo.CodeHost)
 
     def test_me_is_the_signed_in_login(self):
         self.answers["api user"] = (0, "pat\n")
@@ -130,8 +132,8 @@ class GitHub(unittest.TestCase):
         found = self.tracker().ready()
         self.assertEqual(self.asked, [["gh", "issue", "list", "--state", "open", "--label", "loop-ready", "--limit",
                                        "1000", "--json", "number,title,body,labels,assignees"]])
-        self.assertEqual(found[0], adapters.item(3, "A", "x", [], [], "open"))
-        self.assertEqual(found[1], adapters.item(7, "B", "", ["loop-ready"], ["sam"], "open"))
+        self.assertEqual(found[0], repo.item(3, "A", "x", [], [], "open"))
+        self.assertEqual(found[1], repo.item(7, "B", "", ["loop-ready"], ["sam"], "open"))
 
     def test_blocked_lists_open_blocked_issues(self):
         self.answers["issue list"] = (0, json.dumps([{"number": 4}]))
@@ -242,16 +244,23 @@ class TheLoop(unittest.TestCase):
 class Shapes(unittest.TestCase):
 
     def test_an_item_carries_the_one_shape_the_loop_reads(self):
-        found = adapters.item(12, "Add the thing", None, ["loop-ready"], ["pat"], "OPEN")
+        found = repo.item(12, "Add the thing", None, ["loop-ready"], ["pat"], "OPEN")
         self.assertEqual(found, {"number": 12, "title": "Add the thing", "body": "", "markers": ["loop-ready"],
                                  "assignees": ["pat"], "state": "open"})
 
+    def test_the_repo_adapters_live_in_their_own_folder_beside_the_loader(self):
+        """Pat, 2026-12-21: other kinds of adapter may follow, each in a folder of its own."""
+        folder = ROOT / "scripts" / "adapters"
+        self.assertTrue((folder / "repo" / "github.py").is_file())
+        self.assertFalse((folder / "github.py").exists())
+        self.assertEqual(adapters.KINDS, {"tracker": ("repo", "Tracker"), "code_host": ("repo", "CodeHost")})
+
     def test_the_interfaces_name_every_method_the_spec_does(self):
-        self.assertEqual(adapters.METHODS["tracker"],
+        self.assertEqual(repo.METHODS["tracker"],
                          ("me", "ready", "blocked", "children", "state", "mark", "comment", "fields"))
-        self.assertEqual(adapters.METHODS["code_host"], ("open_pr", "create_pr", "pr_state", "protection"))
-        for kind, base in (("tracker", adapters.Tracker), ("code_host", adapters.CodeHost)):
-            for name in adapters.METHODS[kind]:
+        self.assertEqual(repo.METHODS["code_host"], ("open_pr", "create_pr", "pr_state", "protection"))
+        for kind, base in (("tracker", repo.Tracker), ("code_host", repo.CodeHost)):
+            for name in repo.METHODS[kind]:
                 with self.subTest(method=name), self.assertRaises(NotImplementedError):
                     getattr(base(None, {}), name)(*[None] * (getattr(base, name).__code__.co_argcount - 1))
 
@@ -260,7 +269,8 @@ class Shapes(unittest.TestCase):
                          "github could not list ready items: HTTP 502 bad gateway")
 
     def test_the_package_uses_the_standard_library_only(self):
-        source = (ROOT / "scripts" / "adapters" / "__init__.py").read_text(encoding="utf-8")
+        source = "".join((ROOT / "scripts" / "adapters" / path).read_text(encoding="utf-8")
+                         for path in ("__init__.py", "repo/__init__.py", "repo/github.py"))
         imported = {line.split()[1].split(".")[0] for line in source.splitlines()
                     if line.startswith(("import ", "from "))}
         self.assertLessEqual(imported, set(sys.stdlib_module_names) if hasattr(sys, "stdlib_module_names")
