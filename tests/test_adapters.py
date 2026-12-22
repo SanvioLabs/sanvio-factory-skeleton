@@ -48,6 +48,10 @@ class Load(unittest.TestCase):
         patch = mock.patch.object(adapters, "FOLDER", self.folder.parent)
         patch.start()
         self.addCleanup(patch.stop)
+        # What load() puts in sys.modules goes when the test does, so a stand-in never takes a real adapter's place.
+        modules = mock.patch.dict(sys.modules)
+        modules.start()
+        self.addCleanup(modules.stop)
 
     def adapter(self, name, text):
         (self.folder / (name.replace("-", "_") + ".py")).write_text(textwrap.dedent(text), encoding="utf-8")
