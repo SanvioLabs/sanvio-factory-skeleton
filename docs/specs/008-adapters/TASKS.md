@@ -12,10 +12,11 @@ the traceability table. Test first in every task.
 
 ## Phase 1: The seam (this repo, by hand)
 
-- [ ] T001 `scripts/adapters/__init__.py`: the `Tracker` and `CodeHost` interfaces, `AdapterError`, and `load(kind, name)`, which refuses a name with no file and an adapter missing a method, naming the setting
+- [x] T001 `scripts/adapters/__init__.py`: the `Tracker` and `CodeHost` interfaces, `AdapterError`, and `load(kind, name)`, which refuses a name with no file and an adapter missing a method, naming the setting
   - Requirements: REQ-002, REQ-004; AC-003
   - Depends on: None
   - Verification: `python3 -m unittest tests.test_adapters`
+  - Evidence: 2026-12-21, `tests.test_adapters`: 12 tests, seen failing first (no module), pass; the whole suite passes; Bandit clean. A dash in a name is an underscore in its file (`azure-devops` is `azure_devops.py`), since a Python module can't have one. `CORE` waits for T006, as planned
 - [ ] T002 `scripts/adapters/github.py`: both adapters through `gh`, each call's arguments as `loop.py` makes them today, items returned in the one shape; `GH` lives here
   - Requirements: REQ-003, REQ-005, REQ-006, SEC-002
   - Depends on: T001
@@ -76,7 +77,7 @@ the traceability table. Test first in every task.
 | REQ-001 | T003 | NOT STARTED |
 | REQ-002 | T001, T006 | NOT STARTED |
 | REQ-003 | T002 | NOT STARTED |
-| REQ-004 | T001 | NOT STARTED |
+| REQ-004 | T001 | PASS (`scripts/adapters/__init__.py`) |
 | REQ-005 | T002, T008 | NOT STARTED |
 | REQ-006 | T002, T006, T008 | NOT STARTED |
 | REQ-007 | T004, T006, T008 | NOT STARTED |
@@ -86,7 +87,7 @@ the traceability table. Test first in every task.
 | REQ-011 | T003, T006 | NOT STARTED |
 | AC-001 | T003 | NOT STARTED |
 | AC-002 | T003, T006 | NOT STARTED |
-| AC-003 | T001 | NOT STARTED |
+| AC-003 | T001 | PASS (`tests/test_adapters.py`) |
 | AC-004 | T006 | NOT STARTED |
 | AC-005 | T010 | NOT STARTED |
 | AC-006 | T011 | NOT STARTED |
