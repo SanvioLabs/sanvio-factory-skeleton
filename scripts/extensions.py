@@ -35,8 +35,8 @@ ALLOWED = ("agents", "docs", "examples", "gates", "scripts", "skills", "steering
 # Core files inside those folders, which no extension may write: the loop, the checks, this script, the folder
 # READMEs an extension adds rows to, and core's own tests.
 CORE = {"scripts/loop.py", "scripts/hooks.py", "scripts/export.py", "scripts/check_setup.py",
-        "scripts/extensions.py", "tests/test_loop.py", "tests/test_hooks.py", "tests/test_export.py",
-        "tests/test_check_setup.py", "tests/test_extensions.py"} | {
+        "scripts/extensions.py", "scripts/gateway.py", "tests/test_loop.py", "tests/test_hooks.py", "tests/test_export.py",
+        "tests/test_check_setup.py", "tests/test_extensions.py", "tests/test_gateway.py"} | {
     "{}/README.md".format(folder) for folder in ALLOWED}
 NAME = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 COMMIT = re.compile(r"^[0-9a-f]{40}$")

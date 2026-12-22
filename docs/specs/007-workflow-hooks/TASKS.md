@@ -12,10 +12,11 @@ the checkboxes and the traceability table. Test first in every task.
 
 ## Phase 1: The gateway (this repo, by hand)
 
-- [ ] T001 `scripts/gateway.py` `invoke`, `finish` and their commands: envelope, request ids, dedupe, one open run per job, `abandoned`, the call log in `.loop/calls/`, pruning and `SANVIO_HOLD`, errors that name the step
+- [x] T001 `scripts/gateway.py` `invoke`, `finish` and their commands: envelope, request ids, dedupe, one open run per job, `abandoned`, the call log in `.loop/calls/`, pruning and `SANVIO_HOLD`, errors that name the step
   - Requirements: REQ-001 to REQ-007, REQ-013, REQ-014; AC-001 to AC-004, AC-008
   - Depends on: None
   - Verification: `python3 -m unittest tests.test_gateway`
+  - Evidence: 2026-12-21, `tests.test_gateway`: 25 tests, seen failing first (no module), pass; the whole suite, 216 tests, passes. `CORE`, `scripts/README.md`, README (*The gateway*) and the changelog are done here too, ahead of T004
 - [ ] T002 Hook points: `request`, `invoke`, the caller's steps through `at`, `handoff`; `for` entries; a job's own hooks; `block` where allowed; the event
   - Requirements: REQ-008 to REQ-010, REQ-012, REQ-016, REQ-017; AC-005, AC-006
   - Depends on: T001
@@ -57,18 +58,18 @@ the checkboxes and the traceability table. Test first in every task.
 |---|---|---|
 | REQ-001 | T001, T004 | NOT STARTED |
 | REQ-002 | T001, T006 | NOT STARTED |
-| REQ-003 | T001 | NOT STARTED |
-| REQ-004 | T001 | NOT STARTED |
-| REQ-005 | T001 | NOT STARTED |
-| REQ-006 | T001 | NOT STARTED |
+| REQ-003 | T001 | PASS (`scripts/gateway.py`) |
+| REQ-004 | T001 | PASS (`scripts/gateway.py`) |
+| REQ-005 | T001 | PASS (`scripts/gateway.py`) |
+| REQ-006 | T001 | PASS (`scripts/gateway.py`) |
 | REQ-007 | T001, T006 | NOT STARTED |
 | REQ-008 | T002 | NOT STARTED |
 | REQ-009 | T002 | NOT STARTED |
 | REQ-010 | T002 | NOT STARTED |
 | REQ-011 | T007 | NOT STARTED |
 | REQ-012 | T002 | NOT STARTED |
-| REQ-013 | T001 | NOT STARTED |
-| REQ-014 | T001 | NOT STARTED |
+| REQ-013 | T001 | PASS (`scripts/gateway.py`) |
+| REQ-014 | T001 | PASS (`scripts/gateway.py`) |
 | REQ-015 | T003, T004 | NOT STARTED |
 | REQ-016 | T002 | NOT STARTED |
 | REQ-017 | T002, T005 | NOT STARTED |
