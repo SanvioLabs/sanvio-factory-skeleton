@@ -63,7 +63,7 @@ DEFAULTS = {
     "poll_seconds": 60,
     # true: while any open issue carries blocked_label, take no other, so dependent work waits for a person.
     "stop_on_block": False,
-    # Where each finished issue's record goes: {"file": "<path>"} appends a JSON line, {"url": "https://..."}
+    # Where each finished issue's record goes, and another once its pull request is merged or closed: {"file": "<path>"} appends a JSON line, {"url": "https://..."}
     # POSTs it, with "token_env" naming an environment variable that holds a bearer token. Both may be set.
     # Empty sends nothing. A record holds numbers and states, never a title, a body or an agent's words.
     "metrics": {},
@@ -485,23 +485,23 @@ class Loop:
         if row["state"] in ("pr", "blocked", "skipped"):
             # Off the queue the moment it ends, as its label is: the next look at GitHub agrees.
             self.status["queue"] = [q for q in self.status["queue"] if q["number"] != number]
+        if fields.get("state") in ("pr", "blocked", "skipped") and row.get("started"):
+            took = datetime.now() - datetime.fromisoformat(row["started"])
+            row["minutes"] = round(took.total_seconds() / 60, 1)
         self.save_status()
         if fields.get("state") in ("pr", "blocked", "skipped"):
             self.report(row)
 
-    def report(self, row):
-        """One finished issue's record to the metrics file and endpoint. A failure is a WARN, never a stop."""
+    def report(self, row, outcome=None, closed_at=None):
+        """One finished issue's record to the metrics file and endpoint, and a second, with outcome merged or
+        closed, once its pull request is. A failure is a WARN, never a stop."""
         target = self.cfg.get("metrics") or {}
         if not target:
             return
-        started = row.get("started")
-        minutes = None
-        if started:
-            minutes = round((datetime.now() - datetime.fromisoformat(started)).total_seconds() / 60, 1)
         record = {"time": datetime.now().isoformat(timespec="seconds"), "repo": self.repo_name(),
-                  "issue": row["number"], "outcome": row["state"], "rounds": row.get("round"),
-                  "cost_usd": row.get("cost_usd"), "minutes": minutes, "tests": row.get("tests"),
-                  "review": row.get("review"), "pr": row.get("pr")}
+                  "issue": row["number"], "outcome": outcome or row["state"], "rounds": row.get("round"),
+                  "cost_usd": row.get("cost_usd"), "minutes": row.get("minutes"), "tests": row.get("tests"),
+                  "review": row.get("review"), "pr": row.get("pr"), "pr_closed_at": closed_at}
         line = json.dumps(record, sort_keys=True)
         if target.get("file"):
             try:
@@ -850,12 +850,16 @@ class Loop:
         changes nobody committed or its branch has commits the pull request doesn't: those may be a person's."""
         for row in [r for r in self.status["issues"] if r.get("state") == "pr" and r.get("pr")]:
             number = row["number"]
-            code, out = self.gh("pr", "view", row["pr"], "--json", "state,headRefOid",
-                                "-q", '.state + " " + .headRefOid')
+            code, out = self.gh("pr", "view", row["pr"], "--json", "state,headRefOid,closedAt",
+                                "-q", '.state + " " + .headRefOid + " " + (.closedAt // "")')
             words = out.split()
-            if code != 0 or len(words) != 2 or words[0] not in ("MERGED", "CLOSED"):
+            if code != 0 or len(words) not in (2, 3) or words[0] not in ("MERGED", "CLOSED"):
                 continue
             state, head = words[0].lower(), words[1]
+            if row.get("recorded") != [row["pr"], state]:  # once, though a kept checkout brings the row back
+                row["recorded"] = [row["pr"], state]
+                self.save_status()
+                self.report(row, state, words[2] if len(words) == 3 else None)
             path, branch = self.worktrees() / "issue-{}".format(number), "loop/issue-{}".format(number)
             if path.exists():
                 if self.git("status", "--porcelain", cwd=path)[1].strip():

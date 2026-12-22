@@ -246,10 +246,14 @@ naming it. Use it when your issues depend on each other, so a failure isn't
 built on. Take the label off once it's fixed, and the loop goes on.
 
 **Metrics.** `"metrics": {"file": "metrics.jsonl"}` appends one JSON line for
-each issue the loop finishes; `{"url": "https://...", "token_env": "METRICS_TOKEN"}`
+each issue the loop finishes, and another once its pull request is merged or closed; `{"url": "https://...", "token_env": "METRICS_TOKEN"}`
 also POSTs it, with the variable's value as a bearer token. A record is the
-time, the repo, the issue number, how it ended (`pr`, `blocked` or `skipped`),
-its rounds, cost, minutes, tests, review verdict and pull request link. It
+time, the repo, the issue number, how it ended (`pr`, `blocked` or `skipped`,
+then `merged` or `closed`), its rounds, cost, minutes, tests, review verdict and
+pull request link, and `pr_closed_at`, GitHub's time for the merge or close. The
+loop looks for that before each issue it takes, and each `poll_seconds` while it waits, so a
+merge made while no loop runs is recorded at the next run. To count issues,
+leave out the `merged` and `closed` records: each repeats its issue's numbers. A record
 never holds a title, a body, a plan or anything an agent wrote. A push that
 fails logs one `WARN` line and the loop goes on. A URL must be `https`, or
 `http` to `127.0.0.1` or `localhost`.
