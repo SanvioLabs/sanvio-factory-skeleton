@@ -272,7 +272,7 @@ class Shapes(unittest.TestCase):
         source = "".join((ROOT / "scripts" / "adapters" / path).read_text(encoding="utf-8")
                          for path in ("__init__.py", "repo/__init__.py", "repo/github.py"))
         imported = {line.split()[1].split(".")[0] for line in source.splitlines()
-                    if line.startswith(("import ", "from "))}
+                    if line.startswith(("import ", "from "))} - {"adapters"}  # the package itself
         self.assertLessEqual(imported, set(sys.stdlib_module_names) if hasattr(sys, "stdlib_module_names")
                              else imported)
 
