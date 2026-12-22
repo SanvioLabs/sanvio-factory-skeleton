@@ -7,6 +7,18 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-21 · The blocked label is loop-blocked
+
+The loop's blocked label is now `loop-blocked`, to match `loop-ready`.
+`blocked_label` in `loop.json` still sets it to anything you like.
+
+Files: `scripts/loop.py`, `README.md`, `skills/loop-control/SKILL.md`,
+`tests/test_loop.py`.
+
+**Do:** rename the label on each repo the loop works, which keeps it on every
+issue that has it: `gh label edit loop:blocked --name loop-blocked`. Or keep
+the old name by setting `"blocked_label": "loop:blocked"` in `loop.json`.
+
 ## 2026-12-21 · Hooks around every call through the gateway
 
 `hooks` entries marked `"for": "<caller>"` (or `"<caller>/<job>"`) now run
