@@ -14,13 +14,15 @@ editing `scripts/loop.py`: `pre`, `during` or `post`, then `loop`, `discover`,
 `issue`, `shape`, `build`, `validate` or `scale`, and `post:pr` once a pull
 request is merged or closed. Each gets one JSON event on stdin. A failure is a
 `WARN`, or, with `"on_fail": "block"`, stops the step, so a scan can hold back
-a pull request (SPEC-006).
+a pull request (SPEC-006). The runner is a module of its own,
+[`scripts/hooks.py`](scripts/hooks.py), which the loop imports.
 
 Metrics are the first hook: [`scripts/export.py`](scripts/export.py) sends the event to a file or an
 endpoint, and the `metrics` setting is gone from the loop.
 
-Files: `scripts/loop.py`, `scripts/export.py`, `scripts/README.md`,
-`tests/test_loop.py`, `tests/test_export.py`, `README.md`,
+Files: `scripts/loop.py`, `scripts/hooks.py`, `scripts/export.py`,
+`scripts/extensions.py`, `scripts/README.md`, `tests/test_loop.py`,
+`tests/test_hooks.py`, `tests/test_export.py`, `README.md`,
 `docs/specs/005-team-run/SPEC.md`, `docs/specs/006-loop-hooks/SPEC.md`.
 
 **Do:** if your `loop.json` has `metrics`, the loop won't start. The error

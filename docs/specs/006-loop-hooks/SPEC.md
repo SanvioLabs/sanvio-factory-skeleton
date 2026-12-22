@@ -106,6 +106,7 @@ liveness signal.
 | REQ-008 | Ubiquitous | `scripts/export.py` shall read an event on stdin and append it to `--file`, POST it to `--url` with a bearer token from the variable `--token-env` names, or both, holding SPEC-005 REQ-009's fields. |
 | REQ-009 | Unwanted | If `loop.json` still has `metrics`, then the loop shall refuse to start and print the two `hooks` entries that replace it. |
 | REQ-010 | Ubiquitous | With no `hooks`, the loop shall start no process and write no line that it doesn't today. |
+| REQ-012 | Ubiquitous | The runner shall be one module, `scripts/hooks.py`, that knows nothing of the loop: a caller gives it its points, what each hook is told, and where output and warnings go. `scripts/loop.py` shall have no runner of its own (SPEC-007 REQ-017). |
 | REQ-011 | Event-Driven | When `run --dry-run` runs, it shall list the hooks it would run and run none. |
 
 ## Acceptance Criteria
@@ -118,6 +119,7 @@ liveness signal.
 | AC-004 | REQ-005 | A failing and a hanging hook each give one `WARN`; with `block`, no pull request opens | `tests/test_loop.py` |
 | AC-005 | REQ-008, REQ-009 | SPEC-005's metrics tests pass against `scripts/export.py`; an old `metrics` key names its replacement | `tests/test_export.py` |
 | AC-006 | REQ-010, REQ-011 | The existing suite passes unchanged with no hooks, and a dry run starts none | `tests/test_loop.py` |
+| AC-008 | REQ-012 | A caller with points of its own runs its hooks through `scripts/hooks.py`, and the loop has no second runner | `tests/test_hooks.py` |
 | AC-007 | REQ-003, REQ-008 | One real issue in the sandbox, with export at `post:issue` and `post:pr`, and a `pre:scale` hook that blocks another | the sandbox |
 
 ## Security Requirements
@@ -157,4 +159,5 @@ All answered by Pat, 2026-12-21, one at a time:
 - [x] Q5. The `metrics` setting is replaced, with an error naming the new entries.
 
 Added the same day, on Pat's instruction: hooks wrap every step of the flywheel,
-`discover` included, and the whole loop.
+`discover` included, and the whole loop. The runner moved to `scripts/hooks.py`,
+so workflows can use the same one (Pat, SPEC-007 Q4).

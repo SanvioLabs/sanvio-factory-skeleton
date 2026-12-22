@@ -34,13 +34,15 @@ import shutil
 import signal
 import subprocess
 import sys
-import threading
 import time
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import hooks as hook_runner  # noqa: E402 (beside this file, however this one was loaded)
+from hooks import end_group, on_windows, own_group  # noqa: E402
 # The GitHub CLI, as the loop starts it. A list, so a test can run a stand-in through Python on any platform.
 GH = ["gh"]
 
@@ -75,20 +77,16 @@ DEFAULTS = {
 
 VERDICT = re.compile(r"^\s*VERDICT:\s*(PASS|FIX)\s*$", re.I | re.M)
 OUTPUT_CAP = 100_000
-# Where a hook can go: pre, during or post, then one of these, and post:pr, once a pull request is merged or closed.
-HOOK_POINTS = ("loop", "discover", "issue", "shape", "build", "validate", "scale")
-HOOK_TIMEOUT = 60  # seconds one hook may take, unless its entry says; a during hook without every has no limit
+# Where a hook can go: before, beside or after each of these, and post:pr, once a pull request is merged or closed.
+HOOK_STEPS = ("loop", "discover", "issue", "shape", "build", "validate", "scale")
+HOOK_POINTS = [when + ":" + step for step in HOOK_STEPS for when in ("pre", "during", "post")] + ["post:pr"]
+HOOKS_MAY_BLOCK = ["pre:" + step for step in HOOK_STEPS] + ["post:validate"]
 ENDED = ("pr", "blocked", "skipped")  # the states an issue ends in; a stopped or interrupted one is taken again
 STATUS_KEEP = 20  # issues kept in status.json, newest first
 # How many ready issues one look at GitHub may return. Only labelled issues are asked for, so this is a ceiling
 # on the queue, not on the repo: gh's default of 30, or the 50 this once asked for, let an old ready issue in a
 # busy repo go unseen.
 ISSUE_LIMIT = 1000
-
-
-def on_windows():
-    """Whether this is Windows. Every Windows choice below asks this, so a test can answer it."""
-    return os.name == "nt"
 
 
 def split_command(text):
@@ -138,36 +136,6 @@ def pid_alive(pid):
     finally:
         k32.CloseHandle(handle)
 
-
-
-def own_group():
-    """Popen's arguments that start a command in a process group of its own, so the loop can end it and
-    everything it started together. A Ctrl-C at the terminal then reaches only the loop, which ends the group."""
-    if on_windows():
-        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
-    return {"start_new_session": True}
-
-
-def end_group(pid):
-    """End the process group a command started with own_group() leads: politely, then for good after three
-    seconds. On Windows, taskkill ends the process and every process under it."""
-    if on_windows():
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
-        return
-    try:
-        os.killpg(pid, signal.SIGTERM)
-    except (ProcessLookupError, PermissionError):
-        return
-    for _ in range(30):
-        time.sleep(0.1)
-        try:
-            os.killpg(pid, 0)
-        except (ProcessLookupError, PermissionError):
-            return
-    try:
-        os.killpg(pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
-        pass
 
 
 def program_name(cmd, shell=False):
@@ -246,33 +214,6 @@ def cost_budget(cfg):
     return None, "isn't a number of dollars above 0 ({!r})".format(value)
 
 
-def hook_problem(hook):
-    """Why one entry of loop.json's hooks can't be used, or None."""
-    if not isinstance(hook, dict):
-        return "isn't an object"
-    extra = sorted(set(hook) - {"at", "run", "timeout", "every", "on_fail"})
-    if extra:
-        return "has a key the loop doesn't know: {}".format(", ".join(map(str, extra)))
-    if not isinstance(hook.get("run"), str) or not hook["run"].strip():
-        return "needs run, the command, as text"
-    when, _, point = str(hook.get("at")).partition(":")
-    if not (when in ("pre", "during", "post") and point in HOOK_POINTS) and (when, point) != ("post", "pr"):
-        return "at is {!r}, not pre, during or post, a colon, and one of {} (or post:pr)".format(
-            hook.get("at"), ", ".join(HOOK_POINTS))
-    for key in ("timeout", "every"):
-        value = hook.get(key)
-        if key in hook and (isinstance(value, bool) or not isinstance(value, (int, float))
-                            or not math.isfinite(value) or value <= 0):
-            return "{} isn't a number of seconds above 0".format(key)
-    if "every" in hook and when != "during":
-        return "every is for a during hook only"
-    if hook.get("on_fail", "warn") not in ("warn", "block"):
-        return "on_fail is neither warn nor block"
-    if hook.get("on_fail") == "block" and when != "pre" and hook["at"] != "post:validate":
-        return "on_fail block is for a pre hook or post:validate only"
-    return None
-
-
 def hooks_problem(cfg):
     """Why loop.json's hooks can't be used, naming the entry, or None. metrics, which hooks replaced, is refused
     with the entries that do the same."""
@@ -284,16 +225,7 @@ def hooks_problem(cfg):
                 command += " --{} {}".format(key.replace("_", "-"), old[key])
         return "metrics is now a hook. Take metrics out and add: \"hooks\": {}".format(
             json.dumps([{"at": at, "run": command} for at in ("post:issue", "post:pr")]))
-    hooks = cfg.get("hooks")
-    if hooks is None:
-        return None
-    if not isinstance(hooks, list):
-        return "hooks isn't a list"
-    for position, hook in enumerate(hooks, 1):
-        why = hook_problem(hook)
-        if why:
-            return "hooks entry {} {}".format(position, why)
-    return None
+    return hook_runner.problem(cfg.get("hooks"), HOOK_POINTS, HOOKS_MAY_BLOCK)
 
 
 def with_json(cmd):
@@ -467,6 +399,13 @@ class Loop:
         self.kept = set()  # (issue, why) tidy() has already said it kept, so it says each once a run
         self.said = set()  # (issue, text) once() has logged this run
         self.repo = None  # owner/repo, read once a hook needs it
+        runner = hook_runner.Runner(
+            self.cfg.get("hooks"), ROOT, self.event, self.hook_output,
+            warn=lambda text, number: self.log("WARN", text, number),
+            started=lambda name, pid, number: self.record_child(
+                self.dir / "child-{}".format(name), pid, "hook", "", ROOT, True, number),
+            ended=lambda name: (self.dir / "child-{}".format(name)).unlink(missing_ok=True))
+        self.hooks, self.during = runner.run, runner.during
 
     def where(self):
         """The state folder as a person reads it: .loop in the repo worked, else relative to the factory."""
@@ -553,87 +492,11 @@ class Loop:
             "folder": None if number is None else str(self.dir / "issue-{}".format(number)),
             "checkout": str(checkout) if number is not None and checkout.exists() else None}, sort_keys=True) + "\n"
 
-    def hooks_at(self, at):
-        return [hook for hook in self.cfg.get("hooks") or [] if hook["at"] == at]
-
     def hook_output(self, number):
         """The file a hook's output goes to: the issue's own folder, or the state folder outside an issue."""
         folder = self.dir if number is None else self.dir / "issue-{}".format(number)
         folder.mkdir(parents=True, exist_ok=True)
         return folder / "hooks.txt"
-
-    def hook_failed(self, hook, code, number):
-        self.log("WARN", "the {} hook failed ({}): {}. Its output is in {}".format(
-            hook["at"], "timed out" if code == 124 else "exit {}".format(code), hook["run"],
-            self.hook_output(number)), number)
-
-    def hooks(self, at, number=None, **told):
-        """Run the hooks at one point, in loop.json's order, from the factory's root. None, or, when one that may
-        block failed, the reason, which names the point and not the command: it goes in a comment on GitHub."""
-        for hook in self.hooks_at(at):
-            code, out = self.sh(hook["run"], cwd=ROOT, stdin=self.event(at, number, **told), shell=True,
-                                timeout=hook.get("timeout", HOOK_TIMEOUT), which="hook")
-            with open(self.hook_output(number), "a", encoding="utf-8") as handle:
-                handle.write("== {} {}: exit {}\n{}\n".format(
-                    datetime.now().isoformat(timespec="seconds"), at, code, out[-OUTPUT_CAP:]))
-            if code != 0:
-                self.hook_failed(hook, code, number)
-                if hook.get("on_fail") == "block":
-                    return "the {} hook failed ({})".format(at, "timed out" if code == 124 else "exit {}".format(code))
-        return None
-
-    @contextmanager
-    def during(self, point, number=None):
-        """Run a point's during hooks beside the work in the with block, and end them, and anything they
-        started, when it ends, however it ends."""
-        over = threading.Event()
-        beside = [threading.Thread(target=self.beside, args=(hook, number, over, "{}-{}".format(point, i)), daemon=True)
-                  for i, hook in enumerate(self.hooks_at("during:" + point))]
-        for thread in beside:
-            thread.start()
-        try:
-            yield
-        finally:
-            over.set()
-            for thread in beside:
-                thread.join()
-
-    def beside(self, hook, number, over, name):
-        """One during hook, on its own thread: once, or again every so many seconds, until over is set. It says a
-        failure once, not on every repeat."""
-        said, every = False, hook.get("every")
-        limit = hook.get("timeout", HOOK_TIMEOUT if every else None)
-        child = self.dir / "child-{}".format(name)
-        while not over.is_set():
-            with open(self.hook_output(number), "a", encoding="utf-8") as out:
-                proc = subprocess.Popen(hook["run"], cwd=str(ROOT), shell=True, stdin=subprocess.PIPE, stdout=out,
-                                        stderr=out, text=True, encoding="utf-8", **own_group())
-            self.record_child(child, proc.pid, "hook", hook["run"], ROOT, True, number)
-            try:
-                proc.stdin.write(self.event(hook["at"], number))
-                proc.stdin.close()
-            except OSError:
-                pass  # it ended without reading what it was told
-            began = time.monotonic()
-            while proc.poll() is None and not over.is_set() and (limit is None or time.monotonic() - began < limit):
-                over.wait(0.1)
-            code = proc.poll()
-            if code is None and not on_windows():
-                try:
-                    os.killpg(proc.pid, signal.SIGTERM)
-                    proc.wait(timeout=3)  # reaped here, or end_group would wait for a process already gone
-                except (OSError, subprocess.TimeoutExpired):
-                    pass
-            if code is None or not on_windows():  # on POSIX the group outlives a command that left a child behind
-                end_group(proc.pid)
-            proc.wait()
-            child.unlink(missing_ok=True)
-            if not over.is_set() and code != 0 and not said:
-                said = True
-                self.hook_failed(hook, 124 if code is None else code, number)
-            if not every:
-                return
-            over.wait(every)
 
     def record_child(self, path, pid, which, cmd, cwd, shell, number):
         """Say in the state folder what is running, so a run killed outright leaves recover() what to end."""
