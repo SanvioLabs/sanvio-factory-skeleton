@@ -137,7 +137,8 @@ class Runner:
 
     def one(self, hook, name, text, subject):
         """Run one hook to its end or its timeout. Its exit code, or None when it timed out."""
-        proc = subprocess.Popen(hook["run"], cwd=self.root, shell=True, stdin=subprocess.PIPE,
+        # nosec B602: a hook is a command the factory's owner wrote in loop.json, run through the shell on purpose
+        proc = subprocess.Popen(hook["run"], cwd=self.root, shell=True, stdin=subprocess.PIPE,  # nosec B602
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                                 errors="replace", **own_group())
         self.started(name, proc.pid, subject)
@@ -183,8 +184,9 @@ class Runner:
         limit = hook.get("timeout", TIMEOUT if every else None)
         while not over.is_set():
             with open(self.output(subject), "a", encoding="utf-8") as out:
-                proc = subprocess.Popen(hook["run"], cwd=self.root, shell=True, stdin=subprocess.PIPE, stdout=out,
-                                        stderr=out, text=True, encoding="utf-8", **own_group())
+                proc = subprocess.Popen(hook["run"], cwd=self.root, shell=True,  # nosec B602, as in one()
+                                        stdin=subprocess.PIPE, stdout=out, stderr=out, text=True, encoding="utf-8",
+                                        **own_group())
             self.started(name, proc.pid, subject)
             try:
                 proc.stdin.write(self.event(hook["at"], subject))
