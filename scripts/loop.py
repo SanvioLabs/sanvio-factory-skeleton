@@ -225,7 +225,23 @@ def hooks_problem(cfg):
                 command += " --{} {}".format(key.replace("_", "-"), old[key])
         return "metrics is now a hook. Take metrics out and add: \"hooks\": {}".format(
             json.dumps([{"at": at, "run": command} for at in ("post:issue", "post:pr")]))
-    return hook_runner.problem(cfg.get("hooks"), HOOK_POINTS, HOOKS_MAY_BLOCK)
+    hooks = cfg.get("hooks")
+    if not isinstance(hooks, list):
+        return hook_runner.problem(hooks, HOOK_POINTS, HOOKS_MAY_BLOCK)
+    for position, hook in enumerate(hooks, 1):  # numbered as loop.json has them, the gateway's included
+        why = None if gateways(hook) else hook_runner.entry_problem(hook, HOOK_POINTS, HOOKS_MAY_BLOCK)
+        if why:
+            return "hooks entry {} {}".format(position, why)
+    return None
+
+
+def gateways(hook):
+    """Whether a hooks entry is the gateway's: it has "for" (SPEC-007), and the loop neither checks nor runs it."""
+    return isinstance(hook, dict) and "for" in hook
+
+
+def own_hooks(cfg):
+    return [hook for hook in cfg.get("hooks") or [] if not gateways(hook)]
 
 
 def with_json(cmd):
@@ -400,7 +416,7 @@ class Loop:
         self.said = set()  # (issue, text) once() has logged this run
         self.repo = None  # owner/repo, read once a hook needs it
         runner = hook_runner.Runner(
-            self.cfg.get("hooks"), ROOT, self.event, self.hook_output,
+            own_hooks(self.cfg), ROOT, self.event, self.hook_output,
             warn=lambda text, number: self.log("WARN", text, number),
             started=lambda name, pid, number: self.record_child(
                 self.dir / "child-{}".format(name), pid, "hook", "", ROOT, True, number),
@@ -1028,7 +1044,7 @@ class Loop:
         self.recover()
         self.save_status(running=True, pid=os.getpid())
         if dry_run:
-            for hook in self.cfg.get("hooks") or []:
+            for hook in own_hooks(self.cfg):
                 self.log("HOOK", "would run at {}: {}".format(hook["at"], hook["run"]))
         idle = False
         while not self.stopped():

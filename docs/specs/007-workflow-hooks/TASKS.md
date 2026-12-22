@@ -17,14 +17,16 @@ the checkboxes and the traceability table. Test first in every task.
   - Depends on: None
   - Verification: `python3 -m unittest tests.test_gateway`
   - Evidence: 2026-12-21, `tests.test_gateway`: 25 tests, seen failing first (no module), pass; the whole suite, 216 tests, passes. `CORE`, `scripts/README.md`, README (*The gateway*) and the changelog are done here too, ahead of T004
-- [ ] T002 Hook points: `request`, `invoke`, the caller's steps through `at`, `handoff`; `for` entries; a job's own hooks; `block` where allowed; the event
+- [x] T002 Hook points: `request`, `invoke`, the caller's steps through `at`, `handoff`; `for` entries; a job's own hooks; `block` where allowed; the event
   - Requirements: REQ-008 to REQ-010, REQ-012, REQ-016, REQ-017; AC-005, AC-006
   - Depends on: T001
   - Verification: `python3 -m unittest tests.test_gateway`
-- [ ] T003 `loop.py` checks and runs only entries without `for`
+  - Evidence: 2026-12-21, `tests.test_gateway`: 11 hook tests, seen failing first (no `at`, `during` or `for`), pass; 36 in all. A hand-off's `pre:handoff` runs in the next job's own `invoke`, the call with a parent. Bandit clean; gateway.py 477 lines
+- [x] T003 `loop.py` checks and runs only entries without `for`
   - Requirements: REQ-015, REQ-018; AC-007
   - Depends on: T002
   - Verification: `python3 -m unittest tests.test_loop`
+  - Evidence: 2026-12-21, `tests.test_loop`: 3 tests, seen failing first (a `for` entry stopped the loop), pass; whole suite passes. As the other skeleton session advised, the loop filters before checking and names entries by their place in `loop.json`; `hooks.py` is unchanged, so Sanvio Factory's pinned copy holds
 - [ ] T004 `gateway.py` and its test in `extensions.py`'s `CORE`; README (*Hooks*, *Gateway*); `scripts/README.md` row; changelog; the whole suite
   - Requirements: REQ-001, REQ-015
   - Depends on: T003
@@ -63,17 +65,17 @@ the checkboxes and the traceability table. Test first in every task.
 | REQ-005 | T001 | PASS (`scripts/gateway.py`) |
 | REQ-006 | T001 | PASS (`scripts/gateway.py`) |
 | REQ-007 | T001, T006 | NOT STARTED |
-| REQ-008 | T002 | NOT STARTED |
-| REQ-009 | T002 | NOT STARTED |
-| REQ-010 | T002 | NOT STARTED |
+| REQ-008 | T002 | PASS (`scripts/gateway.py`) |
+| REQ-009 | T002 | PASS (`scripts/gateway.py`) |
+| REQ-010 | T002 | PASS (`scripts/gateway.py`) |
 | REQ-011 | T007 | NOT STARTED |
-| REQ-012 | T002 | NOT STARTED |
+| REQ-012 | T002 | PASS (`scripts/gateway.py`) |
 | REQ-013 | T001 | PASS (`scripts/gateway.py`) |
 | REQ-014 | T001 | PASS (`scripts/gateway.py`) |
 | REQ-015 | T003, T004 | NOT STARTED |
-| REQ-016 | T002 | NOT STARTED |
+| REQ-016 | T002 | PASS (`scripts/gateway.py`) |
 | REQ-017 | T002, T005 | NOT STARTED |
-| REQ-018 | T003 | NOT STARTED |
+| REQ-018 | T003 | PASS (`scripts/loop.py`) |
 | REQ-019 | T007 | NOT STARTED |
 | REQ-020 | T006 | NOT STARTED |
 | AC-001 to AC-006, AC-008 | T001, T002 | NOT STARTED |
