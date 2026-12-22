@@ -5,5 +5,9 @@ Standard library Python, 3.9 or newer. Each one runs on its own.
 | Script | Does |
 |---|---|
 | [`loop.py`](loop.py) | The loop: takes a `loop-ready` issue to a pull request. [`README.md`](../README.md) (*The loop*) has how |
-| [`check_setup.py`](check_setup.py) | Says whether this clone is wired up: Python, `git` and `gh`, the hook path, `CLAUDE.md`'s import, every file an extension placed, and whether the base branch requires a pull request and a CI check |
+| [`adapters/`](adapters/) | What the loop talks to outside this repo, one kind per folder; `__init__.py` loads them. [`repo/`](adapters/repo/) is where the work comes from and its pull requests go: the tracker and code host interfaces, and `github.py`, the default. An extension can add another, such as `azure-devops`. [`README.md`](../README.md) (*Trackers and code hosts*) has how |
+| [`check_setup.py`](check_setup.py) | Says whether this clone is wired up: Python, `git` and the tracker's and code host's own tools, `gh` for GitHub, the hook path, `CLAUDE.md`'s import, every file an extension placed, and whether the base branch requires a pull request and a CI check |
 | [`extensions.py`](extensions.py) | Turns an extension on, updates it or takes it out, each as a pull request: `add`, `update`, `remove`, `list`. [`README.md`](../README.md) (*Extensions*) has how |
+| [`hooks.py`](hooks.py) | Runs the hooks: the format, the order, the timeouts and what a failure does. `loop.py` imports it. Not run by itself. [`README.md`](../README.md) (*Hooks*) has how |
+| [`gateway.py`](gateway.py) | One way in and one way out for a caller's jobs: `invoke` opens a request or refuses, `finish` closes it, one call-log line each. [`README.md`](../README.md) (*The gateway*) has how |
+| [`export.py`](export.py) | A hook that sends the loop's events to a file or an HTTP endpoint, such as one metrics record per finished issue. [`README.md`](../README.md) (*Metrics*) has how |

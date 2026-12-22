@@ -81,7 +81,7 @@ The order matters. Stopping alone lets the loop take the issue straight back.
 
 - Never label an issue the person hasn't read or written.
 - Never merge a pull request the loop opened, or approve one.
-- Never take `loop:blocked` off an issue without the person: it's the record
+- Never take `loop-blocked` off an issue without the person: it's the record
   that the loop gave up.
 - Never edit anything under `.loop/`. The loop writes it; you read it.
 - The test command lives in `loop.json`, and the person sets it. If the proof

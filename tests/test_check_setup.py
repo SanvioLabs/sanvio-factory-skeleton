@@ -221,5 +221,75 @@ class ProtectionTest(unittest.TestCase):
         self.assertIn("branches/staging/protection", run.calls[0][2])
         self.assertIn("{owner}/{repo}", run.calls[0][2])
 
+class AdapterTest(unittest.TestCase):
+    """SPEC-008 REQ-008: the tools, the settings and the base's protection come from loop.json's adapters."""
+
+    BOARD = """
+from adapters import AdapterError
+from adapters.repo import Tracker, CodeHost
+
+class Tracker(Tracker):
+    TOOLS = ("az",)
+    SIGN_IN = "az login"
+    def me(self): return "pat"
+    def ready(self): return []
+    def blocked(self): return []
+    def children(self, number): return []
+    def state(self, number): return "open"
+    def mark(self, number, add=(), remove=()): pass
+    def comment(self, number, text): pass
+    def fields(self, number): return {}
+
+class CodeHost(CodeHost):
+    TOOLS = ("az",)
+    SIGN_IN = "az login"
+    def open_pr(self, branch): return None
+    def create_pr(self, base, branch, title, body, item): return ""
+    def pr_state(self, link): return ("open", "", None)
+    def protection(self, base):
+        if base == "locked":
+            raise AdapterError("read {}'s policies".format(base), "board", "HTTP 401: sign in with az login")
+        return (True, 2)
+"""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        (self.folder / "repo").mkdir()
+        (self.folder / "repo" / "board.py").write_text(self.BOARD, encoding="utf-8")
+        self.cfg = {"tracker": "board", "code_host": "board"}
+
+    def folder_patch(self):
+        from unittest import mock
+        return mock.patch.object(check_setup.adapters, "FOLDER", self.folder)
+
+    def test_the_default_adapters_pass_and_need_gh(self):
+        self.assertEqual(check_setup.check_adapters({})[:2], ("PASS", "adapters: tracker github, code_host github"))
+        self.assertEqual(check_setup.adapter_tools({}), (["gh"], "gh auth login"))
+
+    def test_an_adapter_that_cant_be_used_fails_naming_the_setting(self):
+        status, line, fix = check_setup.check_adapters({"tracker": "jira"})
+        self.assertEqual(status, "FAIL")
+        self.assertIn("tracker in loop.json is 'jira'", line)
+        self.assertIn("loop.json", fix)
+
+    def test_the_tools_and_sign_in_are_the_adapters_own(self):
+        with self.folder_patch():
+            self.assertEqual(check_setup.adapter_tools(self.cfg), (["az"], "az login"))
+            status, line, fix = check_setup.check_tools(lambda tool: None if tool == "az" else "/usr/bin/" + tool,
+                                                        *check_setup.adapter_tools(self.cfg))
+        self.assertEqual((status, line), ("FAIL", "tools: az not found"))
+        self.assertIn("az login", fix)
+
+    def test_protection_is_read_through_the_code_host(self):
+        with self.folder_patch():
+            status, line, _ = check_setup.check_protection("main", cfg=self.cfg)
+            self.assertEqual((status, line), ("PASS", "protection: main requires a pull request and 2 checks"))
+            status, line, _ = check_setup.check_protection("locked", cfg=self.cfg)
+        self.assertEqual(status, "WARN")
+        self.assertIn("couldn't read locked's protection: HTTP 401: sign in with az login", line)
+
+
 if __name__ == "__main__":
     unittest.main()

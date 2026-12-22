@@ -32,7 +32,7 @@ needs a GitHub repo of its own that you can push to. Create an empty one, then:
 ```bash
 git clone https://github.com/SanvioLabs/sanvio-factory-skeleton.git my-factory && cd my-factory
 git remote set-url origin https://github.com/<you>/<your-factory>.git && git push -u origin main
-gh label create loop-ready && gh label create loop:blocked
+gh label create loop-ready && gh label create loop-blocked
 python3 scripts/check_setup.py
 ```
 
@@ -180,7 +180,7 @@ One issue is one turn of five steps:
 | Scale | On a pass, it opens a pull request that closes the issue. What went wrong goes to `.loop/lessons.md`, where the `learn` skill turns a repeated mistake into a rule |
 
 A round passes only when the tests pass **and** the reviewer says PASS. After
-`max_rounds` failures the issue is labelled `loop:blocked` and the loop moves
+`max_rounds` failures the issue is labelled `loop-blocked` and the loop moves
 on, unless `stop_on_block` is `true` (below). Everything a round produced is in
 `.loop/issue-N/`.
 
@@ -223,7 +223,7 @@ Settings go in a `loop.json` at the root. Every key is optional:
 | `egress_allow` | none. Hosts the container may reach besides GitHub and the agent's API (*In a container*, below) |
 | `pre_commit` | `false`. `true` makes the setup check require the pre-commit hook |
 | `stop_on_block` | `false`. `true` takes no issue while any open issue is blocked |
-| `metrics` | none. Where each finished issue's record goes (*Metrics*, below) |
+| `hooks` | none. Your own commands before, beside and after the loop's steps (*Hooks*, below) |
 
 **Skipping the tests.** Set `"test_command": ""` to start before your project
 has tests, or while they're too slow to run every round. A round then passes
@@ -241,18 +241,100 @@ the hook unless you point it there, and the setting doesn't travel with a
 clone.
 
 **Stopping at a blocked issue.** With `"stop_on_block": true`, the loop takes
-no issue while any open issue carries `loop:blocked`, and logs one `WAIT` line
+no issue while any open issue carries `loop-blocked`, and logs one `WAIT` line
 naming it. Use it when your issues depend on each other, so a failure isn't
 built on. Take the label off once it's fixed, and the loop goes on.
 
-**Metrics.** `"metrics": {"file": "metrics.jsonl"}` appends one JSON line for
-each issue the loop finishes; `{"url": "https://...", "token_env": "METRICS_TOKEN"}`
-also POSTs it, with the variable's value as a bearer token. A record is the
-time, the repo, the issue number, how it ended (`pr`, `blocked` or `skipped`),
-its rounds, cost, minutes, tests, review verdict and pull request link. It
-never holds a title, a body, a plan or anything an agent wrote. A push that
-fails logs one `WARN` line and the loop goes on. A URL must be `https`, or
-`http` to `127.0.0.1` or `localhost`.
+**Hooks.** Run your own commands before (`pre`), beside (`during`) and after
+(`post`) the whole loop and each of its steps, without editing `loop.py`. Each
+entry in `hooks` says when, and what to run:
+
+```json
+"hooks": [
+  {"at": "during:loop",  "run": "./scripts/alive.sh", "every": 60},
+  {"at": "pre:scale",    "run": "./scripts/scan.sh", "on_fail": "block"},
+  {"at": "post:issue",   "run": "python3 scripts/export.py --file metrics.jsonl"},
+  {"at": "post:pr",      "run": "python3 scripts/export.py --file metrics.jsonl"}
+]
+```
+
+| Point | `pre` | `during` | `post` |
+|---|---|---|---|
+| `loop` | Before anything | While the loop runs, idle or not | It ended, or was interrupted |
+| `discover` | Before each look for an issue | While it looks | It looked; `issue` is what it took, or `null` |
+| `issue` | An issue is picked | While it's worked | It ended: a pull request, blocked or skipped |
+| `shape` | Before the plan | While it's written | The plan is saved |
+| `build` | Before each round's build | While the agent builds | The round is committed |
+| `validate` | Before the tests | While the tests and review run | The verdict is in |
+| `scale` | Before the push | While the pull request is opened | It's open |
+| `pr` | | | It was merged or closed |
+
+- **What it's told:** one JSON object on stdin, with the same keys at every
+  point: `at`, `time`, `repo`, `issue`, `round`, `outcome`, `tests`, `review`,
+  `cost_usd`, `minutes`, `pr`, `pr_closed_at`, `folder` and `checkout`, the
+  last two being paths. Never the issue's text or anything an agent wrote.
+- **When it fails:** one `WARN` line, its output in `hooks.txt` in the issue's
+  folder, or in `.loop/` outside an issue, and the loop goes on. With
+  `"on_fail": "block"`, on a `pre` hook or `post:validate`, the step doesn't
+  happen: the issue is blocked, or, before `discover`, no issue is taken until
+  it passes, or, before `loop`, the loop doesn't start.
+- **How long it has:** `timeout` seconds, 60 unless you say. A `during` hook is
+  ended when its step ends, and `every` starts it again that many seconds after
+  it finishes.
+- A `post` hook runs only when its step finished. An edit a hook makes to the
+  checkout before the tests is thrown away unless it's made at `pre:build`,
+  where the round's commit takes it in.
+
+**A hook runs as you**, from the factory's root, outside the agent's limits,
+with your files and sign-ins. The loop reads `hooks` once, when it starts, from
+the clone it runs in, so an agent's change to them does nothing until you merge
+it and start the loop again. `run --dry-run` lists them and runs none.
+
+**Metrics.** [`scripts/export.py`](scripts/export.py) is a hook that sends the event on: `--file`
+appends a JSON line, and `--url https://... --token-env METRICS_TOKEN` POSTs it,
+with that variable's value as a bearer token. At `post:issue` it gives one
+record for each issue the loop finishes, and at `post:pr` another once its pull
+request is merged or closed, with GitHub's time for that in `pr_closed_at`. The
+loop looks for merges before each issue it takes, and each `poll_seconds` while
+it waits, so one made while no loop runs is recorded at the next run. To count
+issues, count the `post:issue` records. A URL must be `https`, or `http` to
+`127.0.0.1` or `localhost`. A send that fails isn't tried again.
+
+**Trackers and code hosts.** The loop never calls GitHub itself. It asks a
+tracker for its work (ready items, blocked ones, an epic's children, labels,
+comments) and a code host for pull requests, both through
+[`scripts/adapters/repo/`](scripts/adapters/repo/). `loop.json`'s `"tracker"` and `"code_host"` name
+them, `"github"` by default, so nothing changes on GitHub. Another name loads
+`scripts/adapters/repo/<name>.py`, which an extension places, such as
+`azure-devops` for Azure Boards and Azure Repos; the two can differ, so Azure
+Boards can drive code on GitHub. A tracker with custom fields can add the ones
+you choose to the ticket the agents read, read-only, under their own heading:
+`"fields": ["Custom.AcceptanceNotes"]`. GitHub issues have none, so `fields`
+is refused there.
+
+**The gateway.** [`scripts/gateway.py`](scripts/gateway.py) is one way in and one way out for
+anything that runs named jobs, such as an extension's workflows, whichever way a
+run starts: from chat, the loop, a schedule or another job (SPEC-007).
+`gateway.py invoke <job> --caller <name> --as chat|loop|schedule` prints
+`run <id>` or refuses, and `gateway.py finish <id>` closes it. Between the two:
+a request id (a loop or scheduled call must give one), no request run twice,
+the caller's own refusals, and one open run of a job at a time. A run left open
+past its timeout (30 minutes unless the caller says) is closed as `abandoned`
+by the next call. Every call leaves one line in `.loop/calls/<job>.jsonl`:
+`done`, `failed`, `refused` with the step, or `abandoned`. Lines are kept 90
+days, or `SANVIO_KEEP_DAYS`, and none are dropped while `SANVIO_HOLD` is on.
+The loop doesn't use it for its own issues.
+
+Hooks sit around a call too, in the same `hooks` list: an entry with
+`"for": "<caller>"`, or `"<caller>/<job>"` for one job, is the gateway's, and
+the loop neither checks nor runs it. Its points are `pre:handoff` (a call with
+a parent), `pre:request`, `pre:invoke`, `pre:` and `post:` each step the caller
+names (`gateway.py at <run> pre:draft`), `post:invoke` and `post:request` (at
+`finish`), and `during:request` and `during:invoke` beside a process the caller
+starts. `"on_fail": "block"` works at the `pre:` points and stops the call there,
+recorded as refused at that point. A job's own hooks, passed by its caller, run
+after the factory's and can't change one. The event holds the call's keys and
+never the caller's input. They're read once, when the call opens.
 
 **Using Codex.** Any command that takes the prompt on stdin works. For
 Codex, set `"agent": "codex exec --sandbox workspace-write -"` and

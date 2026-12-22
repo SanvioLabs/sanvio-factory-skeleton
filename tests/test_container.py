@@ -78,6 +78,13 @@ class Image(unittest.TestCase):
         self.assertIn("https://example.com", text)
         self.assertIn("egress_allow", text)
 
+    def test_githubs_address_list_is_asked_for_again_when_a_request_is_refused(self):
+        """GitHub limits unsigned requests per address, and a shared CI runner's address runs out (2026-12-21)."""
+        text = (BOX / "init-firewall.sh").read_text(encoding="utf-8")
+        fetch = next(line for line in text.splitlines() if "https://api.github.com/meta" in line)
+        self.assertIn("--retry-all-errors", fetch)
+        self.assertRegex(fetch, r"--retry [1-9]")
+
 
 if __name__ == "__main__":
     unittest.main()
