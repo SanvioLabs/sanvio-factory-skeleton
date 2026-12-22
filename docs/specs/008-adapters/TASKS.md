@@ -51,11 +51,12 @@ the traceability table. Test first in every task.
 
 ## Phase 2: The `azure-devops` extension (`sanvio-factory-extensions`)
 
-- [ ] T007 The client ported from Sanvio Factory's `scripts/azure_devops.py` under MIT (Q5) into `scripts/adapters/repo/azure_devops.py`, with its fake REST backend: fixed calls, `az` token per need and none kept, throttling, HTML to Markdown
+- [x] T007 The client ported from Sanvio Factory's `scripts/azure_devops.py` under MIT (Q5) into `scripts/adapters/repo/azure_devops.py`, with its fake REST backend: fixed calls, `az` token per need and none kept, throttling, HTML to Markdown
   - Requirements: REQ-009, SEC-001, SEC-004
   - Depends on: T006 released to the skeleton's `main`
   - Verification: the extension's tests inside the pinned skeleton
-- [ ] T008 The Azure Boards tracker: `ready` and `blocked` by tag, `children` in backlog order (Q2, the rank field read from Microsoft's docs), `mark`, `comment`, `state`, `fields`
+  - Evidence: 2026-12-21, sanvio-factory-extensions #8: `tests.test_azure_devops`, 41 ported tests with the generic fake, run inside the released skeleton (`95af83f`); they failed without the module and pass on Python 3.9 and 3.12; the whole skeleton suite passes with it in place; Bandit clean. The call list is trimmed to what T008 and T009 use; `az` may be an argv list, so the tests' stand-in runs on Windows. No `Tracker` or `CodeHost` yet, so the loader still refuses `azure-devops`
+- [ ] T008 The Azure Boards tracker: `ready` and `blocked` by tag, `children` in backlog order (Q2, the rank field read from Microsoft's docs), `mark`, `comment`, `state`, `fields`; an item whose description hides text a person never sees on the page (`hides_text()`) is never taken, as in Sanvio Factory, since an agent would read what a reviewer of the ticket didn't
   - Requirements: REQ-005, REQ-006, REQ-007, REQ-009, SEC-002, SEC-003
   - Depends on: T007
   - Verification: the extension's tests
@@ -102,10 +103,10 @@ the traceability table. Test first in every task.
 | AC-004 | T006 | PASS (`tests/test_loop.py`) |
 | AC-005 | T010 | NOT STARTED |
 | AC-006 | T011 | NOT STARTED |
-| SEC-001 | T007 | NOT STARTED |
+| SEC-001 | T007 | PASS (extensions `scripts/adapters/repo/azure_devops.py`) |
 | SEC-002 | T002, T008 | NOT STARTED |
 | SEC-003 | T004, T008 | PASS for the loop (`scripts/loop.py`); T008 for Azure |
-| SEC-004 | T007 | NOT STARTED |
+| SEC-004 | T007 | PASS (the client signs in as `az`'s identity and reaches its own project alone) |
 
 ## Review Findings
 
