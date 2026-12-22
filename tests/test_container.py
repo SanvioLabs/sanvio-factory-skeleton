@@ -85,6 +85,15 @@ class Image(unittest.TestCase):
         self.assertIn("--retry-all-errors", fetch)
         self.assertRegex(fetch, r"--retry [1-9]")
 
+    def test_when_githubs_list_cant_be_read_its_hosts_are_allowed_by_name(self):
+        """Five refusals in a row on a CI runner (2026-12-21): the firewall still goes up, from DNS, and still
+        checks itself. Only the list's ranges are lost, never the check."""
+        text = (BOX / "init-firewall.sh").read_text(encoding="utf-8")
+        self.assertRegex(text, r"if ! ranges=\$\(")
+        for host in ("github.com", "api.github.com", "codeload.github.com", "objects.githubusercontent.com"):
+            self.assertRegex(text, r"GITHUB_HOSTS=\"[^\"]*\b{}\b".format(host.replace(".", r"\.")))
+        self.assertIn("https://api.github.com/zen", text)
+
 
 if __name__ == "__main__":
     unittest.main()
