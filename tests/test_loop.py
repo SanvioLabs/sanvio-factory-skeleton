@@ -38,7 +38,7 @@ class TestPureParts(unittest.TestCase):
         self.assertEqual(loop.findings(text), "Missing a test. / Header is wrong.")
 
     def test_pick_takes_the_lowest_ready_issue_you_may_take(self):
-        issues = [issue(9), issue(3, assignees=("sam",)), issue(5, labels=("loop-ready", "loop:blocked")),
+        issues = [issue(9), issue(3, assignees=("sam",)), issue(5, labels=("loop-ready", "loop-blocked")),
                   issue(4, labels=("bug",)), issue(7)]
         self.assertEqual(loop.pick(issues, "pat", CFG)["number"], 7)
         self.assertEqual(loop.pick(issues, "sam", CFG)["number"], 3)
@@ -47,7 +47,7 @@ class TestPureParts(unittest.TestCase):
         self.assertIsNone(loop.pick([], "pat", CFG))
 
     def test_ready_lists_every_issue_the_loop_may_take_in_order(self):
-        issues = [issue(9), issue(3, assignees=("sam",)), issue(5, labels=("loop-ready", "loop:blocked")),
+        issues = [issue(9), issue(3, assignees=("sam",)), issue(5, labels=("loop-ready", "loop-blocked")),
                   issue(4, labels=("bug",)), issue(7)]
         self.assertEqual([i["number"] for i in loop.ready(issues, "pat", CFG)], [7, 9])
         self.assertEqual([i["number"] for i in loop.ready(issues, "sam", CFG)], [3, 7, 9])
@@ -263,13 +263,13 @@ class TestAPass(unittest.TestCase):
     # -- stop_on_block (SPEC-005 REQ-006) --------------------------------
 
     def test_by_default_a_blocked_issue_doesnt_stop_the_next(self):
-        (self.state / "issues.json").write_text(json.dumps([issue(11, labels=("loop:blocked",)), issue(12)]))
+        (self.state / "issues.json").write_text(json.dumps([issue(11, labels=("loop-blocked",)), issue(12)]))
         self.assertEqual(self.go(), 0)
         self.assertIn("SCALE", [l.split()[2] for l in self.lines()])
 
     def test_with_stop_on_block_a_blocked_issue_stops_the_loop_taking_another(self):
         self.cfg["stop_on_block"] = True
-        (self.state / "issues.json").write_text(json.dumps([issue(11, labels=("loop:blocked",)), issue(12)]))
+        (self.state / "issues.json").write_text(json.dumps([issue(11, labels=("loop-blocked",)), issue(12)]))
         self.assertEqual(self.go(), 0)
         steps = [l.split()[2] for l in self.lines()]
         self.assertNotIn("SHAPE", steps)
@@ -297,7 +297,7 @@ class TestAPass(unittest.TestCase):
 
     def test_an_epic_waits_on_a_blocked_sub_issue_and_takes_nothing_after_it(self):
         (self.state / "issues.json").write_text(json.dumps([issue(12, title="The epic")]))
-        (self.state / "sub-12.json").write_text(json.dumps([self.sub(21, labels=("loop:blocked",)), self.sub(22)]))
+        (self.state / "sub-12.json").write_text(json.dumps([self.sub(21, labels=("loop-blocked",)), self.sub(22)]))
         self.go()
         self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
         self.assertTrue(any("epic #12 waits" in l and "#21 is blocked" in l for l in self.lines()), self.lines())
@@ -312,7 +312,7 @@ class TestAPass(unittest.TestCase):
 
     def test_a_waiting_epic_lets_the_next_ready_issue_go(self):
         (self.state / "issues.json").write_text(json.dumps([issue(12, title="The epic"), issue(13)]))
-        (self.state / "sub-12.json").write_text(json.dumps([self.sub(21, labels=("loop:blocked",))]))
+        (self.state / "sub-12.json").write_text(json.dumps([self.sub(21, labels=("loop-blocked",))]))
         self.go()
         self.assertTrue(any(l.startswith("pr create") and "loop/issue-13" in l for l in self.calls()), self.calls())
 
@@ -652,9 +652,9 @@ class TestAPass(unittest.TestCase):
         comments = self.comments()
         self.assertEqual(len(comments), 1)
         self.assertIn("after 2 rounds: still failing after 2 rounds", comments[0])
-        self.assertIn("take loop:blocked off and put loop-ready back", comments[0])
+        self.assertIn("take loop-blocked off and put loop-ready back", comments[0])
         calls = self.calls()
-        self.assertLess(calls.index("issue edit 12 --add-label loop:blocked"),
+        self.assertLess(calls.index("issue edit 12 --add-label loop-blocked"),
                         next(i for i, c in enumerate(calls) if c.startswith("issue comment 12")))
 
     def test_a_comment_that_fails_is_logged_and_the_pull_request_stands(self):
@@ -673,7 +673,7 @@ class TestAPass(unittest.TestCase):
         self.assertEqual(steps[-1], "BLOCKED")
         calls = self.calls()
         remove = calls.index("issue edit 12 --remove-label loop-ready")
-        add = calls.index("issue edit 12 --add-label loop:blocked")
+        add = calls.index("issue edit 12 --add-label loop-blocked")
         self.assertLess(remove, add)
         self.assertFalse(any(c.startswith("pr create") for c in calls))
         lesson = (self.work / ".loop" / "lessons.md").read_text()
@@ -823,21 +823,21 @@ class TestAPass(unittest.TestCase):
         calls = self.calls()
         self.assertFalse(any(c.startswith("pr create") for c in calls))
         self.assertLess(calls.index("issue edit 12 --remove-label loop-ready"),
-                        calls.index("issue edit 12 --add-label loop:blocked"))
+                        calls.index("issue edit 12 --add-label loop-blocked"))
         row = self.status()["issues"][0]
         self.assertEqual((row["state"], row["cost_usd"]), ("blocked", 1.2))
         self.assertFalse((self.work / ".loop" / "issue-12" / "review.md").exists())
         comment = self.comments()[-1]
         self.assertIn("To try again, raise max_issue_cost_usd in loop.json, or split the issue so one run "
-                      "spends less, then take loop:blocked off and put loop-ready back.", comment)
+                      "spends less, then take loop-blocked off and put loop-ready back.", comment)
         self.assertNotIn("Done means", comment)
 
     def test_each_kind_of_block_says_what_to_fix_before_trying_again(self):
         ticket = loop.block_comment(4, "still failing after 5 rounds", 5, CFG)
-        self.assertIn("To try again, fix the ticket (usually the Done means), then take loop:blocked off", ticket)
+        self.assertIn("To try again, fix the ticket (usually the Done means), then take loop-blocked off", ticket)
         machine = loop.block_comment(4, "build failed (agent exit 1)", None, CFG, fix=loop.FIX_MACHINE)
         self.assertIn("To try again, fix what stopped it on the machine that ran it (its log is "
-                      ".loop/loop.log), then take loop:blocked off", machine)
+                      ".loop/loop.log), then take loop-blocked off", machine)
         self.assertNotIn("Done means", machine)
 
     def test_an_agent_that_fails_blocks_with_the_machine_to_fix_not_the_ticket(self):

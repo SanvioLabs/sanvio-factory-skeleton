@@ -32,7 +32,7 @@ needs a GitHub repo of its own that you can push to. Create an empty one, then:
 ```bash
 git clone https://github.com/SanvioLabs/sanvio-factory-skeleton.git my-factory && cd my-factory
 git remote set-url origin https://github.com/<you>/<your-factory>.git && git push -u origin main
-gh label create loop-ready && gh label create loop:blocked
+gh label create loop-ready && gh label create loop-blocked
 python3 scripts/check_setup.py
 ```
 
@@ -180,7 +180,7 @@ One issue is one turn of five steps:
 | Scale | On a pass, it opens a pull request that closes the issue. What went wrong goes to `.loop/lessons.md`, where the `learn` skill turns a repeated mistake into a rule |
 
 A round passes only when the tests pass **and** the reviewer says PASS. After
-`max_rounds` failures the issue is labelled `loop:blocked` and the loop moves
+`max_rounds` failures the issue is labelled `loop-blocked` and the loop moves
 on, unless `stop_on_block` is `true` (below). Everything a round produced is in
 `.loop/issue-N/`.
 
@@ -241,7 +241,7 @@ the hook unless you point it there, and the setting doesn't travel with a
 clone.
 
 **Stopping at a blocked issue.** With `"stop_on_block": true`, the loop takes
-no issue while any open issue carries `loop:blocked`, and logs one `WAIT` line
+no issue while any open issue carries `loop-blocked`, and logs one `WAIT` line
 naming it. Use it when your issues depend on each other, so a failure isn't
 built on. Take the label off once it's fixed, and the loop goes on.
 

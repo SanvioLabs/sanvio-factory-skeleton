@@ -14,7 +14,7 @@ One pass is one turn of the flywheel:
     Scale     on PASS open a pull request, note what went wrong, take the next one
 
 Build and Validate repeat up to max_rounds. Then the issue is labelled
-loop:blocked and the loop moves on without it.
+loop-blocked and the loop moves on without it.
 
 Watch it with:  tail -f .loop/loop.log
 The same state, for a tool to read, is in .loop/status.json: what's waiting, what each
@@ -56,7 +56,7 @@ DEFAULTS = {
     "test_command": "python3 -m unittest discover -s tests",
     "base": "main",
     "ready_label": "loop-ready",
-    "blocked_label": "loop:blocked",
+    "blocked_label": "loop-blocked",
     "max_rounds": 5,
     # Dollars one run of an issue may spend, summed over what its agents report as their cost. Checked
     # before each agent starts: once a run is over, the issue is blocked. It can go over by one agent's
