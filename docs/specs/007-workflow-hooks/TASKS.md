@@ -14,9 +14,10 @@ and the command that proves it. Test first in every task. Every task is in
 
 ## Phase 1: The runner in the factory
 
-- [ ] T001 Copy `scripts/hooks.py` and its tests from the skeleton commit #38 merges as; a test checks the copy is byte-identical to that commit's
+- [ ] T001 Copy `scripts/hooks.py` and its tests (without `OneRunner`, which checks the skeleton's own loop) from the skeleton at `b2d46ad`, after #41 marked the runner's two `shell=True` calls for Bandit; a test checks the copy's SHA-256
   - Requirements: REQ-017, AC-011
-  - Depends on: skeleton #38 merged
+  - Depends on: skeleton #38 and #41 merged
+  - Issue: SanvioLabs/sanvio-factory#1117, the two files placed by hand on its branch because the build agent can't fetch from GitHub
   - Verification: `python3 -m unittest tests.test_hooks`
 
 ## Phase 2: Invoke and finish, no hooks
@@ -24,6 +25,7 @@ and the command that proves it. Test first in every task. Every task is in
 - [ ] T002 `workflows.py invoke <name> --as <door> [--request <id>] [--parent <run>]`: the policy step as `show`, a run id, the caller and request id in the envelope, the request opened in `local-data/workflow-requests/<name>.json` under the workflow's lock
   - Requirements: REQ-001, REQ-003, REQ-004, AC-001
   - Depends on: T001
+  - Issue: SanvioLabs/sanvio-factory#1118 builds T002 to T006 together
   - Verification: `python3 -m unittest tests.test_workflows_script -k invoke`
 - [ ] T003 Dedupe: an open or finished request with the same id is refused, naming its run
   - Requirements: REQ-005, AC-002
@@ -63,7 +65,7 @@ and the command that proves it. Test first in every task. Every task is in
   - Requirements: REQ-014, AC-001
   - Depends on: T009
   - Verification: `python3 -m unittest tests.test_workflows_script -k skill`
-- [ ] T011 `due` calls `invoke` and `finish` around `run_agent`, with `during:request` and `during:invoke` beside it; the request id is the workflow, trigger and fired time
+- [ ] T011 `due` calls `invoke` and `finish` around `run_agent`, with `during:request` and `during:invoke` beside it; the request id is the workflow, trigger and fired time. It passes the run id to the agent (`/run-workflow <name> --as schedule --run <id>`), and `run-workflow` given `--run` skips its own `invoke`, so the inner call isn't refused as already open. `run_agent` judges the run by that run id's record line, not by any new line
   - Requirements: REQ-004, REQ-008, AC-002
   - Depends on: T009
   - Verification: `python3 -m unittest tests.test_workflows_script -k due`
