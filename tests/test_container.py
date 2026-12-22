@@ -78,6 +78,22 @@ class Image(unittest.TestCase):
         self.assertIn("https://example.com", text)
         self.assertIn("egress_allow", text)
 
+    def test_githubs_address_list_is_asked_for_again_when_a_request_is_refused(self):
+        """GitHub limits unsigned requests per address, and a shared CI runner's address runs out (2026-12-21)."""
+        text = (BOX / "init-firewall.sh").read_text(encoding="utf-8")
+        fetch = next(line for line in text.splitlines() if "https://api.github.com/meta" in line)
+        self.assertIn("--retry-all-errors", fetch)
+        self.assertRegex(fetch, r"--retry [1-9]")
+
+    def test_when_githubs_list_cant_be_read_its_hosts_are_allowed_by_name(self):
+        """Five refusals in a row on a CI runner (2026-12-21): the firewall still goes up, from DNS, and still
+        checks itself. Only the list's ranges are lost, never the check."""
+        text = (BOX / "init-firewall.sh").read_text(encoding="utf-8")
+        self.assertRegex(text, r"if ! ranges=\$\(")
+        for host in ("github.com", "api.github.com", "codeload.github.com", "objects.githubusercontent.com"):
+            self.assertRegex(text, r"GITHUB_HOSTS=\"[^\"]*\b{}\b".format(host.replace(".", r"\.")))
+        self.assertIn("https://api.github.com/zen", text)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -15,6 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import loop  # noqa: E402
+from adapters.repo import github  # noqa: E402 (the default tracker and code host, where the stand-in gh is patched in)
 
 CFG = dict(loop.DEFAULTS)
 EM_DASH = chr(0x2014)  # a code point, so this file passes its own check
@@ -38,8 +39,9 @@ class TestPureParts(unittest.TestCase):
         self.assertEqual(loop.findings(text), "Missing a test. / Header is wrong.")
 
     def test_pick_takes_the_lowest_ready_issue_you_may_take(self):
-        issues = [issue(9), issue(3, assignees=("sam",)), issue(5, labels=("loop-ready", "loop:blocked")),
-                  issue(4, labels=("bug",)), issue(7)]
+        issues = [github.as_item(i) for i in (issue(9), issue(3, assignees=("sam",)),
+                                              issue(5, labels=("loop-ready", "loop-blocked")),
+                                              issue(4, labels=("bug",)), issue(7))]
         self.assertEqual(loop.pick(issues, "pat", CFG)["number"], 7)
         self.assertEqual(loop.pick(issues, "sam", CFG)["number"], 3)
         self.assertEqual(loop.pick(issues, "pat", CFG, only=9)["number"], 9)
@@ -47,8 +49,9 @@ class TestPureParts(unittest.TestCase):
         self.assertIsNone(loop.pick([], "pat", CFG))
 
     def test_ready_lists_every_issue_the_loop_may_take_in_order(self):
-        issues = [issue(9), issue(3, assignees=("sam",)), issue(5, labels=("loop-ready", "loop:blocked")),
-                  issue(4, labels=("bug",)), issue(7)]
+        issues = [github.as_item(i) for i in (issue(9), issue(3, assignees=("sam",)),
+                                              issue(5, labels=("loop-ready", "loop-blocked")),
+                                              issue(4, labels=("bug",)), issue(7))]
         self.assertEqual([i["number"] for i in loop.ready(issues, "pat", CFG)], [7, 9])
         self.assertEqual([i["number"] for i in loop.ready(issues, "sam", CFG)], [3, 7, 9])
 
@@ -175,7 +178,7 @@ elif args[:2] == ["pr", "list"]:
     path = os.path.join(state, "open-prs")
     head = args[args.index("--head") + 1] if "--head" in args else ""
     heads = open(path).read().split() if os.path.exists(path) else []
-    print("1" if head in heads else "0")
+    print("https://example.test/pull/2" if head in heads else "")
 elif args[:2] == ["issue", "view"]:
     path = os.path.join(state, "issue-state")
     print(open(path).read().strip() if os.path.exists(path) else "OPEN")
@@ -227,7 +230,7 @@ class TestAPass(unittest.TestCase):
         (self.state / "issues.json").write_text(json.dumps([issue(12)]))
         (self.state / "verdict").write_text("PASS")
         os.environ["LOOP_TEST_STATE"] = str(self.state)
-        self.gh = mock.patch.object(loop, "GH", [sys.executable, str(bin_dir / "gh")])
+        self.gh = mock.patch.object(github, "GH", [sys.executable, str(bin_dir / "gh")])
         self.gh.start()
         # The stand-ins read and print UTF-8, as gh and claude do, whatever this machine's locale is.
         self.utf8 = mock.patch.dict(os.environ, {"PYTHONUTF8": "1"})
@@ -263,13 +266,13 @@ class TestAPass(unittest.TestCase):
     # -- stop_on_block (SPEC-005 REQ-006) --------------------------------
 
     def test_by_default_a_blocked_issue_doesnt_stop_the_next(self):
-        (self.state / "issues.json").write_text(json.dumps([issue(11, labels=("loop:blocked",)), issue(12)]))
+        (self.state / "issues.json").write_text(json.dumps([issue(11, labels=("loop-blocked",)), issue(12)]))
         self.assertEqual(self.go(), 0)
         self.assertIn("SCALE", [l.split()[2] for l in self.lines()])
 
     def test_with_stop_on_block_a_blocked_issue_stops_the_loop_taking_another(self):
         self.cfg["stop_on_block"] = True
-        (self.state / "issues.json").write_text(json.dumps([issue(11, labels=("loop:blocked",)), issue(12)]))
+        (self.state / "issues.json").write_text(json.dumps([issue(11, labels=("loop-blocked",)), issue(12)]))
         self.assertEqual(self.go(), 0)
         steps = [l.split()[2] for l in self.lines()]
         self.assertNotIn("SHAPE", steps)
@@ -297,7 +300,7 @@ class TestAPass(unittest.TestCase):
 
     def test_an_epic_waits_on_a_blocked_sub_issue_and_takes_nothing_after_it(self):
         (self.state / "issues.json").write_text(json.dumps([issue(12, title="The epic")]))
-        (self.state / "sub-12.json").write_text(json.dumps([self.sub(21, labels=("loop:blocked",)), self.sub(22)]))
+        (self.state / "sub-12.json").write_text(json.dumps([self.sub(21, labels=("loop-blocked",)), self.sub(22)]))
         self.go()
         self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
         self.assertTrue(any("epic #12 waits" in l and "#21 is blocked" in l for l in self.lines()), self.lines())
@@ -312,7 +315,7 @@ class TestAPass(unittest.TestCase):
 
     def test_a_waiting_epic_lets_the_next_ready_issue_go(self):
         (self.state / "issues.json").write_text(json.dumps([issue(12, title="The epic"), issue(13)]))
-        (self.state / "sub-12.json").write_text(json.dumps([self.sub(21, labels=("loop:blocked",))]))
+        (self.state / "sub-12.json").write_text(json.dumps([self.sub(21, labels=("loop-blocked",))]))
         self.go()
         self.assertTrue(any(l.startswith("pr create") and "loop/issue-13" in l for l in self.calls()), self.calls())
 
@@ -325,58 +328,341 @@ class TestAPass(unittest.TestCase):
         self.assertTrue(any("Every sub-issue is closed" in c for c in self.comments()), self.comments())
         self.assertFalse(any(c.startswith("pr create") for c in calls))
 
-    # -- metrics (SPEC-005 REQ-008, REQ-009) -------------------------------
+    # -- hooks (SPEC-006) --------------------------------------------------
 
-    def test_metrics_go_to_a_file_as_one_json_line_per_finished_issue(self):
-        out = Path(self.tmp.name) / "metrics.jsonl"
-        self.cfg["metrics"] = {"file": str(out)}
-        self.go()
-        records = [json.loads(l) for l in out.read_text().splitlines()]
-        self.assertEqual(len(records), 1)
-        record = records[0]
-        self.assertEqual((record["issue"], record["outcome"], record["rounds"], record["tests"], record["review"]),
-                         (12, "pr", 1, "passed", "PASS"))
-        self.assertEqual(record["pr"], "https://example.test/pull/1")
-        for key in ("time", "repo", "cost_usd", "minutes"):
-            self.assertIn(key, record)
-        self.assertNotIn("Add the thing", json.dumps(record))  # no title, body or agent output
+    def hook(self, at, body="", **settings):
+        """Add a hook that appends its event to events.jsonl, then runs body."""
+        script = Path(self.tmp.name) / "hook{}.py".format(len(self.cfg["hooks"]))
+        script.write_text("import json, os, subprocess, sys, time\n"
+                          "event = json.load(sys.stdin)\n"
+                          "with open({!r}, 'a') as out:\n    out.write(json.dumps(event) + chr(10))\n{}\n".format(
+                              str(self.state / "events.jsonl"), body))
+        self.cfg["hooks"] = self.cfg["hooks"] + [
+            dict({"at": at, "run": '"{}" "{}"'.format(sys.executable, script)}, **settings)]
 
-    def test_metrics_post_to_an_endpoint_with_the_token_from_the_environment(self):
-        import http.server, threading
-        got = []
+    def events(self, at=None):
+        path = self.state / "events.jsonl"
+        found = [json.loads(l) for l in path.read_text().splitlines()] if path.exists() else []
+        return [e for e in found if at in (None, e["at"])]
 
-        class Handler(http.server.BaseHTTPRequestHandler):
-            def do_POST(self):
-                body = self.rfile.read(int(self.headers["Content-Length"]))
-                got.append((self.headers.get("Authorization"), json.loads(body)))
-                self.send_response(204)
-                self.end_headers()
-
-            def log_message(self, *args):
-                pass
-
-        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        self.addCleanup(server.shutdown)
-        self.cfg["metrics"] = {"url": "http://127.0.0.1:{}/runs".format(server.server_port),
-                               "token_env": "LOOP_TEST_METRICS_TOKEN"}
-        with mock.patch.dict(os.environ, {"LOOP_TEST_METRICS_TOKEN": "t0k"}):
-            self.go()
-        self.assertEqual(len(got), 1)
-        self.assertEqual(got[0][0], "Bearer t0k")
-        self.assertEqual(got[0][1]["outcome"], "pr")
-        self.assertFalse(any("t0k" in l for l in self.lines()))
-
-    def test_a_dead_endpoint_logs_a_warning_and_the_run_goes_on(self):
-        self.cfg["metrics"] = {"url": "http://127.0.0.1:9/runs"}
+    def test_hooks_run_before_and_after_the_loop_and_every_step_in_order(self):
+        points = ["loop", "discover", "issue", "shape", "build", "validate", "scale"]
+        for point in points:
+            self.hook("pre:" + point)
+            self.hook("post:" + point)
         self.assertEqual(self.go(), 0)
-        self.assertTrue(any(" WARN " in l and "metrics" in l for l in self.lines()), self.lines())
+        self.assertEqual([e["at"] for e in self.events()], [
+            "pre:loop", "pre:discover", "post:discover", "pre:issue", "pre:shape", "post:shape", "pre:build",
+            "post:build", "pre:validate", "post:validate", "pre:scale", "post:scale", "post:issue", "post:loop"])
+        keys = {"v", "at", "time", "repo", "issue", "round", "outcome", "tests", "review", "cost_usd", "minutes", "pr",
+                "pr_closed_at", "folder", "checkout"}
+        for event in self.events():
+            self.assertEqual(set(event), keys, event["at"])
+            self.assertNotIn("Add the thing", json.dumps(event))  # no title
+            self.assertEqual(event["issue"], None if event["at"] in ("pre:loop", "pre:discover", "post:loop") else 12)
+        ended = self.events("post:issue")[0]
+        self.assertEqual((ended["outcome"], ended["round"], ended["tests"], ended["review"], ended["pr"]),
+                         ("pr", 1, "passed", "PASS", "https://example.test/pull/1"))
+        self.assertTrue(Path(ended["checkout"]).is_dir() and Path(ended["folder"]).is_dir())
+        self.assertIsNone(self.events("post:validate")[0]["outcome"])
+        self.assertEqual(self.events("post:loop")[0]["outcome"], "ended")
+
+    def test_a_failing_hook_warns_once_and_the_loop_goes_on(self):
+        self.hook("pre:build", "print('why it failed'); sys.exit(3)")
+        self.assertEqual(self.go(), 0)
+        warned = [l for l in self.lines() if " WARN " in l]
+        self.assertEqual(len(warned), 1, warned)
+        self.assertIn("pre:build hook failed (exit 3)", warned[0])
+        self.assertIn("why it failed", (self.work / ".loop" / "issue-12" / "hooks.txt").read_text())
         self.assertIn("SCALE", [l.split()[2] for l in self.lines()])
 
-    def test_metrics_refuse_a_url_that_isnt_https_or_this_machine(self):
-        self.cfg["metrics"] = {"url": "http://example.test/runs"}
+    def test_a_hook_past_its_timeout_is_ended_and_warned_about(self):
+        self.hook("post:shape", "time.sleep(60)", timeout=1)
+        began = time.time()
+        self.assertEqual(self.go(), 0)
+        self.assertLess(time.time() - began, 30)
+        self.assertTrue(any("post:shape hook failed (timed out)" in l for l in self.lines()))
+
+    def test_a_hook_that_may_block_stops_the_step_and_the_issue(self):
+        for at, never in (("pre:issue", "SHAPE"), ("pre:shape", "SHAPE"), ("pre:build", "BUILD"),
+                          ("pre:validate", "VALIDATE"), ("post:validate", "SCALE"), ("pre:scale", "SCALE")):
+            with self.subTest(at=at):
+                self.tearDown()
+                self.setUp()
+                self.hook(at, "sys.exit(1)", on_fail="block")
+                self.hook("post:issue")
+                self.go()
+                self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
+                self.assertNotIn(never, [l.split()[2] for l in self.lines()])
+                self.assertIn("the {} hook failed (exit 1)".format(at), self.comments()[-1])
+                self.assertNotIn("hook0.py", self.comments()[-1])  # the command stays on this machine
+                self.assertEqual(self.events("post:issue")[0]["outcome"], "blocked")
+
+    def test_a_blocking_hook_before_discover_or_the_loop_takes_no_issue(self):
+        for at, code in (("pre:discover", 0), ("pre:loop", 1)):
+            with self.subTest(at=at):
+                self.tearDown()
+                self.setUp()
+                self.hook(at, "sys.exit(1)", on_fail="block")
+                self.assertEqual(self.go(), code)
+                self.assertNotIn("DISCOVER", [l.split()[2] for l in self.lines()])
+                self.assertTrue(any("the {} hook failed".format(at) in l for l in self.lines()))
+                self.assertFalse((self.work / ".loop" / "lock").exists())
+
+    def test_a_during_hook_ends_with_its_step_and_so_does_what_it_started(self):
+        pids = self.state / "pids"
+        self.hook("during:validate",
+                  "kid = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+                  "open({!r}, 'w').write('{{}} {{}}'.format(os.getpid(), kid.pid))\ntime.sleep(120)".format(str(pids)))
+        wait = "import os, sys, time\nfor _ in range(200):\n    if os.path.exists({0!r}) and open({0!r}).read(): break\n" \
+               "    time.sleep(0.1)\nsys.exit(0 if os.path.exists('feature.txt') else 1)\n".format(str(pids))
+        (self.state / "wait.py").write_text(wait)
+        self.cfg["test_command"] = '"{}" "{}"'.format(sys.executable, self.state / "wait.py")
+        began = time.time()
+        self.assertEqual(self.go(), 0)
+        self.assertLess(time.time() - began, 60)
+        for pid in map(int, pids.read_text().split()):
+            for _ in range(50):
+                if not loop.pid_alive(pid):
+                    break
+                time.sleep(0.1)
+            self.assertFalse(loop.pid_alive(pid), pid)
+        self.assertEqual(list((self.work / ".loop").glob("child*")), [])
+        self.assertFalse(any(" WARN " in l for l in self.lines()), self.lines())
+
+    def test_every_starts_a_during_hook_again_with_the_loop_as_it_is_now(self):
+        self.hook("during:loop", every=0.2)
+        self.hook("during:issue", "sys.exit(1)", every=0.2)
+        self.cfg["test_command"] = '"{}" -c "import time; time.sleep(3)"'.format(sys.executable)
+        self.assertEqual(self.go(), 0)
+        self.assertGreater(len(self.events("during:loop")), 2)
+        self.assertGreater(len(self.events("during:issue")), 2)
+        self.assertEqual(self.events("during:issue")[-1]["round"], 1)
+        self.assertEqual(len([l for l in self.lines() if " WARN " in l]), 1)  # said once, not on every repeat
+
+    def test_post_issue_doesnt_run_for_an_issue_that_was_stopped(self):
+        self.hook("post:issue")
+        self.hook("post:shape", "open({!r}, 'w').close()".format(str(self.work / ".loop" / "STOP")))
+        self.go()
+        self.assertEqual(self.status()["issues"][0]["state"], "stopped")
+        self.assertEqual(self.events("post:issue"), [])
+
+    def test_an_edit_a_hook_makes_to_the_checkout_is_never_tested_or_pushed(self):
+        self.hook("pre:validate", "open(os.path.join(event['checkout'], 'extra.txt'), 'w').close()")
+        self.cfg["test_command"] = '"{}" -c "import os, sys; sys.exit(os.path.exists(\'extra.txt\'))"'.format(sys.executable)
+        self.assertEqual(self.go(), 0)
+        self.assertTrue(any("a hook edited files; discarded" in l for l in self.lines()), self.lines())
+        self.assertEqual(self.status()["issues"][0]["tests"], "passed")
+
+    def pr_events(self, pr_state, ticks=1, before=None):
+        """What post:issue and post:pr saw: issue 12's pull request opens, then tidy() runs, ticks times."""
+        self.hook("post:issue")
+        self.hook("post:pr")
+        _, tree, tip = self.opened()
+        if before:
+            before(tree)
+        (self.state / "pr-state").write_text(pr_state.format(tip))
+        with contextlib.redirect_stdout(io.StringIO()):
+            for _ in range(ticks):
+                loop.Loop(self.work, self.cfg).tidy()
+        return self.events()
+
+    def test_a_merged_or_closed_pull_request_runs_post_pr_once(self):
+        for state in ("MERGED", "CLOSED"):
+            with self.subTest(state=state):
+                self.tearDown()
+                self.setUp()
+                opened, ended = self.pr_events(state + " {} 2026-12-22T09:00:00Z", ticks=2)
+                self.assertEqual((opened["outcome"], opened["pr_closed_at"]), ("pr", None))
+                self.assertEqual((ended["outcome"], ended["pr_closed_at"]), (state.lower(), "2026-12-22T09:00:00Z"))
+                for key in ("repo", "issue", "round", "cost_usd", "minutes", "tests", "review", "pr"):
+                    self.assertEqual(ended[key], opened[key], key)  # minutes too: the time it took, not the wait
+
+    def test_post_pr_runs_once_while_a_merged_ones_checkout_is_kept(self):
+        events = self.pr_events("MERGED {} 2026-12-22T09:00:00Z", ticks=3,
+                                before=lambda tree: (tree / "mine.txt").write_text("a person's edit"))
+        self.assertEqual([e["outcome"] for e in events], ["pr", "merged"])
+
+    def test_an_open_pull_request_doesnt_run_post_pr(self):
+        self.assertEqual([e["outcome"] for e in self.pr_events("OPEN {} null")], ["pr"])
+
+    def test_a_malformed_hook_stops_the_loop_before_it_starts_and_is_named(self):
+        good = {"at": "pre:build", "run": "true"}
+        for bad in ("true", {"at": "pre:build"}, {"run": "true"}, dict(good, at="pre:pr"), dict(good, at="around:build"),
+                    dict(good, at="pre:lunch"), dict(good, run=" "), dict(good, command="true"), dict(good, timeout=0),
+                    dict(good, timeout=True), dict(good, every=5), dict(good, on_fail="stop"),
+                    dict(good, at="post:build", on_fail="block"), dict(good, at="during:build", on_fail="block")):
+            with self.subTest(hook=bad):
+                self.cfg["hooks"] = [good, bad]
+                self.assertEqual(self.go(), 1)
+                self.assertIn("hooks entry 2", self.lines()[-1])
+        self.cfg["hooks"] = good
         self.assertEqual(self.go(), 1)
-        self.assertIn("metrics", self.lines()[-1])
+        self.assertIn("hooks isn't a list", self.lines()[-1])
+
+    def test_the_old_metrics_setting_is_refused_with_the_hooks_that_replace_it(self):
+        self.cfg["metrics"] = {"url": "https://example.test/runs", "token_env": "METRICS_TOKEN"}
+        self.assertEqual(self.go(), 1)
+        said = self.lines()[-1]
+        entries = json.loads(said[said.index("["):said.rindex("]") + 1])
+        self.assertEqual([e["at"] for e in entries], ["post:issue", "post:pr"])
+        self.assertEqual(entries[0]["run"],
+                         "python3 scripts/export.py --url https://example.test/runs --token-env METRICS_TOKEN")
+        self.assertIsNone(loop.hooks_problem({"hooks": entries}))
+
+    def test_the_gateways_entries_dont_stop_the_loop_and_never_run_in_it(self):
+        """SPEC-007 REQ-018: an entry with "for" is the gateway's, whatever its at, and the loop leaves it alone."""
+        self.hook("pre:build")
+        self.hook("pre:draft", for_="workflows")
+        self.cfg["hooks"][-1]["for"] = self.cfg["hooks"][-1].pop("for_")
+        self.assertEqual(self.go(), 0)
+        self.assertEqual([e["at"] for e in self.events()], ["pre:build"])
+
+    def test_a_malformed_hook_after_a_gateway_entry_is_named_by_its_place_in_loop_json(self):
+        self.cfg["hooks"] = [{"at": "pre:draft", "run": "true", "for": "workflows"}, {"at": "pre:lunch", "run": "true"}]
+        self.assertEqual(self.go(), 1)
+        self.assertIn("hooks entry 2", self.lines()[-1])
+
+    def test_a_dry_run_lists_only_the_loops_own_hooks(self):
+        self.hook("pre:loop")
+        self.cfg["hooks"].append({"at": "pre:draft", "run": "true", "for": "workflows"})
+        self.go(dry_run=True)
+        self.assertEqual(len([l for l in self.lines() if " HOOK would run at " in l]), 1)
+
+    # -- another tracker and code host (SPEC-008 AC-004) ---------------------
+
+    BOARD = """
+import json, os
+from adapters.repo import Tracker, CodeHost, item
+
+STATE = os.environ["LOOP_TEST_STATE"]
+
+
+def note(*args):
+    with open(os.path.join(STATE, "board-calls.jsonl"), "a") as out:
+        out.write(json.dumps(args) + chr(10))
+
+
+def items():
+    return {d["id"]: d for d in json.load(open(os.path.join(STATE, "board.json")))}
+
+
+def as_item(d):
+    return item(d["id"], d["title"], d["body"], d["tags"], d["who"], d["state"])
+
+
+class Tracker(Tracker):
+    has_fields = True
+
+    def me(self): return "pat"
+    def ready(self): return [as_item(d) for d in items().values() if self.cfg["ready_label"] in d["tags"]]
+    def blocked(self): return [as_item(d) for d in items().values() if self.cfg["blocked_label"] in d["tags"]]
+    def children(self, number): return [as_item(items()[c]) for c in items()[number].get("children", [])]
+    def state(self, number): return items()[number]["state"]
+    def mark(self, number, add=(), remove=()): note("mark", number, list(add), list(remove))
+    def comment(self, number, text): note("comment", number, text)
+    def fields(self, number): return {"Custom.AcceptanceNotes": "Opens on the board for " + str(number)}
+
+
+class CodeHost(CodeHost):
+    def open_pr(self, branch): return None
+    def pr_state(self, link): return ("open", "abc", None)
+    def protection(self, base): return (True, 1)
+
+    def create_pr(self, base, branch, title, body, item):
+        note("create_pr", base, branch, title, item["number"])
+        return "https://boards.example.test/pr/7"
+"""
+
+    def test_another_tracker_and_code_host_drive_the_loop_with_no_gh_at_all(self):
+        folder = Path(self.tmp.name) / "adapters"
+        (folder / "repo").mkdir(parents=True)
+        (folder / "repo" / "board.py").write_text(self.BOARD, encoding="utf-8")
+        patch = mock.patch.object(loop.adapters, "FOLDER", folder)
+        patch.start()
+        self.addCleanup(patch.stop)
+        card = {"body": "Do it", "tags": [], "who": [], "state": "open"}
+        (self.state / "board.json").write_text(json.dumps([
+            dict(card, id=30, title="The feature", tags=["loop-ready"], children=[31, 33, 32]),
+            dict(card, id=31, title="First", state="closed"), dict(card, id=33, title="Second"),
+            dict(card, id=32, title="Third")]))
+        self.cfg.update(tracker="board", code_host="board", fields=["Custom.AcceptanceNotes"])
+        self.assertEqual(self.go(), 0)
+        said = [json.loads(line) for line in (self.state / "board-calls.jsonl").read_text().splitlines()]
+        self.assertIn(["create_pr", "main", "loop/issue-33", "Second (#33)", 33], said)
+        self.assertIn(["mark", 33, [], ["loop-ready"]], said)
+        self.assertTrue(any(c[0] == "comment" and c[1] == 33 and "boards.example.test/pr/7" in c[2] for c in said))
+        ticket = (self.work / ".loop" / "issue-33" / "ticket.md").read_text()
+        self.assertIn("Opens on the board for 33", ticket)
+        self.assertFalse((self.state / "gh-calls").exists())
+
+    # -- fields (SPEC-008 REQ-007) ------------------------------------------
+
+    def with_fields(self, found=None, fails=False):
+        """The GitHub tracker, standing in for one with custom fields."""
+        class FieldTracker(github.Tracker):
+            has_fields = True
+
+            def fields(self, number):
+                if fails:
+                    raise loop.adapters.AdapterError("read #{}'s fields".format(number), "board", "HTTP 500")
+                return dict(found or {})
+        patch = mock.patch.object(github, "Tracker", FieldTracker)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_chosen_fields_join_the_ticket_under_the_trackers_heading_and_never_a_command_line(self):
+        self.with_fields({"Custom.AcceptanceNotes": "Signs in with SSO\nand lands on the board",
+                          "Custom.Secret": "not chosen", "Custom.Empty": " "})
+        self.cfg["fields"] = ["Custom.AcceptanceNotes", "Custom.Empty", "Custom.Missing"]
+        (self.state / "record-prompts").write_text("")
+        self.assertEqual(self.go(), 0)
+        ticket = (self.work / ".loop" / "issue-12" / "ticket.md").read_text()
+        self.assertIn("## Fields from the tracker", ticket)
+        self.assertIn("### Custom.AcceptanceNotes\n\nSigns in with SSO\nand lands on the board", ticket)
+        self.assertNotIn("not chosen", ticket)
+        self.assertNotIn("Custom.Empty", ticket)
+        self.assertNotIn("Custom.Missing", ticket)
+        self.assertIn("Signs in with SSO", self.prompts()[0])
+        self.assertNotIn("Signs in with SSO", (self.state / "gh-calls").read_text())
+
+    def test_fields_that_cant_be_read_block_the_issue_without_quoting_them(self):
+        self.with_fields(fails=True)
+        self.cfg["fields"] = ["Custom.AcceptanceNotes"]
+        self.go()
+        self.assertEqual(self.status()["issues"][0]["state"], "blocked")
+        self.assertIn("could not read the ticket's fields: HTTP 500", "\n".join(self.lines()))
+
+    def test_fields_with_a_tracker_that_has_none_stop_the_loop_before_it_starts(self):
+        self.cfg["fields"] = ["Custom.AcceptanceNotes"]
+        self.assertEqual(self.go(), 1)
+        self.assertIn("the github tracker has none", self.lines()[-1])
+        self.assertFalse((self.work / ".loop" / "issue-12").exists())
+
+    def test_fields_that_arent_a_list_of_names_stop_the_loop(self):
+        self.with_fields()
+        for bad in ("Custom.AcceptanceNotes", [""], [3], {"a": 1}):
+            with self.subTest(fields=bad):
+                self.cfg["fields"] = bad
+                self.assertEqual(self.go(), 1)
+                self.assertIn("fields in loop.json must be a list of field names", self.lines()[-1])
+
+    def test_a_dry_run_lists_the_hooks_and_runs_none(self):
+        self.hook("pre:loop")
+        self.hook("post:issue")
+        self.go(dry_run=True)
+        self.assertEqual(self.events(), [])
+        self.assertEqual(len([l for l in self.lines() if " HOOK would run at " in l]), 2)
+
+    def test_a_during_hook_a_killed_run_left_running_is_ended_by_the_next(self):
+        runner = loop.Loop(self.work, self.cfg)
+        left = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], **loop.own_group())
+        self.addCleanup(left.wait)
+        runner.record_child(runner.dir / "child-build-0", left.pid, "hook", "x", self.work, True, 12)
+        with contextlib.redirect_stdout(io.StringIO()):
+            runner.recover()
+        self.assertIsNotNone(left.wait(timeout=10))
+        self.assertFalse((runner.dir / "child-build-0").exists())
 
     def test_a_state_folder_of_its_own_holds_the_log_status_lock_and_issue_folders(self):
         """SPEC-004 REQ-001: a loop given a state folder keeps everything there and writes no .loop/ in the repo."""
@@ -487,9 +773,9 @@ class TestAPass(unittest.TestCase):
         comments = self.comments()
         self.assertEqual(len(comments), 1)
         self.assertIn("after 2 rounds: still failing after 2 rounds", comments[0])
-        self.assertIn("take loop:blocked off and put loop-ready back", comments[0])
+        self.assertIn("take loop-blocked off and put loop-ready back", comments[0])
         calls = self.calls()
-        self.assertLess(calls.index("issue edit 12 --add-label loop:blocked"),
+        self.assertLess(calls.index("issue edit 12 --add-label loop-blocked"),
                         next(i for i, c in enumerate(calls) if c.startswith("issue comment 12")))
 
     def test_a_comment_that_fails_is_logged_and_the_pull_request_stands(self):
@@ -508,7 +794,7 @@ class TestAPass(unittest.TestCase):
         self.assertEqual(steps[-1], "BLOCKED")
         calls = self.calls()
         remove = calls.index("issue edit 12 --remove-label loop-ready")
-        add = calls.index("issue edit 12 --add-label loop:blocked")
+        add = calls.index("issue edit 12 --add-label loop-blocked")
         self.assertLess(remove, add)
         self.assertFalse(any(c.startswith("pr create") for c in calls))
         lesson = (self.work / ".loop" / "lessons.md").read_text()
@@ -658,21 +944,21 @@ class TestAPass(unittest.TestCase):
         calls = self.calls()
         self.assertFalse(any(c.startswith("pr create") for c in calls))
         self.assertLess(calls.index("issue edit 12 --remove-label loop-ready"),
-                        calls.index("issue edit 12 --add-label loop:blocked"))
+                        calls.index("issue edit 12 --add-label loop-blocked"))
         row = self.status()["issues"][0]
         self.assertEqual((row["state"], row["cost_usd"]), ("blocked", 1.2))
         self.assertFalse((self.work / ".loop" / "issue-12" / "review.md").exists())
         comment = self.comments()[-1]
         self.assertIn("To try again, raise max_issue_cost_usd in loop.json, or split the issue so one run "
-                      "spends less, then take loop:blocked off and put loop-ready back.", comment)
+                      "spends less, then take loop-blocked off and put loop-ready back.", comment)
         self.assertNotIn("Done means", comment)
 
     def test_each_kind_of_block_says_what_to_fix_before_trying_again(self):
         ticket = loop.block_comment(4, "still failing after 5 rounds", 5, CFG)
-        self.assertIn("To try again, fix the ticket (usually the Done means), then take loop:blocked off", ticket)
+        self.assertIn("To try again, fix the ticket (usually the Done means), then take loop-blocked off", ticket)
         machine = loop.block_comment(4, "build failed (agent exit 1)", None, CFG, fix=loop.FIX_MACHINE)
         self.assertIn("To try again, fix what stopped it on the machine that ran it (its log is "
-                      ".loop/loop.log), then take loop:blocked off", machine)
+                      ".loop/loop.log), then take loop-blocked off", machine)
         self.assertNotIn("Done means", machine)
 
     def test_an_agent_that_fails_blocks_with_the_machine_to_fix_not_the_ticket(self):

@@ -29,10 +29,17 @@ iptables -F OUTPUT
 ipset destroy allowed 2>/dev/null || true
 ipset create allowed hash:net
 
-# GitHub publishes its address ranges; take the ones git, the API and the web use.
-curl -fsS --max-time 20 https://api.github.com/meta \
-  | python3 -c 'import json, sys; m = json.load(sys.stdin); print("\n".join(sorted({c for k in ("web", "api", "git") for c in m.get(k, []) if ":" not in c})))' \
-  | while read -r cidr; do ipset add allowed "$cidr" -exist; done
+# GitHub publishes its address ranges; take the ones git, the API and the web use. GitHub limits unsigned requests
+# per address, and a shared address, such as a CI runner's, can run out for an hour. Then its hosts are allowed by
+# name instead, like the agent's, and the check at the end still proves GitHub answers.
+GITHUB_HOSTS="github.com api.github.com codeload.github.com objects.githubusercontent.com raw.githubusercontent.com uploads.github.com"
+if ! ranges=$(curl -fsS --max-time 20 --retry 2 --retry-all-errors --retry-delay 5 https://api.github.com/meta \
+  | python3 -c 'import json, sys; m = json.load(sys.stdin); print("\n".join(sorted({c for k in ("web", "api", "git") for c in m.get(k, []) if ":" not in c})))'); then
+  echo "init-firewall: GitHub's address list couldn't be read; allowing its hosts by name instead" >&2
+  HOSTS="$HOSTS $GITHUB_HOSTS"
+  ranges=""
+fi
+for cidr in $ranges; do ipset add allowed "$cidr" -exist; done
 
 for host in $HOSTS $EXTRA; do
   ips=$(dig +short A "$host" | grep -E '^[0-9.]+$' || true)

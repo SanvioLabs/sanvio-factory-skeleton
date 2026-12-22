@@ -7,6 +7,116 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-21 · The loop talks to a tracker and a code host, not to GitHub
+
+The loop reaches its work and its pull requests only through
+[`scripts/adapters/repo/`](scripts/adapters/repo/): `loop.json`'s `tracker` and `code_host`, both
+`github` by default, so a GitHub factory works as before. An extension can
+add another, such as Azure DevOps. `fields` names custom fields a tracker
+holds to add to the ticket. `check_setup.py` checks the adapters, their tools
+and the base branch's protection through them (SPEC-008 Phase 1).
+
+Files: `scripts/adapters/__init__.py`, `scripts/adapters/repo/__init__.py`,
+`scripts/adapters/repo/github.py`,
+`scripts/loop.py`, `scripts/check_setup.py`, `scripts/extensions.py`,
+`tests/test_adapters.py`, `tests/test_loop.py`, `tests/test_check_setup.py`,
+`README.md`, `scripts/README.md`.
+
+**Do:** take `scripts/adapters/` with `loop.py`; the loop doesn't start without
+it. A test or extension that patched `loop.GH` patches `adapters.repo.github.GH`
+now.
+## 2026-12-21 · The container starts when GitHub won't give its address list
+
+GitHub limits unsigned requests per address, so on a busy shared address,
+such as a CI runner's, the firewall couldn't read GitHub's address list and
+the container wouldn't start. It now asks twice more, and if GitHub still
+refuses, allows GitHub's hosts by name, as it does the agent's. The check
+that GitHub answers and other hosts don't still runs.
+
+Files: `.devcontainer/init-firewall.sh`, `tests/test_container.py`.
+
+**Do:** nothing. Rebuild the image to take it.
+
+## 2026-12-21 · The blocked label is loop-blocked
+
+The loop's blocked label is now `loop-blocked`, to match `loop-ready`.
+`blocked_label` in `loop.json` still sets it to anything you like.
+
+Files: `scripts/loop.py`, `README.md`, `skills/loop-control/SKILL.md`,
+`tests/test_loop.py`.
+
+**Do:** rename the label on each repo the loop works, which keeps it on every
+issue that has it: `gh label edit loop:blocked --name loop-blocked`. Or keep
+the old name by setting `"blocked_label": "loop:blocked"` in `loop.json`.
+
+## 2026-12-21 · Hooks around every call through the gateway
+
+`hooks` entries marked `"for": "<caller>"` (or `"<caller>/<job>"`) now run
+around calls through [`scripts/gateway.py`](scripts/gateway.py): before a hand-off, before the
+request and the run, before and after each of the caller's own steps, at the
+end, and beside a process the caller starts. A `pre:` hook with
+`"on_fail": "block"` stops the call, recorded as refused there. The loop skips
+those entries, and names a bad one of its own by its place in `loop.json`
+(SPEC-007 T002, T003).
+
+Files: `scripts/gateway.py`, `scripts/loop.py`, `tests/test_gateway.py`,
+`tests/test_loop.py`, `README.md`.
+
+**Do:** nothing.
+
+## 2026-12-21 · One way in and out for every job a caller runs
+
+[`scripts/gateway.py`](scripts/gateway.py) opens and closes each call to run a named job, whichever
+way it started: chat, the loop, a schedule or another job. `invoke` refuses a
+request already open or finished, the caller's own refusals, and a second open
+run of the same job, and closes one left open past its timeout as `abandoned`.
+`finish` closes it. Every call leaves exactly one line in
+`.loop/calls/<job>.jsonl`. It's core, knows no caller, and nothing uses it yet:
+the workflows extension is its first caller, and hooks around a call come next
+(SPEC-007).
+
+Files: `scripts/gateway.py`, `tests/test_gateway.py`, `scripts/extensions.py`,
+`scripts/README.md`, `README.md`.
+
+**Do:** nothing.
+
+## 2026-12-21 · Your own commands before, during and after the loop and each step
+
+`hooks` in `loop.json` runs your commands at any point of the flywheel without
+editing `scripts/loop.py`: `pre`, `during` or `post`, then `loop`, `discover`,
+`issue`, `shape`, `build`, `validate` or `scale`, and `post:pr` once a pull
+request is merged or closed. Each gets one JSON event on stdin. A failure is a
+`WARN`, or, with `"on_fail": "block"`, stops the step, so a scan can hold back
+a pull request (SPEC-006). The runner is a module of its own,
+[`scripts/hooks.py`](scripts/hooks.py), which the loop imports.
+
+Metrics are the first hook: [`scripts/export.py`](scripts/export.py) sends the event to a file or an
+endpoint, and the `metrics` setting is gone from the loop.
+
+Files: `scripts/loop.py`, `scripts/hooks.py`, `scripts/export.py`,
+`scripts/extensions.py`, `scripts/README.md`, `tests/test_loop.py`,
+`tests/test_hooks.py`, `tests/test_export.py`, `README.md`,
+`docs/specs/005-team-run/SPEC.md`, `docs/specs/006-loop-hooks/SPEC.md`.
+
+**Do:** if your `loop.json` has `metrics`, the loop won't start. The error
+prints the two `hooks` entries that do the same: paste them in and take
+`metrics` out.
+
+## 2026-12-21 · Metrics say when a pull request is merged or closed
+
+With `metrics` on, the loop sends a second record for an issue once its pull
+request is merged or closed: the same numbers, with `outcome` `merged` or
+`closed` and GitHub's time for it in `pr_closed_at`. Every record now has that
+key, `null` until then. So the metrics show what was accepted, not only what
+was opened. It's sent once, when the loop next looks, so a merge made while no
+loop runs is recorded at the next run (SPEC-005).
+
+Files: `scripts/loop.py`, `tests/test_loop.py`, `README.md`,
+`docs/specs/005-team-run/SPEC.md`.
+
+**Do:** if you add up records, leave out the `merged` and `closed` ones, or
+each accepted issue counts twice.
+
 ## 2026-12-21 · The container, fixed for a real Windows folder
 
 Three things found by running it on Docker Desktop for Windows:

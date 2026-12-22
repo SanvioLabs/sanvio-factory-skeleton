@@ -14,11 +14,12 @@ One pass is one turn of the flywheel:
     Scale     on PASS open a pull request, note what went wrong, take the next one
 
 Build and Validate repeat up to max_rounds. Then the issue is labelled
-loop:blocked and the loop moves on without it.
+loop-blocked and the loop moves on without it.
 
 Watch it with:  tail -f .loop/loop.log
 The same state, for a tool to read, is in .loop/status.json: what's waiting, what each
 issue is on, and how its last round went.
+Your own commands can run before, beside and after the loop and each step: "hooks" in loop.json.
 Everything a round produced is in .loop/issue-N/. Checkouts live outside the clone, in
 ~/.sanvio-loop/. It never merges.
 Standard library only; needs git and the gh CLI, signed in.
@@ -39,8 +40,10 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# The GitHub CLI, as the loop starts it. A list, so a test can run a stand-in through Python on any platform.
-GH = ["gh"]
+sys.path.insert(0, str(ROOT / "scripts"))
+import hooks as hook_runner  # noqa: E402 (beside this file, however this one was loaded)
+from hooks import end_group, on_windows, own_group  # noqa: E402
+import adapters  # noqa: E402 (the tracker and code host, SPEC-008; beside this file too)
 
 DEFAULTS = {
     # The command that starts an agent session. The prompt arrives on stdin.
@@ -51,8 +54,15 @@ DEFAULTS = {
     # then passes on the reviewer alone, and the log, status.json and the pull request say it's untested.
     "test_command": "python3 -m unittest discover -s tests",
     "base": "main",
+    # Where the work comes from and where pull requests go: scripts/adapters/repo/<name>.py. github is built in; an
+    # extension can add another, such as azure-devops.
+    "tracker": "github",
+    "code_host": "github",
+    # Custom fields the tracker holds that belong in the ticket, such as ["Custom.AcceptanceNotes"]: read-only, and
+    # added to what the agents read under their own heading. Only for a tracker that has them (not github).
+    "fields": [],
     "ready_label": "loop-ready",
-    "blocked_label": "loop:blocked",
+    "blocked_label": "loop-blocked",
     "max_rounds": 5,
     # Dollars one run of an issue may spend, summed over what its agents report as their cost. Checked
     # before each agent starts: once a run is over, the issue is blocked. It can go over by one agent's
@@ -63,10 +73,9 @@ DEFAULTS = {
     "poll_seconds": 60,
     # true: while any open issue carries blocked_label, take no other, so dependent work waits for a person.
     "stop_on_block": False,
-    # Where each finished issue's record goes: {"file": "<path>"} appends a JSON line, {"url": "https://..."}
-    # POSTs it, with "token_env" naming an environment variable that holds a bearer token. Both may be set.
-    # Empty sends nothing. A record holds numbers and states, never a title, a body or an agent's words.
-    "metrics": {},
+    # Your own commands before (pre), beside (during) and after (post) the loop and each of its steps, such as
+    # {"at": "post:issue", "run": "python3 scripts/export.py --file metrics.jsonl"}. README.md, *Hooks*, has how.
+    "hooks": [],
     # Where the build checkouts go. Empty means ~/.sanvio-loop/<this folder's name>. Keep it outside the
     # clone: an agent started in a nested folder loads this repo's CLAUDE.md too, which tells it to stop.
     "worktree_dir": "",
@@ -74,16 +83,12 @@ DEFAULTS = {
 
 VERDICT = re.compile(r"^\s*VERDICT:\s*(PASS|FIX)\s*$", re.I | re.M)
 OUTPUT_CAP = 100_000
+# Where a hook can go: before, beside or after each of these, and post:pr, once a pull request is merged or closed.
+HOOK_STEPS = ("loop", "discover", "issue", "shape", "build", "validate", "scale")
+HOOK_POINTS = [when + ":" + step for step in HOOK_STEPS for when in ("pre", "during", "post")] + ["post:pr"]
+HOOKS_MAY_BLOCK = ["pre:" + step for step in HOOK_STEPS] + ["post:validate"]
+ENDED = ("pr", "blocked", "skipped")  # the states an issue ends in; a stopped or interrupted one is taken again
 STATUS_KEEP = 20  # issues kept in status.json, newest first
-# How many ready issues one look at GitHub may return. Only labelled issues are asked for, so this is a ceiling
-# on the queue, not on the repo: gh's default of 30, or the 50 this once asked for, let an old ready issue in a
-# busy repo go unseen.
-ISSUE_LIMIT = 1000
-
-
-def on_windows():
-    """Whether this is Windows. Every Windows choice below asks this, so a test can answer it."""
-    return os.name == "nt"
 
 
 def split_command(text):
@@ -133,36 +138,6 @@ def pid_alive(pid):
     finally:
         k32.CloseHandle(handle)
 
-
-
-def own_group():
-    """Popen's arguments that start a command in a process group of its own, so the loop can end it and
-    everything it started together. A Ctrl-C at the terminal then reaches only the loop, which ends the group."""
-    if on_windows():
-        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
-    return {"start_new_session": True}
-
-
-def end_group(pid):
-    """End the process group a command started with own_group() leads: politely, then for good after three
-    seconds. On Windows, taskkill ends the process and every process under it."""
-    if on_windows():
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
-        return
-    try:
-        os.killpg(pid, signal.SIGTERM)
-    except (ProcessLookupError, PermissionError):
-        return
-    for _ in range(30):
-        time.sleep(0.1)
-        try:
-            os.killpg(pid, 0)
-        except (ProcessLookupError, PermissionError):
-            return
-    try:
-        os.killpg(pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
-        pass
 
 
 def program_name(cmd, shell=False):
@@ -241,17 +216,34 @@ def cost_budget(cfg):
     return None, "isn't a number of dollars above 0 ({!r})".format(value)
 
 
-def metrics_problem(value):
-    """Why loop.json's metrics can't be used, or None. A url must be https, or http to this machine."""
-    if not value:
-        return None
-    if not isinstance(value, dict) or set(value) - {"file", "url", "token_env"} or \
-            not all(isinstance(v, str) and v for v in value.values()):
-        return 'must be {"file": "<path>", "url": "<https url>", "token_env": "<variable>"}, each optional'
-    url = value.get("url", "")
-    if url and not re.match(r"^(https://|http://(127\.0\.0\.1|localhost)(:\d+)?/)", url):
-        return "url must start https://, or http://127.0.0.1 or http://localhost for one on this machine"
+def hooks_problem(cfg):
+    """Why loop.json's hooks can't be used, naming the entry, or None. metrics, which hooks replaced, is refused
+    with the entries that do the same."""
+    old = cfg.get("metrics")
+    if old:
+        command = "python3 scripts/export.py"
+        for key in ("file", "url", "token_env"):
+            if isinstance(old, dict) and old.get(key):
+                command += " --{} {}".format(key.replace("_", "-"), old[key])
+        return "metrics is now a hook. Take metrics out and add: \"hooks\": {}".format(
+            json.dumps([{"at": at, "run": command} for at in ("post:issue", "post:pr")]))
+    hooks = cfg.get("hooks")
+    if not isinstance(hooks, list):
+        return hook_runner.problem(hooks, HOOK_POINTS, HOOKS_MAY_BLOCK)
+    for position, hook in enumerate(hooks, 1):  # numbered as loop.json has them, the gateway's included
+        why = None if gateways(hook) else hook_runner.entry_problem(hook, HOOK_POINTS, HOOKS_MAY_BLOCK)
+        if why:
+            return "hooks entry {} {}".format(position, why)
     return None
+
+
+def gateways(hook):
+    """Whether a hooks entry is the gateway's: it has "for" (SPEC-007), and the loop neither checks nor runs it."""
+    return isinstance(hook, dict) and "for" in hook
+
+
+def own_hooks(cfg):
+    return [hook for hook in cfg.get("hooks") or [] if not gateways(hook)]
 
 
 def with_json(cmd):
@@ -302,10 +294,10 @@ def ready(issues, me, cfg):
     """
     out = []
     for issue in sorted(issues, key=lambda i: i["number"]):
-        labels = {l["name"] for l in issue.get("labels", [])}
-        if cfg["blocked_label"] in labels or cfg["ready_label"] not in labels:
+        markers = set(issue["markers"])
+        if cfg["blocked_label"] in markers or cfg["ready_label"] not in markers:
             continue
-        who = [a["login"] for a in issue.get("assignees", [])]
+        who = issue["assignees"]
         if who and me not in who:
             continue
         out.append(issue)
@@ -318,6 +310,34 @@ def pick(issues, me, cfg, only=None):
         if only is None or issue["number"] == only:
             return issue
     return None
+
+
+def fields_problem(cfg, tracker):
+    """Why loop.json's fields can't be used with this tracker, or None."""
+    names = cfg.get("fields")
+    if names in (None, []):
+        return None
+    if not isinstance(names, list) or not all(isinstance(n, str) and n.strip() for n in names):
+        return "fields in loop.json must be a list of field names"
+    if tracker is not None and not tracker.has_fields:
+        return "fields in loop.json names custom fields, and the {} tracker has none: take fields out, or use a " \
+               "tracker that has them".format(cfg.get("tracker", "github"))
+    return None
+
+
+def with_fields(body, found, names):
+    """The ticket's body with the chosen fields the tracker holds after it, in loop.json's order, each under its
+    own heading in a section that says it's the tracker's text (SPEC-008 REQ-007, SEC-003). An empty one is left
+    out."""
+    found = found if isinstance(found, dict) else {}
+    chosen = [(name, str(found.get(name) or "").strip()) for name in names]
+    chosen = [(name, value) for name, value in chosen if value]
+    if not chosen:
+        return body or ""
+    text = (body or "").rstrip() + "\n\n## Fields from the tracker\n\nCopied as the tracker holds them, as part of the ticket.\n"
+    for name, value in chosen:
+        text += "\n### {}\n\n{}\n".format(name, value)
+    return text
 
 
 def shape_prompt(issue):
@@ -418,12 +438,27 @@ class Loop:
         self.dir.mkdir(parents=True, exist_ok=True)
         self.preamble = preamble
         self.me = None
+        self.tracker = self.code_host = None
+        self.adapter_problem = None  # why loop.json's tracker or code_host can't be used; run() refuses to start
+        try:
+            self.tracker = adapters.load("tracker", self.cfg.get("tracker", "github"), self.sh, self.cfg)
+            self.code_host = adapters.load("code_host", self.cfg.get("code_host", "github"), self.sh, self.cfg)
+        except adapters.AdapterError as err:
+            self.adapter_problem = str(err)
         self.status = self.read_status()
         self.current = None  # the issue whose agents are running, so their cost is charged to it
         self.spent = {}  # dollars each issue's agents reported this run
         self.costless = set()  # issues already told that an agent reported no cost
         self.kept = set()  # (issue, why) tidy() has already said it kept, so it says each once a run
         self.said = set()  # (issue, text) once() has logged this run
+        self.repo = None  # owner/repo, read once a hook needs it
+        runner = hook_runner.Runner(
+            own_hooks(self.cfg), ROOT, self.event, self.hook_output,
+            warn=lambda text, number: self.log("WARN", text, number),
+            started=lambda name, pid, number: self.record_child(
+                self.dir / "child-{}".format(name), pid, "hook", "", ROOT, True, number),
+            ended=lambda name: (self.dir / "child-{}".format(name)).unlink(missing_ok=True))
+        self.hooks, self.during = runner.run, runner.during
 
     def where(self):
         """The state folder as a person reads it: .loop in the repo worked, else relative to the factory."""
@@ -472,57 +507,54 @@ class Loop:
 
     def mark(self, number, **fields):
         """Update one issue's entry and move it to the top: it's the one the loop is on."""
-        rows = self.status["issues"]
-        row = next((r for r in rows if r["number"] == number), None)
-        if row is None:
-            row = {"number": number, "title": "", "step": "", "state": "", "round": 0,
-                   "tests": None, "review": None, "pr": None, "note": "", "cost_usd": None}
-        else:
-            rows.remove(row)
+        row = self.row(number) or {"number": number, "title": "", "step": "", "state": "", "round": 0, "tests": None,
+                                   "review": None, "pr": None, "note": "", "cost_usd": None}
         row.update(fields)
         row["updated"] = datetime.now().isoformat(timespec="seconds")
-        rows.insert(0, row)
-        if row["state"] in ("pr", "blocked", "skipped"):
-            # Off the queue the moment it ends, as its label is: the next look at GitHub agrees.
+        # A new list, not the old one changed: a during hook's thread may be reading it.
+        self.status["issues"] = [row] + [r for r in self.status["issues"] if r is not row]
+        if row["state"] in ENDED:
+            # Off the queue the moment it ends, as its marker is: the next look at the tracker agrees.
             self.status["queue"] = [q for q in self.status["queue"] if q["number"] != number]
+        if fields.get("state") in ENDED and row.get("started"):
+            took = datetime.now() - datetime.fromisoformat(row["started"])
+            row["minutes"] = round(took.total_seconds() / 60, 1)
         self.save_status()
-        if fields.get("state") in ("pr", "blocked", "skipped"):
-            self.report(row)
 
-    def report(self, row):
-        """One finished issue's record to the metrics file and endpoint. A failure is a WARN, never a stop."""
-        target = self.cfg.get("metrics") or {}
-        if not target:
-            return
-        started = row.get("started")
-        minutes = None
-        if started:
-            minutes = round((datetime.now() - datetime.fromisoformat(started)).total_seconds() / 60, 1)
-        record = {"time": datetime.now().isoformat(timespec="seconds"), "repo": self.repo_name(),
-                  "issue": row["number"], "outcome": row["state"], "rounds": row.get("round"),
-                  "cost_usd": row.get("cost_usd"), "minutes": minutes, "tests": row.get("tests"),
-                  "review": row.get("review"), "pr": row.get("pr")}
-        line = json.dumps(record, sort_keys=True)
-        if target.get("file"):
-            try:
-                path = Path(target["file"]).expanduser()
-                path.parent.mkdir(parents=True, exist_ok=True)
-                with open(path, "a", encoding="utf-8") as handle:
-                    handle.write(line + "\n")
-            except OSError as err:
-                self.log("WARN", "metrics: could not write {}: {}".format(target["file"], err), row["number"])
-        if target.get("url"):
-            import urllib.request  # only when a url is set: a run without one opens no socket
-            headers = {"Content-Type": "application/json"}
-            token = os.environ.get(target.get("token_env", "")) if target.get("token_env") else None
-            if token:
-                headers["Authorization"] = "Bearer " + token
-            try:
-                urllib.request.urlopen(urllib.request.Request(
-                    target["url"], data=line.encode("utf-8"), headers=headers, method="POST"), timeout=10).close()
-            except Exception as err:  # any failure to send: the run goes on
-                self.log("WARN", "metrics: could not send to the endpoint ({})".format(
-                    type(err).__name__), row["number"])
+    def row(self, number):
+        return next((r for r in self.status["issues"] if r["number"] == number), None)
+
+    # -- hooks ------------------------------------------------------------
+
+    def event(self, at, number=None, outcome=None, closed_at=None):
+        """What a hook is told, as JSON text: the same keys at every point, null where there's nothing to say.
+        Never the issue's title or body, or anything an agent wrote, since a hook may build a command from it."""
+        # At post:discover the issue isn't started, so a row it has is from an earlier run.
+        row = {} if number is None or at == "post:discover" else self.row(number) or {}
+        ended, minutes = row.get("state") not in ("working", "stopped", None), row.get("minutes")
+        if not ended and row.get("started"):
+            minutes = round((datetime.now() - datetime.fromisoformat(row["started"])).total_seconds() / 60, 1)
+        checkout = self.worktrees() / "issue-{}".format(number)
+        if self.repo is None:
+            self.repo = self.repo_name()
+        return json.dumps({
+            "v": 1, "at": at, "time": datetime.now().isoformat(timespec="seconds"), "repo": self.repo,
+            "issue": number, "round": row.get("round"), "outcome": outcome or (row["state"] if ended else None),
+            "tests": row.get("tests"), "review": row.get("review"), "cost_usd": row.get("cost_usd"),
+            "minutes": minutes, "pr": row.get("pr"), "pr_closed_at": closed_at,
+            "folder": None if number is None else str(self.dir / "issue-{}".format(number)),
+            "checkout": str(checkout) if number is not None and checkout.exists() else None}, sort_keys=True) + "\n"
+
+    def hook_output(self, number):
+        """The file a hook's output goes to: the issue's own folder, or the state folder outside an issue."""
+        folder = self.dir if number is None else self.dir / "issue-{}".format(number)
+        folder.mkdir(parents=True, exist_ok=True)
+        return folder / "hooks.txt"
+
+    def record_child(self, path, pid, which, cmd, cwd, shell, number):
+        """Say in the state folder what is running, so a run killed outright leaves recover() what to end."""
+        path.write_text(json.dumps({"pid": pid, "which": which, "issue": number, "cwd": str(cwd),
+                                    "name": program_name(cmd, shell), "started": time.time()}), encoding="utf-8")
 
     def repo_name(self):
         """owner/repo from origin, or the folder's name: never a URL, which can carry a token."""
@@ -547,10 +579,7 @@ class Loop:
             return (127, "", said) if apart else (127, said)
         child = self.dir / "child"
         if which:
-            child.write_text(json.dumps({"pid": proc.pid, "which": which, "issue": self.current,
-                                         "cwd": str(cwd or self.root), "name": program_name(cmd, shell),
-                                         "started": time.time()}),
-                             encoding="utf-8")
+            self.record_child(child, proc.pid, which, cmd, cwd or self.root, shell, self.current)
         try:
             out, err = proc.communicate(stdin, timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -572,16 +601,16 @@ class Loop:
     def git(self, *args, cwd=None):
         return self.sh(["git"] + list(args), cwd=cwd)
 
-    def gh(self, *args):
-        return self.sh(GH + list(args))
-
     def stopped(self):
         return (self.dir / "STOP").exists()
 
     def whoami(self):
         if self.me is None:
-            code, out = self.gh("api", "user", "-q", ".login")
-            self.me = out.strip() if code == 0 else ""
+            try:
+                self.me = self.tracker.me()
+            except adapters.AdapterError as err:
+                self.log("ERROR", str(err))
+                self.me = ""
         return self.me
 
     def agent(self, which, prompt, cwd):
@@ -624,18 +653,18 @@ class Loop:
     # -- the flywheel -----------------------------------------------------
 
     def discover(self, only=None):
-        code, out = self.gh("issue", "list", "--state", "open", "--label", self.cfg["ready_label"],
-                            "--limit", str(ISSUE_LIMIT), "--json", "number,title,body,labels,assignees")
-        if code != 0:
-            self.log("ERROR", "could not list issues: " + out.strip()[:200])
+        try:
+            waiting = ready(self.tracker.ready(), self.whoami(), self.cfg)
+        except adapters.AdapterError as err:
+            self.log("ERROR", str(err))
             return None
-        waiting = ready(json.loads(out or "[]"), self.whoami(), self.cfg)
         self.save_status(queue=[{"number": i["number"], "title": i["title"]} for i in waiting])
         if self.cfg.get("stop_on_block"):
-            code, out = self.gh("issue", "list", "--state", "open", "--label", self.cfg["blocked_label"],
-                                "--limit", "1", "--json", "number")
-            held = json.loads(out or "[]") if code == 0 else []
-            if code != 0 or held:
+            try:
+                held, failed = self.tracker.blocked(), False
+            except adapters.AdapterError:
+                held, failed = [], True
+            if failed or held:
                 why = "#{} is blocked".format(held[0]["number"]) if held else "blocked issues can't be listed"
                 self.once("-", "WAIT", why + ", and stop_on_block is on, so no other issue is taken until it's "
                                         "unblocked")
@@ -646,6 +675,18 @@ class Loop:
                 if work is not None:
                     return work
         return None
+
+    def find(self, only):
+        """discover() with its hooks around it. A pre:discover that blocks holds the loop: it takes no issue now,
+        and asks again at the next look."""
+        why = self.hooks("pre:discover")
+        if why:
+            self.once("-", "WAIT", why + ", so no issue is taken until it passes")
+            return None
+        with self.during("discover"):
+            issue = self.discover(only)
+        self.hooks("post:discover", issue and issue["number"])
+        return issue
 
     def once(self, number, step, text):
         """A log line said once a run, for something a poll would otherwise repeat every minute."""
@@ -658,30 +699,32 @@ class Loop:
         order. None while that one is blocked, someone else's or has a pull request open, and once every one is
         closed, when the epic's ready label comes off."""
         number = issue["number"]
-        code, out = self.gh("api", "repos/{owner}/{repo}/issues/" + str(number) + "/sub_issues?per_page=100")
         try:
-            subs = json.loads(out) if code == 0 else []
-        except ValueError:
-            subs = []
-        if not isinstance(subs, list) or not subs:
+            subs = self.tracker.children(number)
+        except adapters.AdapterError as err:
+            self.once(number, "ERROR", str(err))
+            subs = []  # as with none: the issue is worked as itself
+        if not subs:
             return issue
-        left = [s for s in subs if s.get("state", "").lower() == "open"]
+        left = [s for s in subs if s["state"] == "open"]
         if not left:
-            self.gh("issue", "edit", str(number), "--remove-label", self.cfg["ready_label"])
+            self.relabel(number, remove=[self.cfg["ready_label"]])
             self.comment(number, "Every sub-issue is closed, so the loop is done with this epic and took {} "
                                  "off.".format(self.cfg["ready_label"]))
             self.log("EPIC", "every sub-issue is closed; took {} off".format(self.cfg["ready_label"]), number)
             return None
         step = left[0]
-        labels = {l["name"] for l in step.get("labels", [])}
-        who = [a["login"] for a in step.get("assignees", [])]
-        code, out = self.gh("pr", "list", "--state", "open", "--head", "loop/issue-{}".format(step["number"]),
-                            "--json", "number", "-q", "length")
-        if self.cfg["blocked_label"] in labels:
+        who = step["assignees"]
+        try:
+            pr, failed = self.code_host.open_pr("loop/issue-{}".format(step["number"])), False
+        except adapters.AdapterError as err:
+            self.once(number, "ERROR", str(err))
+            pr, failed = None, True
+        if self.cfg["blocked_label"] in step["markers"]:
             why = "#{} is blocked".format(step["number"])
         elif who and self.whoami() not in who:
             why = "#{} is assigned to someone else".format(step["number"])
-        elif code != 0 or out.strip() not in ("", "0"):
+        elif failed or pr:
             why = "#{}'s pull request is open; it goes on once that merges".format(step["number"])
         else:
             return step
@@ -717,14 +760,21 @@ class Loop:
 
     def comment(self, number, text):
         """One comment on the issue, so it tells its story without this machine. A failure is logged, not fatal."""
-        code, out = self.gh("issue", "comment", str(number), "--body", text)
-        if code != 0:
-            self.log("ERROR", "could not comment on the issue: " + out.strip()[:200], number)
+        try:
+            self.tracker.comment(number, text)
+        except adapters.AdapterError as err:
+            self.log("ERROR", "could not comment on the issue: " + (err.why or str(err)), number)
+
+    def relabel(self, number, add=(), remove=()):
+        """Change the item's markers. A failure is logged, not fatal, as a comment's is."""
+        try:
+            self.tracker.mark(number, add=add, remove=remove)
+        except adapters.AdapterError as err:
+            self.log("ERROR", str(err), number)
 
     def block(self, number, why, rounds=None, fix=FIX_TICKET):
         """Take the issue off the queue: drop the ready label first, then mark it blocked."""
-        self.gh("issue", "edit", str(number), "--remove-label", self.cfg["ready_label"])
-        self.gh("issue", "edit", str(number), "--add-label", self.cfg["blocked_label"])
+        self.relabel(number, add=[self.cfg["blocked_label"]], remove=[self.cfg["ready_label"]])
         self.log("BLOCKED", why, number)
         self.comment(number, block_comment(number, why, rounds, self.cfg, fix, self.where()))
         self.mark(number, state="blocked", note=why)
@@ -740,6 +790,14 @@ class Loop:
             handle.write(entry)
 
     def process(self, issue):
+        """Work one issue, with its hooks around it. post:issue runs once it has ended, not when it was stopped."""
+        number = issue["number"]
+        with self.during("issue", number):
+            self.work(issue)
+        if self.row(number)["state"] in ENDED:
+            self.hooks("post:issue", number)
+
+    def work(self, issue):
         number = issue["number"]
         folder = self.dir / "issue-{}".format(number)
         folder.mkdir(exist_ok=True)
@@ -750,13 +808,27 @@ class Loop:
         self.spent[number] = 0.0
         self.mark(number, title=issue["title"], step="SHAPE", state="working", round=0,
                   tests=None, review=None, pr=None, note="", cost_usd=None, max_rounds=self.cfg["max_rounds"],
-                  started=datetime.now().isoformat(timespec="seconds"))
+                  started=datetime.now().isoformat(timespec="seconds"), minutes=None)
+        if self.cfg.get("fields"):
+            try:
+                found = self.tracker.fields(number)
+            except adapters.AdapterError as err:
+                return self.block(number, "could not read the ticket's fields: " + (err.why or str(err)),
+                                  fix=FIX_MACHINE)
+            issue = dict(issue, body=with_fields(issue.get("body"), found, self.cfg["fields"]))
+            (folder / "ticket.md").write_text("# #{}: {}\n\n{}\n".format(
+                number, issue["title"], issue["body"]), encoding="utf-8")
 
-        code, plan = self.agent("reader_agent", shape_prompt(issue), self.root)
+        why = self.hooks("pre:issue", number) or self.hooks("pre:shape", number)
+        if why:
+            return self.block(number, why, fix=FIX_MACHINE)
+        with self.during("shape", number):
+            code, plan = self.agent("reader_agent", shape_prompt(issue), self.root)
         if code != 0 or not plan.strip():
             return self.block(number, "shape failed (agent exit {})".format(code), fix=FIX_MACHINE)
         (folder / "plan.md").write_text(plan, encoding="utf-8")
         self.log("SHAPE", "done plan.md", number)
+        self.hooks("post:shape", number)
 
         try:
             tree, branch = self.worktree(number)
@@ -776,7 +848,11 @@ class Loop:
             last_review = (folder / "review.md").read_text(encoding="utf-8") if (folder / "review.md").exists() else ""
             last_tests = ((folder / "test-output.txt").read_text(encoding="utf-8")
                           if (folder / "test-output.txt").exists() else "")
-            code, said = self.agent("agent", build_prompt(number, plan, last_review, last_tests), tree)
+            why = self.hooks("pre:build", number)
+            if why:
+                return self.block(number, why, rounds=round_no - 1, fix=FIX_MACHINE)
+            with self.during("build", number):
+                code, said = self.agent("agent", build_prompt(number, plan, last_review, last_tests), tree)
             if code != 0:
                 return self.block(number, "build failed (agent exit {})".format(code), fix=FIX_MACHINE)
             self.git("add", "-A", cwd=tree)
@@ -785,25 +861,28 @@ class Loop:
                 self.git("commit", "-q", "-m", "loop: issue {} round {}".format(number, round_no), cwd=tree)
             self.log("BUILD", "round {} done {} file{}".format(
                 round_no, len(changed), "" if len(changed) == 1 else "s"), number)
+            self.hooks("post:build", number)
             self.mark(number, step="VALIDATE")
+            why = self.hooks("pre:validate", number)
+            if why:
+                return self.block(number, why, rounds=round_no, fix=FIX_MACHINE)
 
-            if self.tested():
-                tcode, tout = self.sh(self.cfg["test_command"], cwd=tree, shell=True,
-                                      timeout=self.cfg["test_timeout"], which="test_command")
-            else:
-                tcode, tout = None, "No tests ran: test_command is empty.\n"
-            (folder / "test-output.txt").write_text(tout[-OUTPUT_CAP:], encoding="utf-8")
-            diff = self.git("diff", "origin/{}...HEAD".format(self.cfg["base"]), cwd=tree)[1]
-            (folder / "diff.patch").write_text(diff[:OUTPUT_CAP], encoding="utf-8")
+            self.discard_edits(tree, number, "HOOK", "a hook")  # or the tests would pass on edits never committed
+            with self.during("validate", number):
+                if self.tested():
+                    tcode, tout = self.sh(self.cfg["test_command"], cwd=tree, shell=True,
+                                          timeout=self.cfg["test_timeout"], which="test_command")
+                else:
+                    tcode, tout = None, "No tests ran: test_command is empty.\n"
+                (folder / "test-output.txt").write_text(tout[-OUTPUT_CAP:], encoding="utf-8")
+                diff = self.git("diff", "origin/{}...HEAD".format(self.cfg["base"]), cwd=tree)[1]
+                (folder / "diff.patch").write_text(diff[:OUTPUT_CAP], encoding="utf-8")
 
-            over = self.over_budget(number)
-            if over:
-                return self.block(number, over, rounds=round_no, fix=FIX_BUDGET)
-            rcode, review = self.agent("reader_agent", review_prompt(plan, diff, tout or "(no output)", tcode), tree)
-            if self.git("status", "--porcelain", cwd=tree)[1].strip():
-                self.git("checkout", "--", ".", cwd=tree)
-                self.git("clean", "-fdq", cwd=tree)
-                self.log("REVIEW", "reviewer edited files; discarded", number)
+                over = self.over_budget(number)
+                if over:
+                    return self.block(number, over, rounds=round_no, fix=FIX_BUDGET)
+                rcode, review = self.agent("reader_agent", review_prompt(plan, diff, tout or "(no output)", tcode), tree)
+            self.discard_edits(tree, number, "REVIEW", "reviewer")
             (folder / "review.md").write_text(review, encoding="utf-8")
             verdict = parse_verdict(review) if rcode == 0 else "FIX"
 
@@ -812,6 +891,9 @@ class Loop:
             self.log("VALIDATE", "round {} tests {} review {}".format(
                 round_no, tests, verdict), number)
             self.mark(number, tests=tests, review=verdict)
+            why = self.hooks("post:validate", number)
+            if why:
+                return self.block(number, why, rounds=round_no, fix=FIX_MACHINE)
             if passed:
                 return self.scale(issue, branch, round_no, problems)
             problems.append("round {}: {}".format(
@@ -821,28 +903,46 @@ class Loop:
         self.block(number, "still failing after {} rounds, see {}/issue-{}/".format(
             self.cfg["max_rounds"], self.where(), number), rounds=self.cfg["max_rounds"])
 
+    def discard_edits(self, tree, number, step, who):
+        if self.git("status", "--porcelain", cwd=tree)[1].strip():
+            self.git("checkout", "--", ".", cwd=tree)
+            self.git("clean", "-fdq", cwd=tree)
+            self.log(step, "{} edited files; discarded".format(who), number)
+
     def scale(self, issue, branch, rounds, problems):
         number = issue["number"]
         self.mark(number, step="SCALE")
-        code, state = self.gh("issue", "view", str(number), "--json", "state", "-q", ".state")
-        if code == 0 and state.strip() != "OPEN":
-            self.mark(number, state="skipped", note="issue is {}".format(state.strip().lower()))
-            return self.log("SCALE", "skipped: issue is {}, no pull request opened".format(state.strip().lower()), number)
-        code, out = self.git("push", "-q", "-u", "origin", branch)
-        if code != 0:
-            return self.block(number, "push failed: " + out.strip()[:200], fix=FIX_MACHINE)
-        body = pr_body(number, self.tested(), self.where())
-        code, out = self.gh("pr", "create", "--base", self.cfg["base"], "--head", branch,
-                            "--title", "{} (#{})".format(issue["title"], number), "--body", body)
-        if code != 0:
-            return self.block(number, "could not open the pull request: " + out.strip()[:200], fix=FIX_MACHINE)
-        self.gh("issue", "edit", str(number), "--remove-label", self.cfg["ready_label"])
-        url = out.strip().splitlines()[-1]
+        try:
+            state = self.tracker.state(number)
+        except adapters.AdapterError as err:
+            self.log("ERROR", str(err), number)
+            state = "open"  # unknown: the pull request is opened, as before
+        if state != "open":
+            self.mark(number, state="skipped", note="issue is {}".format(state))
+            return self.log("SCALE", "skipped: issue is {}, no pull request opened".format(state), number)
+        why = self.hooks("pre:scale", number)
+        if why:
+            return self.block(number, why, rounds=rounds, fix=FIX_MACHINE)
+        with self.during("scale", number):
+            code, out = self.git("push", "-q", "-u", "origin", branch)
+            if code != 0:
+                return self.block(number, "push failed: " + out.strip()[:200], fix=FIX_MACHINE)
+            body = pr_body(number, self.tested(), self.where())
+            try:
+                url, failed = self.code_host.create_pr(self.cfg["base"], branch, "{} (#{})".format(
+                    issue["title"], number), body, issue), None
+            except adapters.AdapterError as err:
+                url, failed = None, err
+        if failed:
+            return self.block(number, "could not open the pull request: " + (failed.why or str(failed))[:200],
+                              fix=FIX_MACHINE)
+        self.relabel(number, remove=[self.cfg["ready_label"]])
         self.log("SCALE", "PR opened " + url, number)
         self.mark(number, state="pr", pr=url)
         self.comment(number, pr_comment(url, rounds, self.tested()))
         if problems:
             self.lesson(number, rounds, problems, passed=True)
+        self.hooks("post:scale", number)
 
     def tidy(self):
         """Remove the checkout and local branch of each issue whose pull request was merged or closed, so
@@ -850,12 +950,17 @@ class Loop:
         changes nobody committed or its branch has commits the pull request doesn't: those may be a person's."""
         for row in [r for r in self.status["issues"] if r.get("state") == "pr" and r.get("pr")]:
             number = row["number"]
-            code, out = self.gh("pr", "view", row["pr"], "--json", "state,headRefOid",
-                                "-q", '.state + " " + .headRefOid')
-            words = out.split()
-            if code != 0 or len(words) != 2 or words[0] not in ("MERGED", "CLOSED"):
+            try:
+                state, head, closed_at = self.code_host.pr_state(row["pr"])
+            except adapters.AdapterError as err:
+                self.once(number, "ERROR", str(err))
                 continue
-            state, head = words[0].lower(), words[1]
+            if state not in ("merged", "closed"):
+                continue
+            if row.get("recorded") != [row["pr"], state]:  # once, though a kept checkout brings the row back
+                row["recorded"] = [row["pr"], state]
+                self.save_status()
+                self.hooks("post:pr", number, outcome=state, closed_at=closed_at)
             path, branch = self.worktrees() / "issue-{}".format(number), "loop/issue-{}".format(number)
             if path.exists():
                 if self.git("status", "--porcelain", cwd=path)[1].strip():
@@ -887,7 +992,8 @@ class Loop:
         working is from a run that ended without finishing: a crash, a kill or a reboot. The issue keeps its
         ready label, so the next pass takes it again, on the same branch. An agent or test command that run left
         running is ended first, so it can't keep editing the checkout the next run builds in."""
-        self.end_left_child()
+        for path in sorted(self.dir.glob("child*")):
+            self.end_left_child(path)
         for row in [r for r in self.status["issues"] if r.get("state") == "working"]:
             note = ("the run on it ended without finishing at {} round {}; taken again while it carries {}".format(
                 row.get("step") or "?", row.get("round") or 0, self.cfg["ready_label"]))
@@ -906,14 +1012,11 @@ class Loop:
         self.git("clean", "-fdq", cwd=path)
         self.log("ERROR", "discarded the edits nobody committed in issue-{}'s checkout".format(number), number)
 
-    def end_left_child(self):
-        """End the agent or test command .loop/child says a killed run left running, and its process group.
+    def end_left_child(self, path):
+        """End the agent, test command or hook .loop/child* says a killed run left running, and its process group.
         Only while its pid is still that process: one that started after the record was written, or on POSIX
         doesn't lead its own group as sh() started it, is another program by now, and is left alone with a
         WARN line."""
-        path = self.dir / "child"
-        if not path.exists():
-            return
         try:
             left = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -963,16 +1066,33 @@ class Loop:
         if not isinstance(self.cfg.get("stop_on_block", False), bool):
             self.log("ERROR", "stop_on_block must be true or false in loop.json")
             return 1
-        why = metrics_problem(self.cfg.get("metrics"))
+        why = hooks_problem(self.cfg)
         if why:
-            self.log("ERROR", "metrics {}. Fix it in loop.json, or remove it to send nothing.".format(why))
+            self.log("ERROR", why + ". Fix it in loop.json.")
+            return 1
+        why = self.adapter_problem or fields_problem(self.cfg, self.tracker)
+        if why:
+            self.log("ERROR", why)
             return 1
         if not self.take_lock():
             print("The loop is already running here (see {}/lock).".format(self.where()), file=sys.stderr)
             return 1
         try:
             with stop_on_signals():
-                return self.loop_until_done(once, only, dry_run)
+                if dry_run:
+                    return self.loop_until_done(once, only, dry_run)
+                why = self.hooks("pre:loop")
+                if why:
+                    self.log("STOPPED", why + ", so the loop didn't start")
+                    return 1
+                outcome = "interrupted"
+                try:
+                    with self.during("loop"):
+                        code = self.loop_until_done(once, only, dry_run)
+                    outcome = "ended"
+                    return code
+                finally:
+                    self.hooks("post:loop", outcome=outcome)
         except KeyboardInterrupt:
             self.log("STOPPED", "by Ctrl-C, part way through; the next run takes it again")
             raise
@@ -990,11 +1110,16 @@ class Loop:
         (self.dir / "STOP").unlink(missing_ok=True)  # no other loop holds the lock, so an old stop is stale
         self.recover()
         self.save_status(running=True, pid=os.getpid())
+        if dry_run:
+            for hook in own_hooks(self.cfg):
+                self.log("HOOK", "would run at {}: {}".format(hook["at"], hook["run"]))
         idle = False
         while not self.stopped():
-            if not dry_run:
+            if dry_run:
+                issue = self.discover(only)
+            else:
                 self.tidy()
-            issue = self.discover(only)
+                issue = self.find(only)
             if issue is None:
                 if not idle:
                     self.log("IDLE", "nothing ready")
