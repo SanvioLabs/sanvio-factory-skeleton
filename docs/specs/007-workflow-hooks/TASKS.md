@@ -67,9 +67,9 @@ and the command that proves it. Test first in every task. Every task is in
   - Requirements: REQ-004, REQ-008, AC-002
   - Depends on: T009
   - Verification: `python3 -m unittest tests.test_workflows_script -k due`
-- [ ] T012 A hand-off calls `invoke` for the next workflow with the parent's run id, at the door Open Implementation Question 1 settles
+- [ ] T012 A hand-off calls `invoke` for the next workflow with the parent's run id, at the door the receiver's own `runs` gives (SPEC-017 REQ-010)
   - Requirements: REQ-011, SEC-004, AC-007
-  - Depends on: T010, Pat's ruling on Open Implementation Question 1
+  - Depends on: T010
   - Verification: `python3 -m unittest tests.test_workflow_runs -k handoff`
 - [ ] T013 The factory's whole suite passes, changed only where a test assumed overlapping runs or a stopped run with no record
   - Requirements: REQ-015, AC-008
@@ -101,7 +101,7 @@ and the command that proves it. Test first in every task. Every task is in
 | REQ-008 | T008, T011 | NOT STARTED |
 | REQ-009 | T007 | NOT STARTED |
 | REQ-010 | T009 | NOT STARTED |
-| REQ-011 | T012 | BLOCKED: Open Implementation Question 1 |
+| REQ-011 | T012 | NOT STARTED |
 | REQ-012 | T008 | NOT STARTED |
 | REQ-013 | T006 | NOT STARTED |
 | REQ-014 | T010 | NOT STARTED |
@@ -114,7 +114,7 @@ and the command that proves it. Test first in every task. Every task is in
 | AC-004 | T005, T006 | NOT STARTED |
 | AC-005 | T008 | NOT STARTED |
 | AC-006 | T007, T009 | NOT STARTED |
-| AC-007 | T012 | BLOCKED: Open Implementation Question 1 |
+| AC-007 | T012 | NOT STARTED |
 | AC-008 | T013 | NOT STARTED |
 | AC-009 | T015 | NOT STARTED |
 | AC-010 | T007 | NOT STARTED |
@@ -122,15 +122,15 @@ and the command that proves it. Test first in every task. Every task is in
 | SEC-001 | T007 | NOT STARTED |
 | SEC-002 | (no code: an extension adds no hook, and none does) | NOT STARTED |
 | SEC-003 | T008 | NOT STARTED |
-| SEC-004 | T012 | BLOCKED: Open Implementation Question 1 |
+| SEC-004 | T012 | NOT STARTED |
 | SEC-005 | T009 | NOT STARTED |
 
 ## Review Findings
 
 | Severity | Finding | Status |
 |---|---|---|
-| HIGH | SPEC-007 Q2 (a hand-off comes in by its parent's door) contradicts Sanvio Factory SPEC-017 REQ-010 and REQ-014 (the receiver's own `runs` decides). PLAN.md, Open Implementation Question 1 | Open, Pat's |
-| MEDIUM | The point table allows `during` at `draft`, `gate` and `review`, which `workflows.py` can't observe on a schedule. PLAN.md, Open Implementation Question 2 | Open, Pat's |
+| HIGH | SPEC-007 Q2 (a hand-off comes in by its parent's door) contradicts Sanvio Factory SPEC-017 REQ-010 and REQ-014 (the receiver's own `runs` decides). PLAN.md, Open Implementation Question 1 | Resolved: SPEC-017 holds (SPEC.md Q2) |
+| MEDIUM | The point table allows `during` at `draft`, `gate` and `review`, which `workflows.py` can't observe on a schedule. PLAN.md, Open Implementation Question 2 | Resolved: table amended (SPEC.md Q6) |
 
 ## Verification Evidence
 

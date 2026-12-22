@@ -91,6 +91,9 @@ the skeleton commit the extension pins.
 
 ## Open Implementation Questions
 
+Both ruled by Pat, 2026-12-21, and written into SPEC.md (Q2, Q6).
+
+
 1. **The hand-off's door conflicts with SPEC-017.** SPEC-007 Q2 (Pat,
    2026-12-21) says a hand-off comes in by its parent's door. Sanvio Factory's
    SPEC-017 REQ-010 and REQ-014 (ruled 2026-12-19) say the receiver's own
@@ -98,13 +101,12 @@ the skeleton commit the extension pins.
    `start`), else an issue for the loop, else its schedule. A hand-off also
    happens when the parent is approved, often in a later chat for a scheduled
    parent, so "the parent's door" is ambiguous there. Neither record
-   outranks the other. Held open: Phase 4's hand-off task waits for Pat.
+   outranks the other. Ruled: SPEC-017's rule holds, and the hand-off goes through `invoke`.
 2. **`during` on a run step.** The spec's point table gives `during` at
    `draft`, `gate` and `review`, "on a schedule". On a schedule all three run
    inside one `claude -p` that `workflows.py` can't see into, so it can only
    run `during` hooks at `request` and `invoke`. The plan builds that, and
-   REQ-009 refuses `during` at the run steps; the spec's table needs that
-   correction, which is Pat's to approve.
+   REQ-009 refuses `during` at the run steps. Ruled: the table now says so.
 3. **A skeleton before #38.** It has no `scripts/hooks.py`. The extension's
    manifest can't require a core commit today (`requires` names other
    extensions). Phase 5 either adds a core-version check to

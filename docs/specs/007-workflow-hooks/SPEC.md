@@ -144,16 +144,17 @@ points:
 |---|---|---|---|
 | `request` | After the built-in request steps, before any run step | While the request is open | After the record, before a hand-off |
 | `invoke` | After policy and the lock | While the run's steps run | The run's steps are done, approved or not |
-| `draft` | Before the agent drafts | While it drafts | The draft is in `output` |
-| `gate` | Before the gate | While it runs | Its result is in, after the one round of fixes |
-| `review` | Before the reviewer reads | While it reads | Its findings are in |
+| `draft` | Before the agent drafts | (none) | The draft is in `output` |
+| `gate` | Before the gate | (none) | Its result is in, after the one round of fixes |
+| `review` | Before the reviewer reads | (none) | Its findings are in |
 | `approve` | Before the approval lines are shown | (none) | The lines are shown, or the pull request opened |
 | `handoff` | Before the next workflow is called | (none) | (none) |
 
-`during` hooks run only where `workflows.py` started the process doing the
-step: on a schedule. In chat and the loop the agent does the step in the
-session, and a `during` hook there is refused when the hooks are read
-(REQ-009).
+`during` hooks run only at `request` and `invoke`, and only where
+`workflows.py` started the process: on a schedule, beside the `claude -p` that
+`due` starts. That process drafts, gates and reviews inside itself, so no
+`during` point exists at those steps (Pat, 2026-12-21). In chat and the loop
+the agent does every step in the session, and `during` hooks don't run.
 
 **What a hook gets.** One JSON object on stdin, SPEC-006's shape with the
 workflow's keys, the same at every point, `null` where a value isn't known yet:
@@ -181,9 +182,9 @@ from `output` there.
 | REQ-006 | Unwanted | If another run of the same workflow is open and younger than the run's timeout, then `invoke` shall refuse, from every door. An older one is closed first, recorded as `abandoned`. |
 | REQ-007 | Ubiquitous | Every request that reaches `invoke` shall leave exactly one record line, through `workflow_runs.py`, with its outcome: `refused`, `failed`, `abandoned`, `stopped at gate`, or the approval state the record carries today. |
 | REQ-008 | Event-Driven | When a run reaches a point in the table, `workflows.py` shall run that point's hooks as SPEC-006 runs the loop's: one at a time, in the list's order, from the factory's root, the event on stdin, with SPEC-006's timeout and `on_fail`. |
-| REQ-009 | Unwanted | If a hook entry names a point outside the table, or a `during` hook at a point the agent does in a session, then `invoke` shall refuse to start any run and name the entry. |
+| REQ-009 | Unwanted | If a hook entry names a point outside the table, or a `during` hook anywhere but `request` and `invoke`, then `invoke` shall refuse to start any run and name the entry. |
 | REQ-010 | Ubiquitous | `on_fail: block` shall be allowed on `pre:request`, `pre:invoke`, `pre:draft`, `pre:approve`, `pre:handoff` and `post:gate`. A block stops the request there and records it as refused at that point. |
-| REQ-011 | Ubiquitous | A hand-off shall call `invoke` for the next workflow with the parent's run id, so it passes steps 1 to 5 itself, and its door is the one Open Question 2 rules. |
+| REQ-011 | Ubiquitous | A hand-off shall call `invoke` for the next workflow with the parent's run id, so it passes steps 1 to 5 itself, at the door Sanvio Factory's SPEC-017 REQ-010 picks from the receiver's own `runs` (Q2). |
 | REQ-012 | Ubiquitous | The event shall hold the keys in *What a hook gets* at every point, and never an input's text, a draft's, an approved copy's, or anything an agent wrote. |
 | REQ-013 | Unwanted | If a step fails with an error, then `workflows.py` shall print one line naming the step and the run, with no input text, exit non-zero, and still write the record. |
 | REQ-014 | Ubiquitous | `run-workflow` shall call `invoke` as its first step and `finish` as its last, on every path, including a stop at the gate. |
@@ -201,7 +202,7 @@ from `output` there.
 | AC-004 | REQ-007, REQ-013 | A refused, a failed, an abandoned and a gate-stopped request each leave exactly one record line with that outcome | `tests/test_workflows.py` |
 | AC-005 | REQ-008, REQ-012 | A stand-in hook at every point records what it got: the right points, in order, every key, no input or draft text | `tests/test_workflows.py` |
 | AC-006 | REQ-009, REQ-010 | A malformed entry, a `during` hook on a session step, and `block` where it isn't allowed each stop `invoke`, naming the entry; a blocking `pre:draft` hook leaves a refused record and no draft | `tests/test_workflows.py` |
-| AC-007 | REQ-011 | An approved run with a next workflow starts it through `invoke` with the parent set; a next workflow whose `runs` doesn't allow the door is refused and recorded | `tests/test_workflows.py` |
+| AC-007 | REQ-011 | An approved run with a next workflow starts it through `invoke` with the parent set, at the door its own `runs` gives, and the receiver's own refusals apply | `tests/test_workflows.py` |
 | AC-008 | REQ-015 | The workflows suite passes with no hooks, changed only where a test assumed a second run could overlap or a stopped run left no record | `tests/test_workflows.py` |
 | AC-010 | REQ-016 | A workflow's own hook runs after the factory's at the same point; one that names a factory entry to drop, or sets a factory entry's `on_fail`, is refused | `tests/test_workflows.py` |
 | AC-011 | REQ-017 | The loop's and the workflows' hook tests both run through `scripts/hooks.py`, and neither file has a runner of its own | `tests/test_hooks.py` |
@@ -245,8 +246,14 @@ All answered by Pat, 2026-12-21:
 - [x] Q1. Workflow hooks are declared in both places: the `hooks` list in
   `loop.json`, as SPEC-006, and a workflow's own `workflow.json`, which adds
   entries and never removes one (REQ-016).
-- [x] Q2. A hand-off comes in by its parent's door, so a scheduled run hands
-  on as `schedule` and meets the same refusals.
+- [x] Q2. A hand-off comes in by the door the receiving workflow's own `runs`
+  gives, as Sanvio Factory's SPEC-017 REQ-010 and REQ-014 already say, and
+  goes through `invoke` with the parent's run id, so it gets every check of
+  its own. Pat first ruled "the parent's door" (2026-12-21), then, shown the
+  conflict with SPEC-017, kept SPEC-017's rule the same day.
+- [x] Q6. `during` hooks run only at `request` and `invoke`, on a schedule
+  (Pat, 2026-12-21, after planning found the run steps can't be seen inside
+  the scheduled agent).
 - [x] Q3. A chat run that never calls `finish` is closed as `abandoned` by the
   next `invoke` of that workflow once past the timeout. A Claude Code Stop
   hook can come later, once that's been tried.
