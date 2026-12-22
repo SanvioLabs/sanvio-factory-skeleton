@@ -7,6 +7,17 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-21 · The container asks GitHub for its addresses again when refused
+
+The container's firewall asks GitHub for its address list up to four more
+times, 15 seconds apart, when a request is refused. GitHub limits unsigned
+requests per address, so a busy shared address, such as a CI runner's, could
+stop the container starting.
+
+Files: `.devcontainer/init-firewall.sh`, `tests/test_container.py`.
+
+**Do:** nothing. Rebuild the image to take it.
+
 ## 2026-12-21 · The blocked label is loop-blocked
 
 The loop's blocked label is now `loop-blocked`, to match `loop-ready`.
