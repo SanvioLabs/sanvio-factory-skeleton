@@ -9,8 +9,9 @@ LOOP_MODE says what to run, from the workspace:
     shell      a shell, for the dev container; the firewall is still applied first
 
 It exits with the loop's own code. Sign-ins come from the environment, never the image: GH_TOKEN for gh
-and git, and ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN for Claude Code. If the firewall can't be
-applied, nothing else runs. Standard library only.
+and git, and ANTHROPIC_API_KEY or CLAUDE_CODE_OAUTH_TOKEN for Claude Code. For Azure DevOps, a service principal's
+AZURE_CLIENT_ID and AZURE_TENANT_ID, with AZURE_CLIENT_SECRET or AZURE_CLIENT_CERTIFICATE_PATH, sign az in here.
+If the firewall can't be applied, or az can't sign in, nothing else runs. Standard library only.
 From Sanvio Factory Skeleton by Sanvio Labs, MIT: https://github.com/SanvioLabs/sanvio-factory-skeleton
 """
 import os
@@ -36,6 +37,26 @@ def command_for(mode):
     return None
 
 
+AZURE_HOSTS = ("https://dev.azure.com", "https://*.visualstudio.com")
+
+
+def azure_sign_in(env, run):
+    """Sign az in as the service principal env names. Why it couldn't, or None. az's own words aren't shown, since
+    they can quote the tenant or the principal, and the secret then leaves the environment the loop gets."""
+    secret, certificate = env.get("AZURE_CLIENT_SECRET"), env.get("AZURE_CLIENT_CERTIFICATE_PATH")
+    if not env.get("AZURE_TENANT_ID") or not (secret or certificate):
+        return "AZURE_CLIENT_ID needs AZURE_TENANT_ID, and AZURE_CLIENT_SECRET or AZURE_CLIENT_CERTIFICATE_PATH"
+    command = ["az", "login", "--service-principal", "--username", env["AZURE_CLIENT_ID"],
+               "--tenant", env["AZURE_TENANT_ID"], "--allow-no-subscriptions", "--output", "none"]
+    command += ["--certificate", certificate] if certificate else ["--password", secret]
+    try:
+        code = run(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+    except OSError:
+        return "az isn't in this image; build it without --build-arg AZURE_CLI=no"
+    env.pop("AZURE_CLIENT_SECRET", None)
+    return "az couldn't sign in as the service principal in AZURE_CLIENT_ID (exit {})".format(code) if code else None
+
+
 def main(env=os.environ, run=subprocess.run):
     mode = env.get("LOOP_MODE", "shell")
     command = command_for(mode)
@@ -50,6 +71,16 @@ def main(env=os.environ, run=subprocess.run):
     run(["git", "config", "--global", "--add", "safe.directory", WORKSPACE])
     if env.get("GH_TOKEN"):
         run(["gh", "auth", "setup-git"])  # git pushes with the same token gh uses
+    for key, value in (("user.name", "factory loop"), ("user.email", "loop@localhost")):
+        if run(["git", "config", key], cwd=WORKSPACE, stdout=subprocess.DEVNULL).returncode != 0:
+            run(["git", "config", "--global", key, value])  # git won't commit without one; the clone's own wins
+    for host in AZURE_HOSTS:  # and to Azure Repos with a token az gives it, whoever az is signed in as
+        run(["git", "config", "--global", "credential.{}.helper".format(host), "/usr/local/bin/git-credential-azure"])
+    if env.get("AZURE_CLIENT_ID"):
+        why = azure_sign_in(env, run)
+        if why:
+            print("start-loop: {}, so the loop won't start".format(why), file=sys.stderr)
+            return 1
     return run(command, cwd=WORKSPACE).returncode
 
 

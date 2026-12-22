@@ -69,6 +69,16 @@ jobs:
           docker run --rm --cap-add=NET_ADMIN --cap-add=NET_RAW -v "$PWD:/workspace" --entrypoint bash skeleton-box -c '
             sudo /usr/local/bin/init-firewall.sh /workspace
             curl -fsS --max-time 10 -o /dev/null https://api.github.com/zen
+            if curl -fsS --max-time 5 -o /dev/null https://example.com; then echo "example.com reachable"; exit 1; fi
+            if curl -sS --max-time 5 -o /dev/null https://dev.azure.com; then echo "dev.azure.com reachable"; exit 1; fi'
+      - name: Azure DevOps opens only when loop.json asks for it
+        run: |
+          mkdir -p "$RUNNER_TEMP/azure" && echo '{"tracker": "azure-devops"}' > "$RUNNER_TEMP/azure/loop.json"
+          docker run --rm --cap-add=NET_ADMIN --cap-add=NET_RAW -v "$RUNNER_TEMP/azure:/workspace" --entrypoint bash skeleton-box -c '
+            sudo /usr/local/bin/init-firewall.sh /workspace
+            az version --output none
+            curl -sS --max-time 10 -o /dev/null https://dev.azure.com
+            curl -fsS --max-time 10 -o /dev/null https://login.microsoftonline.com/common/.well-known/openid-configuration
             if curl -fsS --max-time 5 -o /dev/null https://example.com; then echo "example.com reachable"; exit 1; fi'
       - name: No firewall, no loop
         run: |

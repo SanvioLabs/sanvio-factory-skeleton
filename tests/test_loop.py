@@ -447,6 +447,16 @@ class TestAPass(unittest.TestCase):
         self.assertEqual(self.status()["issues"][0]["state"], "stopped")
         self.assertEqual(self.events("post:issue"), [])
 
+    def test_a_round_git_wont_commit_blocks_and_opens_no_pull_request(self):
+        """As with no user.name, or a pre-commit hook that refuses: the pull request would lack the change."""
+        hook = self.work / ".git" / "hooks" / "pre-commit"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text("#!/bin/sh\necho refused by the gate >&2\nexit 1\n")
+        hook.chmod(0o755)
+        self.go()
+        self.assertTrue(any("commit failed: refused by the gate" in l for l in self.lines()), self.lines())
+        self.assertFalse(any("PR opened" in l for l in self.lines()))
+
     def test_an_edit_a_hook_makes_to_the_checkout_is_never_tested_or_pushed(self):
         self.hook("pre:validate", "open(os.path.join(event['checkout'], 'extra.txt'), 'w').close()")
         self.cfg["test_command"] = '"{}" -c "import os, sys; sys.exit(os.path.exists(\'extra.txt\'))"'.format(sys.executable)
