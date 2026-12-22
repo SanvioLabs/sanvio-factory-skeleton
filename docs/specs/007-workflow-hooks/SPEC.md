@@ -1,6 +1,6 @@
 ---
 id: SPEC-007
-status: draft
+status: ready
 created: 2026-12-21
 updated: 2026-12-21
 owner: Pat
@@ -74,12 +74,13 @@ to sit in code rather than in a skill an agent follows.
 
 ```
 Affected:
-- the workflows extension's source, SanvioLabs/sanvio-factory:
+- the workflows extension's source, SanvioLabs/sanvio-factory, built here first:
   scripts/workflows.py (invoke, finish, the request and run steps, hook points),
+  scripts/hooks.py (the one runner, shared with the loop once it takes SPEC-006),
   skills/run-workflow/SKILL.md (calls invoke first and finish last),
   scripts/workflow_runs.py (finish writes through it), tests
-- this repo: the hook runner SPEC-006 adds, if Open Question 4 moves it out of
-  scripts/loop.py; docs for the workflow hook points
+- this repo: scripts/hooks.py, SPEC-006's runner moved out of scripts/loop.py
+  before #38 merges (Q4); docs for the workflow hook points
 - a factory that has the workflows extension: the same files, by its update PR
 ```
 
@@ -186,6 +187,8 @@ from `output` there.
 | REQ-012 | Ubiquitous | The event shall hold the keys in *What a hook gets* at every point, and never an input's text, a draft's, an approved copy's, or anything an agent wrote. |
 | REQ-013 | Unwanted | If a step fails with an error, then `workflows.py` shall print one line naming the step and the run, with no input text, exit non-zero, and still write the record. |
 | REQ-014 | Ubiquitous | `run-workflow` shall call `invoke` as its first step and `finish` as its last, on every path, including a stop at the gate. |
+| REQ-016 | Ubiquitous | A workflow's `workflow.json` may hold `hooks` in the same format. They run after the factory's at the same point, and may add entries but never remove one or change a factory entry's `on_fail` (Q1). |
+| REQ-017 | Ubiquitous | The hook runner shall be one module, `scripts/hooks.py`, that `scripts/loop.py` and `scripts/workflows.py` both import (Q4). |
 | REQ-015 | Ubiquitous | With no hooks set, the only changes from today shall be the lock on every door, the record on every path, and the refusal of a duplicate request. |
 
 ## Acceptance Criteria
@@ -200,13 +203,15 @@ from `output` there.
 | AC-006 | REQ-009, REQ-010 | A malformed entry, a `during` hook on a session step, and `block` where it isn't allowed each stop `invoke`, naming the entry; a blocking `pre:draft` hook leaves a refused record and no draft | `tests/test_workflows.py` |
 | AC-007 | REQ-011 | An approved run with a next workflow starts it through `invoke` with the parent set; a next workflow whose `runs` doesn't allow the door is refused and recorded | `tests/test_workflows.py` |
 | AC-008 | REQ-015 | The workflows suite passes with no hooks, changed only where a test assumed a second run could overlap or a stopped run left no record | `tests/test_workflows.py` |
+| AC-010 | REQ-016 | A workflow's own hook runs after the factory's at the same point; one that names a factory entry to drop, or sets a factory entry's `on_fail`, is refused | `tests/test_workflows.py` |
+| AC-011 | REQ-017 | The loop's and the workflows' hook tests both run through `scripts/hooks.py`, and neither file has a runner of its own | `tests/test_hooks.py` |
 | AC-009 | all | In the skeleton sandbox, one workflow run from chat, one on a schedule and one handed on, with a `post:request` hook writing to a file, each leave one record and one hook line | the sandbox |
 
 ## Security Requirements
 
 | ID | Requirement |
 |---|---|
-| SEC-001 | Hooks come from the factory root's `loop.json` (or where Open Question 1 rules), never from a workflow's inputs, a draft, an issue or a checkout. |
+| SEC-001 | Hooks come from the factory root's `loop.json` and the workflow's own `workflow.json` in the factory's clone, never from a workflow's inputs, a draft, an issue or a loop checkout. A workflow's hooks change only as its manifest does, through a reviewed pull request. |
 | SEC-002 | An extension never adds a hook by itself, as SPEC-006 SEC-002 says. |
 | SEC-003 | The event carries no input or draft text, so whoever wrote an input can't put words on a hook's command line. |
 | SEC-004 | A hand-off never inherits its parent's clearance: the next workflow's own `runs` and `restricted_data` decide, at its own `invoke`. |
@@ -219,8 +224,7 @@ agent's limits, with your files and sign-ins.
 
 - Leaving the lock or the record as a step the skill asks the agent to do. Both
   are in `invoke` and `finish`.
-- A second hook runner beside SPEC-006's (Open Question 4 says where the one
-  runner lives).
+- A second hook runner beside SPEC-006's. There is one, `scripts/hooks.py`.
 - Passing an input's text to a hook "for convenience".
 
 ## Constraints
@@ -230,27 +234,23 @@ agent's limits, with your files and sign-ins.
 
 ## Dependencies
 
-- SPEC-006 (pull request #38): the hook format, the runner and its rules.
+- SPEC-006 (pull request #38): the hook format, the runner and its rules. Its
+  runner moves to `scripts/hooks.py` before it merges (Q4).
 - SPEC-003: the `workflows` extension this changes.
 
 ## Open Questions
 
-- [ ] Q1. **Where workflow hooks are declared.** (a) The same `hooks` list in
-  `loop.json` as SPEC-006, so every hook in a factory is in one place;
-  (b) each workflow's `workflow.json`; (c) both, a workflow's own adding to
-  the factory's and never removing one. Recommended: (a).
-- [ ] Q2. **A hand-off's door.** (a) The parent's door, so a scheduled run
-  hands on as `schedule` and meets the same refusals; (b) always `chat`;
-  (c) a door the parent's manifest names. Recommended: (a).
-- [ ] Q3. **A chat run that never calls `finish`.** (a) Closed as `abandoned`
-  by the next `invoke` of that workflow once past the timeout; (b) that, plus
-  a Claude Code Stop hook that won't end a turn with the session's request
-  open. Recommended: (a) now, (b) once it's tried.
-- [ ] Q4. **Where the one hook runner lives.** (a) A `scripts/hooks.py` both
-  `loop.py` and `workflows.py` import, moved out of SPEC-006's `loop.py`
-  before #38 merges; (b) `workflows.py` imports it from `loop.py`, which only
-  the skeleton has, so Sanvio Factory's copy of the extension waits for its
-  loop to take SPEC-006. Recommended: (a).
-- [ ] Q5. **Where it's built first.** (a) In Sanvio Factory's
-  `scripts/workflows.py`, the extension's source, so both factories get it;
-  (b) a skeleton-only copy in `sanvio-factory-extensions`. Recommended: (a).
+All answered by Pat, 2026-12-21:
+
+- [x] Q1. Workflow hooks are declared in both places: the `hooks` list in
+  `loop.json`, as SPEC-006, and a workflow's own `workflow.json`, which adds
+  entries and never removes one (REQ-016).
+- [x] Q2. A hand-off comes in by its parent's door, so a scheduled run hands
+  on as `schedule` and meets the same refusals.
+- [x] Q3. A chat run that never calls `finish` is closed as `abandoned` by the
+  next `invoke` of that workflow once past the timeout. A Claude Code Stop
+  hook can come later, once that's been tried.
+- [x] Q4. One runner, `scripts/hooks.py`, moved out of SPEC-006's `loop.py`
+  before #38 merges, imported by `loop.py` and `workflows.py` (REQ-017).
+- [x] Q5. Built first in Sanvio Factory's `scripts/workflows.py`, the
+  extension's source, so both factories get it.
