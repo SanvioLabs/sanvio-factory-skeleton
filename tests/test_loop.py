@@ -341,6 +341,38 @@ class TestAPass(unittest.TestCase):
             self.assertIn(key, record)
         self.assertNotIn("Add the thing", json.dumps(record))  # no title, body or agent output
 
+    def metrics_after(self, pr_state, ticks=1, before=None):
+        """The records after issue 12's pull request opens and tidy() then runs, ticks times, in new loops."""
+        out = Path(self.tmp.name) / "metrics.jsonl"
+        self.cfg["metrics"] = {"file": str(out)}
+        _, tree, tip = self.opened()
+        if before:
+            before(tree)
+        (self.state / "pr-state").write_text(pr_state.format(tip))
+        for _ in range(ticks):
+            loop.Loop(self.work, self.cfg).tidy()
+        return [json.loads(l) for l in out.read_text().splitlines()]
+
+    def test_a_merged_or_closed_pull_request_gets_a_record_of_its_own(self):
+        for state in ("MERGED", "CLOSED"):
+            with self.subTest(state=state):
+                self.tearDown()
+                self.setUp()
+                opened, ended = self.metrics_after(state + " {} 2026-12-22T09:00:00Z", ticks=2)
+                self.assertEqual((opened["outcome"], opened["pr_closed_at"]), ("pr", None))
+                self.assertEqual((ended["outcome"], ended["pr_closed_at"]), (state.lower(), "2026-12-22T09:00:00Z"))
+                self.assertEqual(set(ended), set(opened))
+                for key in ("repo", "issue", "rounds", "cost_usd", "minutes", "tests", "review", "pr"):
+                    self.assertEqual(ended[key], opened[key], key)  # minutes too: the time it took, not the wait
+
+    def test_a_merged_pull_request_is_recorded_once_while_its_checkout_is_kept(self):
+        records = self.metrics_after("MERGED {} 2026-12-22T09:00:00Z", ticks=3,
+                                     before=lambda tree: (tree / "mine.txt").write_text("a person's edit"))
+        self.assertEqual([r["outcome"] for r in records], ["pr", "merged"])
+
+    def test_an_open_pull_request_gets_no_second_record(self):
+        self.assertEqual([r["outcome"] for r in self.metrics_after("OPEN {} null")], ["pr"])
+
     def test_metrics_post_to_an_endpoint_with_the_token_from_the_environment(self):
         import http.server, threading
         got = []

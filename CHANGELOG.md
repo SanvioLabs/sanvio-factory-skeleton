@@ -7,6 +7,21 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-21 · Metrics say when a pull request is merged or closed
+
+With `metrics` on, the loop sends a second record for an issue once its pull
+request is merged or closed: the same numbers, with `outcome` `merged` or
+`closed` and GitHub's time for it in `pr_closed_at`. Every record now has that
+key, `null` until then. So the metrics show what was accepted, not only what
+was opened. It's sent once, when the loop next looks, so a merge made while no
+loop runs is recorded at the next run (SPEC-005).
+
+Files: `scripts/loop.py`, `tests/test_loop.py`, `README.md`,
+`docs/specs/005-team-run/SPEC.md`.
+
+**Do:** if you add up records, leave out the `merged` and `closed` ones, or
+each accepted issue counts twice.
+
 ## 2026-12-21 · The container, fixed for a real Windows folder
 
 Three things found by running it on Docker Desktop for Windows:
