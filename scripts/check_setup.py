@@ -16,6 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import extensions  # noqa: E402 (its own folder, put on the path above)
+import adapters  # noqa: E402 (the tracker and code host loop.json names, SPEC-008)
 
 
 def git(root, *args):
@@ -30,12 +31,39 @@ def check_python():
             "Install Python 3.9 or newer.")
 
 
-def check_tools(which=shutil.which):
-    missing = [tool for tool in ("git", "gh") if not which(tool)]
+def loaded(cfg, run=None):
+    """loop.json's tracker and code host, built with run, or AdapterError."""
+    return [adapters.load(kind, cfg.get(kind, "github"), run, cfg) for kind in ("tracker", "code_host")]
+
+
+def check_adapters(cfg):
+    try:
+        loaded(cfg)
+    except adapters.AdapterError as err:
+        return ("FAIL", "adapters: " + str(err), "Fix tracker or code_host in loop.json, or add the extension "
+                                                  "that supplies it.")
+    return ("PASS", "adapters: tracker {}, code_host {}".format(cfg.get("tracker", "github"),
+                                                                 cfg.get("code_host", "github")), None)
+
+
+def adapter_tools(cfg):
+    """(the commands the adapters need, how to sign them in). gh when they can't be loaded, the default's."""
+    try:
+        found = loaded(cfg)
+    except adapters.AdapterError:
+        return ["gh"], "gh auth login"
+    tools = sorted({tool for one in found for tool in one.TOOLS})
+    return tools, " and ".join(sorted({one.SIGN_IN for one in found if one.SIGN_IN}))
+
+
+def check_tools(which=shutil.which, tools=("gh",), sign_in="gh auth login"):
+    needed = ["git"] + [tool for tool in tools if tool != "git"]
+    missing = [tool for tool in needed if not which(tool)]
     if not missing:
-        return ("PASS", "tools: git and gh are installed", None)
+        return ("PASS", "tools: {} are installed".format(" and ".join(needed) if len(needed) == 2
+                                                           else ", ".join(needed)), None)
     return ("FAIL", "tools: {} not found".format(", ".join(missing)),
-            "Install it, then sign gh in with: gh auth login")
+            "Install it" + (", then sign in with: " + sign_in if sign_in else ""))
 
 
 def loop_settings(root):
@@ -122,28 +150,22 @@ def base_branch(root):
         return "main"
 
 
-def check_protection(base, run=gh_api):
+def check_protection(base, run=gh_api, cfg=None):
     """Whether CI can block a merge into base: the branch must require a pull request and at least one check.
-    The hook can be skipped and a written rule relies on the agent, so this is what makes the tests binding."""
-    code, out = run(["gh", "api", "repos/{owner}/{repo}/branches/" + base + "/protection"])
+    The hook can be skipped and a written rule relies on the agent, so this is what makes the tests binding.
+    Read through loop.json's code host, signed in, so a failure here is often the sign-in."""
+    cfg = cfg or {}
+    fix = adapters.CodeHost.PROTECT.format(base)
     try:
-        found = json.loads(out)
-    except ValueError:
-        found = None
-    fix = ("In the repo's Settings > Branches, protect {} with \"Require a pull request before merging\" and "
-           "\"Require status checks to pass\", naming the CI job.").format(base)
-    if code != 0:
-        if isinstance(found, dict) and found.get("message") == "Branch not protected":
-            return ("FAIL", "protection: {} isn't protected, so a change can merge without CI".format(base), fix)
-        return ("WARN", "protection: couldn't read {}'s protection (no access, no GitHub remote, or the plan "
-                        "doesn't offer it), so it isn't known whether CI blocks a merge".format(base), fix)
-    if not isinstance(found, dict):
-        return ("WARN", "protection: couldn't read {}'s protection from gh's answer".format(base), fix)
-    checks = found.get("required_status_checks") or {}
-    # GitHub lists each required check twice, in contexts and again in checks, so count names once.
-    named = len(set(checks.get("contexts") or []) |
-                {one.get("context") for one in checks.get("checks") or [] if isinstance(one, dict)})
-    if "required_pull_request_reviews" not in found:
+        host = adapters.load("code_host", cfg.get("code_host", "github"), run, cfg)
+        fix = host.PROTECT.format(base)
+        needs_pr, named = host.protection(base)
+    except adapters.AdapterError as err:
+        return ("WARN", "protection: couldn't read {}'s protection: {}, so it isn't known whether CI blocks a "
+                        "merge".format(base, err.why or err), fix)
+    if not needs_pr and not named:
+        return ("FAIL", "protection: {} isn't protected, so a change can merge without CI".format(base), fix)
+    if not needs_pr:
         return ("FAIL", "protection: {} doesn't require a pull request, so a push skips CI".format(base), fix)
     if not named:
         return ("FAIL", "protection: {} has no required check, so CI reports a failure but can't block "
@@ -152,9 +174,11 @@ def check_protection(base, run=gh_api):
         base, named, "" if named == 1 else "s"), None)
 
 
-def run(root=ROOT, which=shutil.which, protection=check_protection):
-    results = [check_python(), check_tools(which), check_hooks(root), check_entry(root), check_tests(root),
-               check_extensions(root), protection(base_branch(root))]
+def run(root=ROOT, which=shutil.which, protection=None):
+    cfg = loop_settings(root)
+    protection = protection or (lambda base: check_protection(base, cfg=cfg))
+    results = [check_python(), check_adapters(cfg), check_tools(which, *adapter_tools(cfg)), check_hooks(root),
+               check_entry(root), check_tests(root), check_extensions(root), protection(base_branch(root))]
     for status, line, fix in results:
         print("{:4}  {}".format(status, line))
         if fix:
