@@ -61,10 +61,11 @@ the traceability table. Test first in every task.
   - Depends on: T007
   - Verification: the extension's tests
   - Evidence: 2026-12-21, sanvio-factory-extensions #9: `tests.test_azure_devops`, 59 tests on the fake with Boards state, one through the skeleton's own `loop.load_config`, `loop.fields_problem` and `loop.ready`; they failed before the class and pass on Python 3.9 and 3.12; the whole skeleton suite passes with the files in place; Bandit clean at medium. A tag in another case comes back as loop.json spells it. An item or child hiding text comes back blocked and is never taken. Rank direction (lower is nearer the top) is not stated in Microsoft's docs: T011 confirms it live
-- [ ] T009 The Azure Repos code host: `open_pr`, `create_pr` linked to the work item and never completed, `pr_state`, `protection` from branch policies
+- [x] T009 The Azure Repos code host: `open_pr`, `create_pr` linked to the work item and never completed, `pr_state`, `protection` from branch policies
   - Requirements: REQ-009
   - Depends on: T007
   - Verification: the extension's tests
+  - Evidence: 2026-12-21, sanvio-factory-extensions #10: `tests.test_azure_devops`, 68 tests, one through `check_setup.check_protection` (FAIL, PASS, WARN); they failed before the class and pass on Python 3.9 and 3.12; the whole skeleton suite passes; Bandit clean at medium. Protection counts required build validations only, since the Status policy's type id isn't in the docs read; the policy list isn't paged past 1000. T011 checks both live
 - [ ] T010 `azure-devops/extension.json`, `docs/azure-devops.md` (sign-in with `az login`, the tags, `fields`), setup lines, README and changelog, CI pinned to a skeleton commit with the seam
   - Requirements: REQ-009; AC-005
   - Depends on: T008, T009
