@@ -56,10 +56,11 @@ the traceability table. Test first in every task.
   - Depends on: T006 released to the skeleton's `main`
   - Verification: the extension's tests inside the pinned skeleton
   - Evidence: 2026-12-21, sanvio-factory-extensions #8: `tests.test_azure_devops`, 41 ported tests with the generic fake, run inside the released skeleton (`95af83f`); they failed without the module and pass on Python 3.9 and 3.12; the whole skeleton suite passes with it in place; Bandit clean. The call list is trimmed to what T008 and T009 use; `az` may be an argv list, so the tests' stand-in runs on Windows. No `Tracker` or `CodeHost` yet, so the loader still refuses `azure-devops`
-- [ ] T008 The Azure Boards tracker: `ready` and `blocked` by tag, `children` in backlog order (Q2, the rank field read from Microsoft's docs), `mark`, `comment`, `state`, `fields`; an item whose description hides text a person never sees on the page (`hides_text()`) is never taken, as in Sanvio Factory, since an agent would read what a reviewer of the ticket didn't
+- [x] T008 The Azure Boards tracker: `ready` and `blocked` by tag, `children` in backlog order (Q2, the rank field read from Microsoft's docs), `mark`, `comment`, `state`, `fields`; an item whose description hides text a person never sees on the page (`hides_text()`) is never taken, as in Sanvio Factory, since an agent would read what a reviewer of the ticket didn't
   - Requirements: REQ-005, REQ-006, REQ-007, REQ-009, SEC-002, SEC-003
   - Depends on: T007
   - Verification: the extension's tests
+  - Evidence: 2026-12-21, sanvio-factory-extensions #9: `tests.test_azure_devops`, 59 tests on the fake with Boards state, one through the skeleton's own `loop.load_config`, `loop.fields_problem` and `loop.ready`; they failed before the class and pass on Python 3.9 and 3.12; the whole skeleton suite passes with the files in place; Bandit clean at medium. A tag in another case comes back as loop.json spells it. An item or child hiding text comes back blocked and is never taken. Rank direction (lower is nearer the top) is not stated in Microsoft's docs: T011 confirms it live
 - [ ] T009 The Azure Repos code host: `open_pr`, `create_pr` linked to the work item and never completed, `pr_state`, `protection` from branch policies
   - Requirements: REQ-009
   - Depends on: T007
@@ -104,8 +105,8 @@ the traceability table. Test first in every task.
 | AC-005 | T010 | NOT STARTED |
 | AC-006 | T011 | NOT STARTED |
 | SEC-001 | T007 | PASS (extensions `scripts/adapters/repo/azure_devops.py`) |
-| SEC-002 | T002, T008 | NOT STARTED |
-| SEC-003 | T004, T008 | PASS for the loop (`scripts/loop.py`); T008 for Azure |
+| SEC-002 | T002, T008 | PASS (GitHub's `scripts/adapters/repo/github.py`; Azure's errors carry an action and a status, tested in the extension) |
+| SEC-003 | T004, T008 | PASS (`scripts/loop.py`; the extension's tracker never hands over an item or field hiding text) |
 | SEC-004 | T007 | PASS (the client signs in as `az`'s identity and reaches its own project alone) |
 
 ## Review Findings
