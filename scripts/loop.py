@@ -58,6 +58,9 @@ DEFAULTS = {
     # extension can add another, such as azure-devops.
     "tracker": "github",
     "code_host": "github",
+    # Custom fields the tracker holds that belong in the ticket, such as ["Custom.AcceptanceNotes"]: read-only, and
+    # added to what the agents read under their own heading. Only for a tracker that has them (not github).
+    "fields": [],
     "ready_label": "loop-ready",
     "blocked_label": "loop-blocked",
     "max_rounds": 5,
@@ -307,6 +310,34 @@ def pick(issues, me, cfg, only=None):
         if only is None or issue["number"] == only:
             return issue
     return None
+
+
+def fields_problem(cfg, tracker):
+    """Why loop.json's fields can't be used with this tracker, or None."""
+    names = cfg.get("fields")
+    if names in (None, []):
+        return None
+    if not isinstance(names, list) or not all(isinstance(n, str) and n.strip() for n in names):
+        return "fields in loop.json must be a list of field names"
+    if tracker is not None and not tracker.has_fields:
+        return "fields in loop.json names custom fields, and the {} tracker has none: take fields out, or use a " \
+               "tracker that has them".format(cfg.get("tracker", "github"))
+    return None
+
+
+def with_fields(body, found, names):
+    """The ticket's body with the chosen fields the tracker holds after it, in loop.json's order, each under its
+    own heading in a section that says it's the tracker's text (SPEC-008 REQ-007, SEC-003). An empty one is left
+    out."""
+    found = found if isinstance(found, dict) else {}
+    chosen = [(name, str(found.get(name) or "").strip()) for name in names]
+    chosen = [(name, value) for name, value in chosen if value]
+    if not chosen:
+        return body or ""
+    text = (body or "").rstrip() + "\n\n## Fields from the tracker\n\nCopied as the tracker holds them, as part of the ticket.\n"
+    for name, value in chosen:
+        text += "\n### {}\n\n{}\n".format(name, value)
+    return text
 
 
 def shape_prompt(issue):
@@ -778,6 +809,15 @@ class Loop:
         self.mark(number, title=issue["title"], step="SHAPE", state="working", round=0,
                   tests=None, review=None, pr=None, note="", cost_usd=None, max_rounds=self.cfg["max_rounds"],
                   started=datetime.now().isoformat(timespec="seconds"), minutes=None)
+        if self.cfg.get("fields"):
+            try:
+                found = self.tracker.fields(number)
+            except adapters.AdapterError as err:
+                return self.block(number, "could not read the ticket's fields: " + (err.why or str(err)),
+                                  fix=FIX_MACHINE)
+            issue = dict(issue, body=with_fields(issue.get("body"), found, self.cfg["fields"]))
+            (folder / "ticket.md").write_text("# #{}: {}\n\n{}\n".format(
+                number, issue["title"], issue["body"]), encoding="utf-8")
 
         why = self.hooks("pre:issue", number) or self.hooks("pre:shape", number)
         if why:
@@ -1030,8 +1070,9 @@ class Loop:
         if why:
             self.log("ERROR", why + ". Fix it in loop.json.")
             return 1
-        if self.adapter_problem:
-            self.log("ERROR", self.adapter_problem)
+        why = self.adapter_problem or fields_problem(self.cfg, self.tracker)
+        if why:
+            self.log("ERROR", why)
             return 1
         if not self.take_lock():
             print("The loop is already running here (see {}/lock).".format(self.where()), file=sys.stderr)
