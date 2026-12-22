@@ -8,6 +8,10 @@ license: MIT. From Sanvio Factory Skeleton by Sanvio Labs, https://github.com/Sa
 
 [`scripts/loop.py`](../../scripts/loop.py) takes an issue labelled `loop-ready`, plans it, builds it,
 runs the tests, has a fresh agent review it and opens a pull request.
+`loop.json`'s `"tracker"` and `"code_host"` say where: GitHub by default, where
+the commands below use `gh`. On Azure Boards (`"azure-devops"`) an issue is a
+work item, its labels are tags, and the same steps happen on the work item's
+page; the extension's `docs/azure-devops.md` has the rest.
 [`README.md`](../../README.md) (*The loop*) says how. This skill is the conversation
 around it: what goes on the loop, when it starts, what it did and how it
 stops. Four jobs. Do the one asked for.
@@ -17,7 +21,8 @@ stops. Four jobs. Do the one asked for.
 A ticket is an instruction to an agent that runs without anyone watching, so
 it gets read before it's labelled.
 
-1. **Read it:** `gh issue view <N>`. Read the comments too.
+1. **Read it:** `gh issue view <N>`, or the work item on Azure Boards. Read
+   the comments too.
 2. **Check it's ready** against the shape of [`.github/ISSUE_TEMPLATE/loop-task.md`](../../.github/ISSUE_TEMPLATE/loop-task.md). All of these, or it isn't:
    - **One change**, small enough for one pull request.
    - **A "done means"** that a check can prove: a test that should fail now
@@ -29,11 +34,13 @@ it gets read before it's labelled.
 3. **If something's missing,** draft the missing part (usually the "done
    means") in the shape of [`.github/ISSUE_TEMPLATE/loop-task.md`](../../.github/ISSUE_TEMPLATE/loop-task.md), and show it. The person adds it to the issue, or tells you to.
 4. **Check where the pull request would go:** `gh repo view --json visibility
-   -q .visibility`. If it's `PUBLIC`, say the pull request will be public and
-   ask whether that's meant. A copy of a public repo is public until
+   -q .visibility`, or the Azure DevOps project's visibility in its settings.
+   If it's public, say the pull request will be public and ask whether that's
+   meant. A copy of a public repo is public until
    someone makes it otherwise.
 5. **Ask, then label:** "Label #N `loop-ready`?" On a yes,
-   `gh issue edit <N> --add-label loop-ready`. Label only issues the person
+   `gh issue edit <N> --add-label loop-ready`, or add the `loop-ready` tag on
+   Azure Boards. Label only issues the person
    has read in this conversation or wrote themselves.
 
 ## Start it
@@ -72,7 +79,8 @@ it gets read before it's labelled.
 
 The order matters. Stopping alone lets the loop take the issue straight back.
 
-1. Take the label off first: `gh issue edit <N> --remove-label loop-ready`.
+1. Take the label off first: `gh issue edit <N> --remove-label loop-ready`, or
+   remove the `loop-ready` tag on Azure Boards.
 2. Then `python3 scripts/loop.py stop`. The loop ends at its next step, not
    mid-step.
 3. Say what it was doing when it stopped, from `.loop/status.json`.

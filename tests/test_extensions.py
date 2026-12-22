@@ -87,9 +87,10 @@ class Manifest(unittest.TestCase):
 
     def test_known_sources_name_only_public_sanvio_repos(self):
         known = json.loads((ROOT / "extensions" / "known.json").read_text(encoding="utf-8"))
-        self.assertEqual(sorted(known), ["projects", "workflows"])
+        self.assertEqual(sorted(known), ["azure-devops", "projects", "workflows"])
         public = {"workflows": "https://github.com/SanvioLabs/sanvio-factory",
-                  "projects": "https://github.com/SanvioLabs/sanvio-factory-extensions"}
+                  "projects": "https://github.com/SanvioLabs/sanvio-factory-extensions",
+                  "azure-devops": "https://github.com/SanvioLabs/sanvio-factory-extensions"}
         for name, source in known.items():
             self.assertEqual(source["repo"], public[name], name)
             ext.check_source(dict(source, commit=SHA))
