@@ -7,6 +7,22 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-21 · One way in and out for every job a caller runs
+
+[`scripts/gateway.py`](scripts/gateway.py) opens and closes each call to run a named job, whichever
+way it started: chat, the loop, a schedule or another job. `invoke` refuses a
+request already open or finished, the caller's own refusals, and a second open
+run of the same job, and closes one left open past its timeout as `abandoned`.
+`finish` closes it. Every call leaves exactly one line in
+`.loop/calls/<job>.jsonl`. It's core, knows no caller, and nothing uses it yet:
+the workflows extension is its first caller, and hooks around a call come next
+(SPEC-007).
+
+Files: `scripts/gateway.py`, `tests/test_gateway.py`, `scripts/extensions.py`,
+`scripts/README.md`, `README.md`.
+
+**Do:** nothing.
+
 ## 2026-12-21 · Your own commands before, during and after the loop and each step
 
 `hooks` in `loop.json` runs your commands at any point of the flywheel without

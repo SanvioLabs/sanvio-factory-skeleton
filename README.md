@@ -300,6 +300,19 @@ it waits, so one made while no loop runs is recorded at the next run. To count
 issues, count the `post:issue` records. A URL must be `https`, or `http` to
 `127.0.0.1` or `localhost`. A send that fails isn't tried again.
 
+**The gateway.** [`scripts/gateway.py`](scripts/gateway.py) is one way in and one way out for
+anything that runs named jobs, such as an extension's workflows, whichever way a
+run starts: from chat, the loop, a schedule or another job (SPEC-007).
+`gateway.py invoke <job> --caller <name> --as chat|loop|schedule` prints
+`run <id>` or refuses, and `gateway.py finish <id>` closes it. Between the two:
+a request id (a loop or scheduled call must give one), no request run twice,
+the caller's own refusals, and one open run of a job at a time. A run left open
+past its timeout (30 minutes unless the caller says) is closed as `abandoned`
+by the next call. Every call leaves one line in `.loop/calls/<job>.jsonl`:
+`done`, `failed`, `refused` with the step, or `abandoned`. Lines are kept 90
+days, or `SANVIO_KEEP_DAYS`, and none are dropped while `SANVIO_HOLD` is on.
+The loop doesn't use it for its own issues.
+
 **Using Codex.** Any command that takes the prompt on stdin works. For
 Codex, set `"agent": "codex exec --sandbox workspace-write -"` and
 `"reader_agent": "codex exec --sandbox read-only -"`. Checked end to end on
