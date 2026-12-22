@@ -22,10 +22,11 @@ the traceability table. Test first in every task.
   - Depends on: T001
   - Verification: `python3 -m unittest tests.test_adapters`
   - Evidence: 2026-12-21, `tests.test_adapters`: 14 GitHub tests, seen failing first (no `github.py`), pass; 26 in all; the whole suite passes; Bandit clean. Each call's arguments are the loop's today except `open_pr`, which asks `pr list` for the URL (`--json url -q '.[0].url // empty'`) instead of a count, since the interface returns the link; T003 changes the stand-in `gh` to answer that. `has_fields` is False on GitHub, for T004's refusal
-- [ ] T003 `loop.py` through the adapters: `tracker` and `code_host` settings, every `gh` call replaced, `ready()` and `epic_step` on the one shape, one log line naming the action and adapter on a failure; the stand-in's patch line moves
+- [x] T003 `loop.py` through the adapters: `tracker` and `code_host` settings, every `gh` call replaced, `ready()` and `epic_step` on the one shape, one log line naming the action and adapter on a failure; the stand-in's patch line moves
   - Requirements: REQ-001, REQ-010, REQ-011; AC-001, AC-002
   - Depends on: T002
   - Verification: `python3 -m unittest tests.test_loop tests.test_adapters`
+  - Evidence: 2026-12-21, `tests.test_adapters`: 3 loop tests (no `gh` or `github.com` in `loop.py`; an unknown `tracker` or `code_host` stops the run, naming the setting), seen failing first, pass; `tests.test_loop` 98 pass with no assertion changed. Test inputs that changed: the stand-in `gh`'s patch line (`loop.GH` to `adapters.github.GH`), its `pr list` answer (a link or nothing, for T002's `open_pr`), and `ready()`/`pick()` fed items through `github.as_item`. A failure that fell back silently before (sub-issues, an open pull request, a pull request's state) now logs one line, once a run; the fallback is unchanged. `loop.py` 1,126 lines. The `projects` extension's tests patch `loop.GH`, so they need the same one-line move when its CI pin passes this commit
 - [ ] T004 `fields`: the tracker's `fields(number)` added to the prompt and `ticket.md` under a heading marking them as the tracker's text; refused at start with a tracker that has none
   - Requirements: REQ-007, SEC-003
   - Depends on: T003
@@ -75,7 +76,7 @@ the traceability table. Test first in every task.
 
 | Requirement | Task | Status |
 |---|---|---|
-| REQ-001 | T003 | NOT STARTED |
+| REQ-001 | T003 | PASS (`scripts/loop.py`) |
 | REQ-002 | T001, T006 | NOT STARTED |
 | REQ-003 | T002 | PASS (`scripts/adapters/github.py`) |
 | REQ-004 | T001 | PASS (`scripts/adapters/__init__.py`) |
@@ -84,9 +85,9 @@ the traceability table. Test first in every task.
 | REQ-007 | T004, T006, T008 | NOT STARTED |
 | REQ-008 | T005 | NOT STARTED |
 | REQ-009 | T007 to T010 | NOT STARTED |
-| REQ-010 | T003 | NOT STARTED |
+| REQ-010 | T003 | PASS (`scripts/loop.py`) |
 | REQ-011 | T003, T006 | NOT STARTED |
-| AC-001 | T003 | NOT STARTED |
+| AC-001 | T003 | PASS (`tests/test_adapters.py`) |
 | AC-002 | T003, T006 | NOT STARTED |
 | AC-003 | T001 | PASS (`tests/test_adapters.py`) |
 | AC-004 | T006 | NOT STARTED |

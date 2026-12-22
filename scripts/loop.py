@@ -43,8 +43,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import hooks as hook_runner  # noqa: E402 (beside this file, however this one was loaded)
 from hooks import end_group, on_windows, own_group  # noqa: E402
-# The GitHub CLI, as the loop starts it. A list, so a test can run a stand-in through Python on any platform.
-GH = ["gh"]
+import adapters  # noqa: E402 (the tracker and code host, SPEC-008; beside this file too)
 
 DEFAULTS = {
     # The command that starts an agent session. The prompt arrives on stdin.
@@ -55,6 +54,10 @@ DEFAULTS = {
     # then passes on the reviewer alone, and the log, status.json and the pull request say it's untested.
     "test_command": "python3 -m unittest discover -s tests",
     "base": "main",
+    # Where the work comes from and where pull requests go: scripts/adapters/<name>.py. github is built in; an
+    # extension can add another, such as azure-devops.
+    "tracker": "github",
+    "code_host": "github",
     "ready_label": "loop-ready",
     "blocked_label": "loop-blocked",
     "max_rounds": 5,
@@ -83,10 +86,6 @@ HOOK_POINTS = [when + ":" + step for step in HOOK_STEPS for when in ("pre", "dur
 HOOKS_MAY_BLOCK = ["pre:" + step for step in HOOK_STEPS] + ["post:validate"]
 ENDED = ("pr", "blocked", "skipped")  # the states an issue ends in; a stopped or interrupted one is taken again
 STATUS_KEEP = 20  # issues kept in status.json, newest first
-# How many ready issues one look at GitHub may return. Only labelled issues are asked for, so this is a ceiling
-# on the queue, not on the repo: gh's default of 30, or the 50 this once asked for, let an old ready issue in a
-# busy repo go unseen.
-ISSUE_LIMIT = 1000
 
 
 def split_command(text):
@@ -292,10 +291,10 @@ def ready(issues, me, cfg):
     """
     out = []
     for issue in sorted(issues, key=lambda i: i["number"]):
-        labels = {l["name"] for l in issue.get("labels", [])}
-        if cfg["blocked_label"] in labels or cfg["ready_label"] not in labels:
+        markers = set(issue["markers"])
+        if cfg["blocked_label"] in markers or cfg["ready_label"] not in markers:
             continue
-        who = [a["login"] for a in issue.get("assignees", [])]
+        who = issue["assignees"]
         if who and me not in who:
             continue
         out.append(issue)
@@ -408,6 +407,13 @@ class Loop:
         self.dir.mkdir(parents=True, exist_ok=True)
         self.preamble = preamble
         self.me = None
+        self.tracker = self.code_host = None
+        self.adapter_problem = None  # why loop.json's tracker or code_host can't be used; run() refuses to start
+        try:
+            self.tracker = adapters.load("tracker", self.cfg.get("tracker", "github"), self.sh, self.cfg)
+            self.code_host = adapters.load("code_host", self.cfg.get("code_host", "github"), self.sh, self.cfg)
+        except adapters.AdapterError as err:
+            self.adapter_problem = str(err)
         self.status = self.read_status()
         self.current = None  # the issue whose agents are running, so their cost is charged to it
         self.spent = {}  # dollars each issue's agents reported this run
@@ -477,7 +483,7 @@ class Loop:
         # A new list, not the old one changed: a during hook's thread may be reading it.
         self.status["issues"] = [row] + [r for r in self.status["issues"] if r is not row]
         if row["state"] in ENDED:
-            # Off the queue the moment it ends, as its label is: the next look at GitHub agrees.
+            # Off the queue the moment it ends, as its marker is: the next look at the tracker agrees.
             self.status["queue"] = [q for q in self.status["queue"] if q["number"] != number]
         if fields.get("state") in ENDED and row.get("started"):
             took = datetime.now() - datetime.fromisoformat(row["started"])
@@ -564,16 +570,16 @@ class Loop:
     def git(self, *args, cwd=None):
         return self.sh(["git"] + list(args), cwd=cwd)
 
-    def gh(self, *args):
-        return self.sh(GH + list(args))
-
     def stopped(self):
         return (self.dir / "STOP").exists()
 
     def whoami(self):
         if self.me is None:
-            code, out = self.gh("api", "user", "-q", ".login")
-            self.me = out.strip() if code == 0 else ""
+            try:
+                self.me = self.tracker.me()
+            except adapters.AdapterError as err:
+                self.log("ERROR", str(err))
+                self.me = ""
         return self.me
 
     def agent(self, which, prompt, cwd):
@@ -616,18 +622,18 @@ class Loop:
     # -- the flywheel -----------------------------------------------------
 
     def discover(self, only=None):
-        code, out = self.gh("issue", "list", "--state", "open", "--label", self.cfg["ready_label"],
-                            "--limit", str(ISSUE_LIMIT), "--json", "number,title,body,labels,assignees")
-        if code != 0:
-            self.log("ERROR", "could not list issues: " + out.strip()[:200])
+        try:
+            waiting = ready(self.tracker.ready(), self.whoami(), self.cfg)
+        except adapters.AdapterError as err:
+            self.log("ERROR", str(err))
             return None
-        waiting = ready(json.loads(out or "[]"), self.whoami(), self.cfg)
         self.save_status(queue=[{"number": i["number"], "title": i["title"]} for i in waiting])
         if self.cfg.get("stop_on_block"):
-            code, out = self.gh("issue", "list", "--state", "open", "--label", self.cfg["blocked_label"],
-                                "--limit", "1", "--json", "number")
-            held = json.loads(out or "[]") if code == 0 else []
-            if code != 0 or held:
+            try:
+                held, failed = self.tracker.blocked(), False
+            except adapters.AdapterError:
+                held, failed = [], True
+            if failed or held:
                 why = "#{} is blocked".format(held[0]["number"]) if held else "blocked issues can't be listed"
                 self.once("-", "WAIT", why + ", and stop_on_block is on, so no other issue is taken until it's "
                                         "unblocked")
@@ -662,30 +668,32 @@ class Loop:
         order. None while that one is blocked, someone else's or has a pull request open, and once every one is
         closed, when the epic's ready label comes off."""
         number = issue["number"]
-        code, out = self.gh("api", "repos/{owner}/{repo}/issues/" + str(number) + "/sub_issues?per_page=100")
         try:
-            subs = json.loads(out) if code == 0 else []
-        except ValueError:
-            subs = []
-        if not isinstance(subs, list) or not subs:
+            subs = self.tracker.children(number)
+        except adapters.AdapterError as err:
+            self.once(number, "ERROR", str(err))
+            subs = []  # as with none: the issue is worked as itself
+        if not subs:
             return issue
-        left = [s for s in subs if s.get("state", "").lower() == "open"]
+        left = [s for s in subs if s["state"] == "open"]
         if not left:
-            self.gh("issue", "edit", str(number), "--remove-label", self.cfg["ready_label"])
+            self.relabel(number, remove=[self.cfg["ready_label"]])
             self.comment(number, "Every sub-issue is closed, so the loop is done with this epic and took {} "
                                  "off.".format(self.cfg["ready_label"]))
             self.log("EPIC", "every sub-issue is closed; took {} off".format(self.cfg["ready_label"]), number)
             return None
         step = left[0]
-        labels = {l["name"] for l in step.get("labels", [])}
-        who = [a["login"] for a in step.get("assignees", [])]
-        code, out = self.gh("pr", "list", "--state", "open", "--head", "loop/issue-{}".format(step["number"]),
-                            "--json", "number", "-q", "length")
-        if self.cfg["blocked_label"] in labels:
+        who = step["assignees"]
+        try:
+            pr, failed = self.code_host.open_pr("loop/issue-{}".format(step["number"])), False
+        except adapters.AdapterError as err:
+            self.once(number, "ERROR", str(err))
+            pr, failed = None, True
+        if self.cfg["blocked_label"] in step["markers"]:
             why = "#{} is blocked".format(step["number"])
         elif who and self.whoami() not in who:
             why = "#{} is assigned to someone else".format(step["number"])
-        elif code != 0 or out.strip() not in ("", "0"):
+        elif failed or pr:
             why = "#{}'s pull request is open; it goes on once that merges".format(step["number"])
         else:
             return step
@@ -721,14 +729,21 @@ class Loop:
 
     def comment(self, number, text):
         """One comment on the issue, so it tells its story without this machine. A failure is logged, not fatal."""
-        code, out = self.gh("issue", "comment", str(number), "--body", text)
-        if code != 0:
-            self.log("ERROR", "could not comment on the issue: " + out.strip()[:200], number)
+        try:
+            self.tracker.comment(number, text)
+        except adapters.AdapterError as err:
+            self.log("ERROR", "could not comment on the issue: " + (err.why or str(err)), number)
+
+    def relabel(self, number, add=(), remove=()):
+        """Change the item's markers. A failure is logged, not fatal, as a comment's is."""
+        try:
+            self.tracker.mark(number, add=add, remove=remove)
+        except adapters.AdapterError as err:
+            self.log("ERROR", str(err), number)
 
     def block(self, number, why, rounds=None, fix=FIX_TICKET):
         """Take the issue off the queue: drop the ready label first, then mark it blocked."""
-        self.gh("issue", "edit", str(number), "--remove-label", self.cfg["ready_label"])
-        self.gh("issue", "edit", str(number), "--add-label", self.cfg["blocked_label"])
+        self.relabel(number, add=[self.cfg["blocked_label"]], remove=[self.cfg["ready_label"]])
         self.log("BLOCKED", why, number)
         self.comment(number, block_comment(number, why, rounds, self.cfg, fix, self.where()))
         self.mark(number, state="blocked", note=why)
@@ -857,10 +872,14 @@ class Loop:
     def scale(self, issue, branch, rounds, problems):
         number = issue["number"]
         self.mark(number, step="SCALE")
-        code, state = self.gh("issue", "view", str(number), "--json", "state", "-q", ".state")
-        if code == 0 and state.strip() != "OPEN":
-            self.mark(number, state="skipped", note="issue is {}".format(state.strip().lower()))
-            return self.log("SCALE", "skipped: issue is {}, no pull request opened".format(state.strip().lower()), number)
+        try:
+            state = self.tracker.state(number)
+        except adapters.AdapterError as err:
+            self.log("ERROR", str(err), number)
+            state = "open"  # unknown: the pull request is opened, as before
+        if state != "open":
+            self.mark(number, state="skipped", note="issue is {}".format(state))
+            return self.log("SCALE", "skipped: issue is {}, no pull request opened".format(state), number)
         why = self.hooks("pre:scale", number)
         if why:
             return self.block(number, why, rounds=rounds, fix=FIX_MACHINE)
@@ -869,12 +888,15 @@ class Loop:
             if code != 0:
                 return self.block(number, "push failed: " + out.strip()[:200], fix=FIX_MACHINE)
             body = pr_body(number, self.tested(), self.where())
-            code, out = self.gh("pr", "create", "--base", self.cfg["base"], "--head", branch,
-                                "--title", "{} (#{})".format(issue["title"], number), "--body", body)
-        if code != 0:
-            return self.block(number, "could not open the pull request: " + out.strip()[:200], fix=FIX_MACHINE)
-        self.gh("issue", "edit", str(number), "--remove-label", self.cfg["ready_label"])
-        url = out.strip().splitlines()[-1]
+            try:
+                url, failed = self.code_host.create_pr(self.cfg["base"], branch, "{} (#{})".format(
+                    issue["title"], number), body, issue), None
+            except adapters.AdapterError as err:
+                url, failed = None, err
+        if failed:
+            return self.block(number, "could not open the pull request: " + (failed.why or str(failed))[:200],
+                              fix=FIX_MACHINE)
+        self.relabel(number, remove=[self.cfg["ready_label"]])
         self.log("SCALE", "PR opened " + url, number)
         self.mark(number, state="pr", pr=url)
         self.comment(number, pr_comment(url, rounds, self.tested()))
@@ -888,16 +910,17 @@ class Loop:
         changes nobody committed or its branch has commits the pull request doesn't: those may be a person's."""
         for row in [r for r in self.status["issues"] if r.get("state") == "pr" and r.get("pr")]:
             number = row["number"]
-            code, out = self.gh("pr", "view", row["pr"], "--json", "state,headRefOid,closedAt",
-                                "-q", '.state + " " + .headRefOid + " " + (.closedAt // "")')
-            words = out.split()
-            if code != 0 or len(words) not in (2, 3) or words[0] not in ("MERGED", "CLOSED"):
+            try:
+                state, head, closed_at = self.code_host.pr_state(row["pr"])
+            except adapters.AdapterError as err:
+                self.once(number, "ERROR", str(err))
                 continue
-            state, head = words[0].lower(), words[1]
+            if state not in ("merged", "closed"):
+                continue
             if row.get("recorded") != [row["pr"], state]:  # once, though a kept checkout brings the row back
                 row["recorded"] = [row["pr"], state]
                 self.save_status()
-                self.hooks("post:pr", number, outcome=state, closed_at=words[2] if len(words) == 3 else None)
+                self.hooks("post:pr", number, outcome=state, closed_at=closed_at)
             path, branch = self.worktrees() / "issue-{}".format(number), "loop/issue-{}".format(number)
             if path.exists():
                 if self.git("status", "--porcelain", cwd=path)[1].strip():
@@ -1006,6 +1029,9 @@ class Loop:
         why = hooks_problem(self.cfg)
         if why:
             self.log("ERROR", why + ". Fix it in loop.json.")
+            return 1
+        if self.adapter_problem:
+            self.log("ERROR", self.adapter_problem)
             return 1
         if not self.take_lock():
             print("The loop is already running here (see {}/lock).".format(self.where()), file=sys.stderr)
