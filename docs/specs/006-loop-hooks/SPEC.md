@@ -1,6 +1,6 @@
 ---
 id: SPEC-006
-status: draft
+status: ready
 created: 2026-12-21
 updated: 2026-12-21
 owner: Pat
@@ -14,7 +14,7 @@ state. Its values, in order: `draft`, `ready`, `in-progress`, `complete`.
 ## Summary
 
 The loop runs commands you name before (`pre`), during (`during`) and after
-(`post`) each of its steps, in the manner of aspect-oriented programming: the
+(`post`) the whole loop and each of its steps, in the manner of aspect-oriented programming: the
 loop's own code stays as it is, and what you add sits beside it, declared in
 one place. Sending metrics becomes the first such command, `scripts/export.py`,
 instead of code inside the loop.
@@ -37,7 +37,7 @@ file updates replace, and has to be maintained by everyone who doesn't use it.
 ## Non-Goals
 
 - Changing a step's input or result: a hook can't edit a prompt, a plan or a
-  verdict (Open Question 4).
+  verdict (Open Question 4, and 1).
 - Replacing a step with a command of your own.
 - Hooks on an agent's tool calls. The agent's own settings do that.
 - Sanvio Factory's loop, which can take the same format later (Open Question 2).
@@ -51,7 +51,7 @@ file updates replace, and has to be maintained by everyone who doesn't use it.
   {"at": "post:issue", "run": "python3 scripts/export.py --file metrics.jsonl"},
   {"at": "post:pr",    "run": "python3 scripts/export.py --file metrics.jsonl"},
   {"at": "pre:scale",  "run": "./scripts/scan.sh", "on_fail": "block"},
-  {"at": "during:build", "run": "python3 scripts/alive.py", "every": 60}
+  {"at": "during:loop", "run": "./scripts/alive.sh", "every": 60}
 ]
 ```
 
@@ -59,7 +59,9 @@ file updates replace, and has to be maintained by everyone who doesn't use it.
 
 | Point | `pre` | `during` | `post` |
 |---|---|---|---|
-| `issue` | An issue is picked | While it's worked | It ends: pull request, blocked, skipped or stopped |
+| `loop` | Before anything | While the loop runs, idle or not | It ended, or was interrupted |
+| `discover` | Before each look for an issue | While it looks | It looked, whether or not it took one |
+| `issue` | An issue is picked | While it's worked | It ends: pull request, blocked or skipped. A stopped one is taken again, so it hasn't ended |
 | `shape` | Before the plan | While it's written | The plan is saved |
 | `build` | Before each round's build | While the agent builds | The round's commit is made |
 | `validate` | Before the tests | While tests and review run | The verdict is in |
@@ -73,7 +75,7 @@ point, `null` where a value isn't known yet:
 {"v": 1, "at": "post:validate", "time": "2026-12-21T18:04:11", "repo": "acme/app",
  "issue": 12, "round": 2, "outcome": null, "tests": "passed", "review": "PASS",
  "cost_usd": 1.06, "minutes": 14.2, "pr": null, "pr_closed_at": null,
- "folder": ".loop/issue-12", "checkout": "/home/me/.sanvio-loop/app/issue-12"}
+ "folder": "/home/me/app/.loop/issue-12", "checkout": "/home/me/.sanvio-loop/app/issue-12"}
 ```
 
 It holds no title, body or agent output. `folder` and `checkout` are paths: a
@@ -81,21 +83,24 @@ hook you wrote can read the plan, the diff or the review there if it needs to.
 
 **What a hook can do to the loop.** Its exit code, and nothing else. By default
 a failure is one `WARN` line and the loop goes on. With `"on_fail": "block"`,
-allowed on `pre` hooks and `post:validate`, the issue is blocked with the
-hook's name as the reason, which is how a scan holds back a pull request.
+allowed on `pre` hooks and `post:validate`, the step doesn't happen: the issue is
+blocked, its comment naming the point and not the command, which is how a scan
+holds back a pull request. Before `discover`, no issue is taken until the hook
+passes. Before `loop`, the loop doesn't start.
 
 **`during`.** The command runs beside the step and is ended when the step ends.
-With `every`, it's started again that many seconds apart, for a liveness signal.
+With `every`, it's started again that many seconds after it finishes, for a
+liveness signal.
 
 ## Requirements
 
 | ID | Pattern | Requirement |
 |---|---|---|
-| REQ-001 | Ubiquitous | `loop.json` may hold `hooks`, a list of objects with `at` and `run`, and optionally `timeout` (seconds, default 60), `on_fail` (`warn`, the default, or `block`) and `every` (seconds, `during` only). |
+| REQ-001 | Ubiquitous | `loop.json` may hold `hooks`, a list of objects with `at` and `run`, where `at` is any point in the Design's table, the whole loop and `discover` included, and optionally `timeout` (seconds, default 60), `on_fail` (`warn`, the default, or `block`) and `every` (seconds, `during` only). |
 | REQ-002 | Unwanted | If an entry has an unknown key, an `at` outside the Design's table, or a setting its point doesn't allow, then the loop shall refuse to start and name the entry. |
 | REQ-003 | Event-Driven | When the loop reaches a point, it shall run that point's hooks one at a time in the list's order, from the factory's root, with the event as JSON on stdin. |
 | REQ-004 | State-Driven | While a step runs, its `during` hooks shall run beside it, and the loop shall end them, and anything they started, when the step ends. |
-| REQ-005 | Unwanted | If a hook fails or passes its timeout, then the loop shall log one `WARN` line naming it and go on, or, with `on_fail` `block`, block the issue naming it. |
+| REQ-005 | Unwanted | If a hook fails or passes its timeout, then the loop shall log one `WARN` line naming it and go on, or, with `on_fail` `block`, stop the step as the Design says. |
 | REQ-006 | Ubiquitous | The event shall hold the Design's keys at every point, and never the issue's title, its body, or anything an agent wrote. |
 | REQ-007 | Ubiquitous | `post:issue` shall run once for each time an issue ends, and `post:pr` once for each pull request found merged or closed. |
 | REQ-008 | Ubiquitous | `scripts/export.py` shall read an event on stdin and append it to `--file`, POST it to `--url` with a bearer token from the variable `--token-env` names, or both, holding SPEC-005 REQ-009's fields. |
@@ -122,7 +127,8 @@ With `every`, it's started again that many seconds apart, for a liveness signal.
 | SEC-001 | Hooks come only from the `loop.json` in the clone the loop runs from, read once when it starts. An agent's change to hooks in its checkout does nothing until a person merges it and restarts the loop. |
 | SEC-002 | An extension never adds a hook by itself. `extensions.py add` may print the entry to add, and a person adds it. |
 | SEC-003 | The event carries no issue text, so a hook that builds a command line from it can't be given one by whoever wrote the issue. |
-| SEC-004 | `export.py` keeps SPEC-005's rules: `https`, or `http` to this machine only, and the token never logged. |
+| SEC-005 | A hook's command and output stay on this machine: the comment on a blocked issue names only the point. An edit a hook makes to the checkout after the round's commit is discarded, so the tests never pass on something that isn't pushed. |
+| SEC-004 | `export.py` keeps SPEC-005's rules: `https`, or `http` to this machine only, and the token never logged. It refuses a redirect, so the token reaches only the host named. |
 
 The README says plainly that a hook runs as you, outside the agent's limits,
 with your files and sign-ins.
@@ -141,18 +147,14 @@ with your files and sign-ins.
 
 ## Open Questions
 
-- [ ] Q1. What `during` means. (a) Beside the step, while it runs (as drafted),
-  for a liveness signal or a watcher. (b) Around it, as in aspect-oriented
-  programming: the command is given the step and decides whether it runs.
-  Recommended: (a). `pre` with `on_fail` `block` already gives the part of (b)
-  that teams ask for.
-- [ ] Q2. Where first. (a) The skeleton, then Sanvio Factory takes the same
-  format. (b) Both at once. (c) Sanvio Factory first. Recommended: (a).
-- [ ] Q3. Whether a hook may block an issue. (a) Yes, when its entry says
-  `"on_fail": "block"`. (b) Never; hooks only watch. Recommended: (a).
-- [ ] Q4. Whether a `pre` hook may add text to the agent's prompt, such as
-  context from another tool. (a) Not in this version. (b) Yes, its stdout is
-  added. Recommended: (a), since that text would reach the agent unreviewed.
-- [ ] Q5. The `metrics` setting, released 2026-12-21. (a) Replace it with
-  `export.py` as a hook, with an error naming the new entries. (b) Keep both.
-  Recommended: (a), while few people can have turned it on.
+All answered by Pat, 2026-12-21, one at a time:
+
+- [x] Q1. `during` runs beside the step. It isn't handed the step and doesn't
+  decide whether it runs; a `pre` hook that may block does that.
+- [x] Q2. The skeleton first, then Sanvio Factory takes the same format.
+- [x] Q3. A hook may block, when its entry says `"on_fail": "block"`.
+- [x] Q4. A hook can't add text to an agent's prompt in this version.
+- [x] Q5. The `metrics` setting is replaced, with an error naming the new entries.
+
+Added the same day, on Pat's instruction: hooks wrap every step of the flywheel,
+`discover` included, and the whole loop.
