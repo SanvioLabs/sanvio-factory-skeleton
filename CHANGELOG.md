@@ -25,12 +25,13 @@ Files: `scripts/adapters/__init__.py`, `scripts/adapters/repo/__init__.py`,
 **Do:** take `scripts/adapters/` with `loop.py`; the loop doesn't start without
 it. A test or extension that patched `loop.GH` patches `adapters.repo.github.GH`
 now.
-## 2026-12-21 · The container asks GitHub for its addresses again when refused
+## 2026-12-21 · The container starts when GitHub won't give its address list
 
-The container's firewall asks GitHub for its address list up to four more
-times, 15 seconds apart, when a request is refused. GitHub limits unsigned
-requests per address, so a busy shared address, such as a CI runner's, could
-stop the container starting.
+GitHub limits unsigned requests per address, so on a busy shared address,
+such as a CI runner's, the firewall couldn't read GitHub's address list and
+the container wouldn't start. It now asks twice more, and if GitHub still
+refuses, allows GitHub's hosts by name, as it does the agent's. The check
+that GitHub answers and other hosts don't still runs.
 
 Files: `.devcontainer/init-firewall.sh`, `tests/test_container.py`.
 
