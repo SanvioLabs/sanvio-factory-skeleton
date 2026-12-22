@@ -1,0 +1,101 @@
+---
+spec: SPEC-008
+status: ready
+created: 2026-12-21
+updated: 2026-12-21
+---
+
+# Tasks: SPEC-008
+
+Execution state for this spec. A fresh session resumes from the checkboxes and
+the traceability table. Test first in every task.
+
+## Phase 1: The seam (this repo, by hand)
+
+- [ ] T001 `scripts/adapters/__init__.py`: the `Tracker` and `CodeHost` interfaces, `AdapterError`, and `load(kind, name)`, which refuses a name with no file and an adapter missing a method, naming the setting
+  - Requirements: REQ-002, REQ-004; AC-003
+  - Depends on: None
+  - Verification: `python3 -m unittest tests.test_adapters`
+- [ ] T002 `scripts/adapters/github.py`: both adapters through `gh`, each call's arguments as `loop.py` makes them today, items returned in the one shape; `GH` lives here
+  - Requirements: REQ-003, REQ-005, REQ-006, SEC-002
+  - Depends on: T001
+  - Verification: `python3 -m unittest tests.test_adapters`
+- [ ] T003 `loop.py` through the adapters: `tracker` and `code_host` settings, every `gh` call replaced, `ready()` and `epic_step` on the one shape, one log line naming the action and adapter on a failure; the stand-in's patch line moves
+  - Requirements: REQ-001, REQ-010, REQ-011; AC-001, AC-002
+  - Depends on: T002
+  - Verification: `python3 -m unittest tests.test_loop tests.test_adapters`
+- [ ] T004 `fields`: the tracker's `fields(number)` added to the prompt and `ticket.md` under a heading marking them as the tracker's text; refused at start with a tracker that has none
+  - Requirements: REQ-007, SEC-003
+  - Depends on: T003
+  - Verification: `python3 -m unittest tests.test_loop tests.test_adapters`
+- [ ] T005 `check_setup.py` checks tools, sign-in and the base's protection through the configured adapters
+  - Requirements: REQ-008
+  - Depends on: T003
+  - Verification: `python3 -m unittest tests.test_check_setup`
+- [ ] T006 A stand-in adapter in a test drives the loop end to end (ready item, an epic's children in order, fields, a pull request); the package and its tests in `CORE`; README, `scripts/README.md`, changelog; the whole suite; `loop.py` under 1,500 lines
+  - Requirements: REQ-002, REQ-006, REQ-007, REQ-011; AC-002, AC-004
+  - Depends on: T004, T005
+  - Verification: `python3 -m unittest discover -s tests`
+
+## Phase 2: The `azure-devops` extension (`sanvio-factory-extensions`)
+
+- [ ] T007 The client ported from Sanvio Factory's `scripts/azure_devops.py` under MIT (Q5), with its fake REST backend: fixed calls, `az` token per need and none kept, throttling, HTML to Markdown
+  - Requirements: REQ-009, SEC-001, SEC-004
+  - Depends on: T006 released to the skeleton's `main`
+  - Verification: the extension's tests inside the pinned skeleton
+- [ ] T008 The Azure Boards tracker: `ready` and `blocked` by tag, `children` in backlog order (Q2, the rank field read from Microsoft's docs), `mark`, `comment`, `state`, `fields`
+  - Requirements: REQ-005, REQ-006, REQ-007, REQ-009, SEC-002, SEC-003
+  - Depends on: T007
+  - Verification: the extension's tests
+- [ ] T009 The Azure Repos code host: `open_pr`, `create_pr` linked to the work item and never completed, `pr_state`, `protection` from branch policies
+  - Requirements: REQ-009
+  - Depends on: T007
+  - Verification: the extension's tests
+- [ ] T010 `azure-devops/extension.json`, `docs/azure-devops.md` (sign-in with `az login`, the tags, `fields`), setup lines, README and changelog, CI pinned to a skeleton commit with the seam
+  - Requirements: REQ-009; AC-005
+  - Depends on: T008, T009
+  - Verification: the extension repo's CI
+
+## Phase 3: Proof
+
+- [ ] T011 In an Azure DevOps sandbox project: one work item, then a feature's three children in backlog order, each to an Azure Repos pull request
+  - Requirements: AC-006
+  - Depends on: T010, Open Implementation Question 1
+  - Verification: the pull requests and the loop's log
+
+## Final Verification
+
+- [ ] Every acceptance criterion passes (AC-001 to AC-006)
+- [ ] Security requirements verified (SEC-001 to SEC-004)
+- [ ] Independent review completed (`review-spec`)
+
+## Requirement Traceability
+
+| Requirement | Task | Status |
+|---|---|---|
+| REQ-001 | T003 | NOT STARTED |
+| REQ-002 | T001, T006 | NOT STARTED |
+| REQ-003 | T002 | NOT STARTED |
+| REQ-004 | T001 | NOT STARTED |
+| REQ-005 | T002, T008 | NOT STARTED |
+| REQ-006 | T002, T006, T008 | NOT STARTED |
+| REQ-007 | T004, T006, T008 | NOT STARTED |
+| REQ-008 | T005 | NOT STARTED |
+| REQ-009 | T007 to T010 | NOT STARTED |
+| REQ-010 | T003 | NOT STARTED |
+| REQ-011 | T003, T006 | NOT STARTED |
+| AC-001 | T003 | NOT STARTED |
+| AC-002 | T003, T006 | NOT STARTED |
+| AC-003 | T001 | NOT STARTED |
+| AC-004 | T006 | NOT STARTED |
+| AC-005 | T010 | NOT STARTED |
+| AC-006 | T011 | NOT STARTED |
+| SEC-001 | T007 | NOT STARTED |
+| SEC-002 | T002, T008 | NOT STARTED |
+| SEC-003 | T004, T008 | NOT STARTED |
+| SEC-004 | T007 | NOT STARTED |
+
+## Review Findings
+
+| Severity | Finding | Status |
+|---|---|---|
