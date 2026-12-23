@@ -79,12 +79,13 @@ iptables -A OUTPUT -j REJECT --reject-with icmp-admin-prohibited
 ip6tables -F OUTPUT 2>/dev/null && ip6tables -A OUTPUT -o lo -j ACCEPT 2>/dev/null \
   && ip6tables -A OUTPUT -j REJECT 2>/dev/null || true
 
-# Prove it: GitHub answers, and a host off the list doesn't.
-if ! curl -fsS --max-time 10 -o /dev/null https://api.github.com/zen; then
+# Prove it: GitHub answers, and a host off the list doesn't. Any answer counts, an error page too: GitHub sends a 403
+# to a network that has used up its hourly limit.
+if ! curl -sS --max-time 10 -o /dev/null https://api.github.com/zen; then
   echo "init-firewall: GitHub isn't reachable through the allowlist" >&2
   exit 1
 fi
-if curl -fsS --max-time 5 -o /dev/null https://example.com; then
+if curl -sS --max-time 5 -o /dev/null https://example.com; then
   echo "init-firewall: example.com is reachable, so the allowlist isn't working" >&2
   exit 1
 fi

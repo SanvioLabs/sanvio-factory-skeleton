@@ -7,6 +7,18 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-22 · A GitHub rate limit no longer stops the container
+
+At start the container checks that GitHub answers. It took GitHub's 403, sent to
+a network that has used up its hourly limit, as no answer, and the loop didn't
+start. Any answer counts now, and the same goes for the host that must not be
+reachable.
+
+Files: `.devcontainer/init-firewall.sh`, `tests/test_container.py`,
+`.github/workflows/ci.yml`.
+
+**Do:** rebuild the image: `docker build -t my-factory .devcontainer`.
+
 ## 2026-12-22 · The container clears away ended processes
 
 Nothing in the container cleared away processes that had ended, so the loop
