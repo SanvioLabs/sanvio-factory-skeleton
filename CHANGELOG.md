@@ -22,6 +22,16 @@ Files: `.devcontainer/Dockerfile`, `.devcontainer/start.py`,
 
 **Do:** rebuild the image: `docker build -t my-factory .devcontainer`.
 
+## 2026-12-22 · Extensions can be added to a factory on Azure Repos
+
+`extensions.py` opened its pull request with `gh`, so with your factory's own
+repo on Azure Repos it pushed the branch and then failed. It now pushes the
+branch and prints the address where you open the pull request.
+
+Files: `scripts/extensions.py`, `tests/test_extensions.py`, `README.md`.
+
+**Do:** take `scripts/extensions.py`. Nothing changes on GitHub.
+
 ## 2026-12-22 · The loop runs in a Docker Sandbox, on Azure DevOps
 
 `.devcontainer/sandbox-setup.sh` gets a Docker Sandbox (`sbx`) ready for the loop
