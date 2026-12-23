@@ -9,8 +9,9 @@ someone has to act on.
 
 ## 2026-12-23 · How to take a new version
 
-The README's new *Updates* section: add the skeleton as an `upstream` remote,
-and take a version by merging its tag on a branch and opening a pull request.
+The README's new *Updates* section: with the skeleton as your `upstream`
+remote, take a version by merging its tag on a branch and opening a pull
+request.
 Git keeps your changes, and a line you both changed is a conflict you settle
 in that pull request.
 

@@ -551,18 +551,20 @@ has the design.
 
 ## Updates
 
-Your factory keeps the skeleton's history, because *Set up* clones the
-skeleton rather than copying its files. So taking a new version is an ordinary
-git merge, opened as a pull request you review and merge like any other. A new
-version reaches `main` on the last Tuesday of each month, tagged with its
-number, such as `2027.01` (an urgent fix between them is `2027.01.1`), and the
+Your factory shares the skeleton's history, as a fork or a clone of it, so
+taking a new version is an ordinary git merge, opened as a pull request you
+review and merge like any other. A new version reaches `main` on the last
+Tuesday of each month, tagged with its number, such as `2027.01` (an urgent
+fix between them is `2027.01.1`), and the
 [Releases page](https://github.com/SanvioLabs/sanvio-factory-skeleton/releases)
 says what it changes.
 
-Once, add the skeleton as a second remote:
+If `git remote -v` shows no `upstream`, add the skeleton once, and keep `gh`
+on your own repo, since it prefers a remote called `upstream`:
 
 ```bash
 git remote add upstream https://github.com/SanvioLabs/sanvio-factory-skeleton.git
+gh repo set-default <you>/<your-factory>
 ```
 
 Then, for a version you want:
@@ -575,8 +577,7 @@ git push -u origin update/2027.01 && gh pr create --base main --fill
 ```
 
 Use your base branch if it isn't `main`. On Azure Repos, push the branch the
-same way and open the pull request there. Before the first tagged version,
-merge `upstream/main` instead of a tag.
+same way and open the pull request there.
 
 Git keeps your changes. Where you and the skeleton changed the same lines, the
 merge stops on a conflict: keep yours, take ours or combine them, then
