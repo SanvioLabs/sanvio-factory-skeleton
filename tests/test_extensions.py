@@ -550,6 +550,27 @@ class Land(Repos):
         calls = self.calls.read_text(encoding="utf-8")
         self.assertEqual(calls.count("pr create --base main --head extension/add-notes"), 2)
 
+    def test_on_azure_repos_it_pushes_the_branch_and_says_where_to_open_the_pull_request(self):
+        """gh can't open one there. insteadOf sends the pushes to the local origin."""
+        local = run_git(self.work, "config", "remote.origin.url").strip()
+        azure = "https://dev.azure.com/fabrikam/Fabrikam%20Fiber/_git/web"
+        run_git(self.work, "config", "url.{}.insteadOf".format(local), azure)
+        run_git(self.work, "config", "remote.origin.url", azure)
+        self.add()
+        self.assertEqual(self.said[-1], azure + "/pullrequestcreate?sourceRef=extension%2Fadd-notes&targetRef=main")
+        self.assertIn("extension/add-notes", run_git(self.work, "ls-remote", "origin"))
+        self.assertFalse(self.calls.exists(), "gh was called")
+        with self.assertRaisesRegex(ext.Refused, "complete or abandon its pull request"):
+            self.add()
+
+    def test_which_origins_are_azure_repos(self):
+        for url, web in (("https://me@dev.azure.com/o/p/_git/r", "https://dev.azure.com/o/p/_git/r"),
+                         ("https://o.visualstudio.com/p/_git/r", "https://o.visualstudio.com/p/_git/r"),
+                         ("git@ssh.dev.azure.com:v3/o/p/r", "https://dev.azure.com/o/p/_git/r"),
+                         ("https://github.com/o/r.git", None), ("https://dev.azure.com.example.net/o/p/_git/r", None)):
+            run_git(self.work, "config", "remote.origin.url", url)
+            self.assertEqual(ext.azure_repo(self.work), web, url)
+
     def test_a_branch_whose_pull_request_is_open_or_was_closed_unmerged_is_refused(self):
         self.add()
         for state in ("OPEN", "CLOSED"):

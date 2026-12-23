@@ -137,6 +137,11 @@ class Image(unittest.TestCase):
         self.assertIn("NOPASSWD: /usr/local/bin/init-firewall.sh\"", text)
         self.assertNotIn("NOPASSWD: ALL", text)
 
+    def test_an_init_clears_away_ended_processes(self):
+        """Without one they count as still running, so the loop waits for agents that have already ended."""
+        self.assertIn('ENTRYPOINT ["/usr/bin/tini", "--", ', (BOX / "Dockerfile").read_text(encoding="utf-8"))
+        self.assertIn('"init": true', (BOX / "devcontainer.json").read_text(encoding="utf-8"))
+
     def test_no_sign_in_is_baked_in(self):
         text = (BOX / "Dockerfile").read_text(encoding="utf-8")
         self.assertFalse(re.search(r"(?mi)^(ENV|ARG)\s+\S*(TOKEN|KEY|SECRET|PASSWORD)", text))

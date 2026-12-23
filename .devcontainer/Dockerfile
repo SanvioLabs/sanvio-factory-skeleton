@@ -7,7 +7,7 @@ FROM python:3.12-slim-bookworm
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-       git curl ca-certificates gnupg iptables ipset dnsutils sudo \
+       git curl ca-certificates gnupg iptables ipset dnsutils sudo tini procps \
     && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
        -o /usr/share/keyrings/githubcli-archive-keyring.gpg \
     && echo "deb [signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
@@ -43,4 +43,6 @@ RUN chmod 0755 /usr/local/bin/init-firewall.sh /usr/local/bin/start-loop /usr/lo
 
 USER loop
 WORKDIR /workspace
-ENTRYPOINT ["/usr/local/bin/start-loop"]
+# tini is process 1: it clears away ended processes, which would otherwise count as still running, and passes on
+# docker stop's signal, so the loop ends its agent first.
+ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/start-loop"]
