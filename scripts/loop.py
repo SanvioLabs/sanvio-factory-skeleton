@@ -858,7 +858,10 @@ class Loop:
             self.git("add", "-A", cwd=tree)
             changed = self.git("diff", "--cached", "--name-only", cwd=tree)[1].split()
             if changed:
-                self.git("commit", "-q", "-m", "loop: issue {} round {}".format(number, round_no), cwd=tree)
+                code, out = self.git("commit", "-q", "-m", "loop: issue {} round {}".format(number, round_no), cwd=tree)
+                if code != 0:  # or the tests would pass on edits the pull request won't have
+                    return self.block(number, "commit failed: " + " ".join(out.split())[:200], rounds=round_no,
+                                      fix=FIX_MACHINE)
             self.log("BUILD", "round {} done {} file{}".format(
                 round_no, len(changed), "" if len(changed) == 1 else "s"), number)
             self.hooks("post:build", number)

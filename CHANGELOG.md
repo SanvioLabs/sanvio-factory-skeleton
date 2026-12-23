@@ -7,6 +7,27 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-22 · The container runs on Azure DevOps, and a failed commit blocks
+
+The container's image now holds the Azure CLI. With the `azure-devops` extension's
+settings in `loop.json`, the container also allows Azure DevOps and Microsoft's
+sign-in, signs `az` in as the service principal you name, and gives git its
+credential for Azure Repos. A GitHub factory's allowlist is unchanged.
+
+Two fixes. A fresh container had no git name or email, so git refused to commit
+the loop's work; it now uses your clone's, or `factory loop`. And the loop ignored
+a refused commit: the tests passed on edits that never reached the branch. It
+now blocks the issue with git's reason and opens no pull request.
+
+Files: `.devcontainer/Dockerfile`, `.devcontainer/init-firewall.sh`,
+`.devcontainer/start.py`, `.devcontainer/git-credential-azure`,
+`.devcontainer/devcontainer.json`, `scripts/loop.py`, `tests/test_container.py`,
+`tests/test_loop.py`, `.github/workflows/ci.yml`, `README.md`,
+`docs/specs/005-team-run/SPEC.md`.
+
+**Do:** take `scripts/loop.py` and rebuild the image: `docker build -t my-factory
+.devcontainer`. For Azure DevOps, see *In a container* in the README.
+
 ## 2026-12-21 · azure-devops is an extension you can add by name
 
 The Azure DevOps tracker and code host are released in

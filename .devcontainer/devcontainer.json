@@ -7,5 +7,5 @@
   "workspaceFolder": "/workspace",
   "overrideCommand": true,
   "remoteEnv": {"GH_TOKEN": "${localEnv:GH_TOKEN}", "ANTHROPIC_API_KEY": "${localEnv:ANTHROPIC_API_KEY}"},
-  "postStartCommand": "sudo /usr/local/bin/init-firewall.sh /workspace && git config --global --add safe.directory /workspace"
+  "postStartCommand": "sudo /usr/local/bin/init-firewall.sh /workspace && git config --global --add safe.directory /workspace && git config --global credential.https://dev.azure.com.helper /usr/local/bin/git-credential-azure"
 }

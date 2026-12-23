@@ -2,8 +2,14 @@
 
 CI builds the image and checks the firewall in a real container; these run everywhere.
 """
+import contextlib
 import importlib.util
+import io
+import os
 import re
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -29,7 +35,7 @@ class Modes(unittest.TestCase):
     def run_main(self, env, firewall=0):
         calls = []
 
-        def run(cmd, cwd=None):
+        def run(cmd, cwd=None, **quiet):
             calls.append(cmd)
             return SimpleNamespace(returncode=firewall if "init-firewall.sh" in " ".join(cmd) else 7)
         return start.main(env=env, run=run), calls
@@ -49,6 +55,79 @@ class Modes(unittest.TestCase):
     def test_an_unknown_mode_runs_nothing(self):
         code, calls = self.run_main({"LOOP_MODE": "deploy"})
         self.assertEqual((code, calls), (2, []))
+
+
+    def test_the_loop_can_commit_with_no_git_identity_of_its_own(self):
+        """A fresh container has none, and git refuses to commit without one. The clone's own is kept."""
+        _, calls = self.run_main({"LOOP_MODE": "once"})  # the stand-in answers 7 to git config: none set
+        self.assertIn(["git", "config", "--global", "user.name", "factory loop"], calls)
+        self.assertIn(["git", "config", "--global", "user.email", "loop@localhost"], calls)
+        _, calls, _, _ = self.azure(0)  # and 0 here: one is set already
+        self.assertFalse(any("user.email" in c and "--global" in c for c in calls))
+
+    AZURE = {"LOOP_MODE": "once", "AZURE_CLIENT_ID": "app", "AZURE_TENANT_ID": "tenant", "AZURE_CLIENT_SECRET": "s3cret"}
+
+    def azure(self, az, **more):
+        """main() with az answering that exit code, or raising it: (exit code, calls, the environment after)."""
+        env, calls = dict(self.AZURE, **more), []
+
+        def run(cmd, cwd=None, **quiet):
+            calls.append(cmd)
+            if cmd[0] == "az" and isinstance(az, Exception):
+                raise az
+            return SimpleNamespace(returncode=az if cmd[0] == "az" else 0)
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            code = start.main(env=env, run=run)
+        self.assertNotIn("s3cret", said.getvalue())
+        return code, calls, env, said.getvalue()
+
+    def test_a_service_principal_signs_az_in_after_the_firewall_and_before_the_loop(self):
+        code, calls, env, _ = self.azure(0)
+        names = [c[0] if c[0] != "sudo" else "firewall" for c in calls]
+        self.assertEqual(code, 0)
+        self.assertLess(names.index("firewall"), names.index("az"))
+        self.assertEqual(calls[-1][1:], ["scripts/loop.py", "run", "--once"])
+        self.assertNotIn("AZURE_CLIENT_SECRET", env)  # the loop and its agents don't get it
+
+    def test_a_certificate_is_used_over_a_secret(self):
+        _, calls, _, _ = self.azure(0, AZURE_CLIENT_CERTIFICATE_PATH="/c.pem")
+        login = next(c for c in calls if c[0] == "az")
+        self.assertIn("--certificate", login)
+        self.assertNotIn("--password", login)
+
+    def test_no_loop_when_az_cant_sign_in(self):
+        for az, words in ((1, "exit 1"), (FileNotFoundError(), "AZURE_CLI=no")):
+            code, calls, _, said = self.azure(az)
+            self.assertEqual(code, 1)
+            self.assertIn(words, said)
+            self.assertNotIn("scripts/loop.py", " ".join(calls[-1]))
+        code, calls, _, said = self.azure(0, AZURE_TENANT_ID="")
+        self.assertEqual((code, "AZURE_TENANT_ID" in said, any(c[0] == "az" for c in calls)), (1, True, False))
+
+    def test_without_a_service_principal_az_isnt_run(self):
+        _, calls = self.run_main({"LOOP_MODE": "once"})
+        self.assertFalse(any(c[0] == "az" for c in calls))
+
+
+class AzureReposCredential(unittest.TestCase):
+    def ask(self, text, action="get", az="#!/bin/sh\necho tok\n"):
+        with tempfile.TemporaryDirectory() as tmp:
+            stand_in = Path(tmp) / "az"
+            stand_in.write_text(az)
+            stand_in.chmod(0o755)
+            return subprocess.run([sys.executable, str(BOX / "git-credential-azure"), action], input=text, text=True,
+                                  capture_output=True, env=dict(os.environ, PATH=tmp + os.pathsep + os.environ["PATH"])).stdout
+
+    @unittest.skipIf(os.name == "nt", "the stand-in az is a shell script; the helper runs only in the container")
+    def test_it_answers_azure_repos_over_https_and_nothing_else(self):
+        for host in ("dev.azure.com", "fabrikam.visualstudio.com"):
+            self.assertIn("password=tok\n", self.ask("protocol=https\nhost={}\n\n".format(host)))
+        for text in ("protocol=https\nhost=github.com\n\n", "protocol=http\nhost=dev.azure.com\n\n",
+                     "protocol=https\nhost=dev.azure.com.example.net\n\n"):
+            self.assertEqual(self.ask(text), "")
+        self.assertEqual(self.ask("protocol=https\nhost=dev.azure.com\n\n", action="store"), "")
+        self.assertEqual(self.ask("protocol=https\nhost=dev.azure.com\n\n", az="#!/bin/sh\nexit 1\n"), "")
 
 
 class Image(unittest.TestCase):
