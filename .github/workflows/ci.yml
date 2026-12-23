@@ -80,6 +80,10 @@ jobs:
             curl -sS --max-time 10 -o /dev/null https://dev.azure.com
             curl -fsS --max-time 10 -o /dev/null https://login.microsoftonline.com/common/.well-known/openid-configuration
             if curl -fsS --max-time 5 -o /dev/null https://example.com; then echo "example.com reachable"; exit 1; fi'
+      - name: The factory's own tests pass inside it
+        run: |
+          echo 'python3 -m unittest discover -s tests' | docker run --rm -i --cap-add=NET_ADMIN --cap-add=NET_RAW \
+            -v "$PWD:/workspace" -e LOOP_MODE=shell skeleton-box
       - name: No firewall, no loop
         run: |
           if docker run --rm -v "$PWD:/workspace" -e LOOP_MODE=once skeleton-box; then

@@ -7,6 +7,31 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-22 · The container clears away ended processes
+
+Nothing in the container cleared away processes that had ended, so the loop
+counted them as running: five of the factory's own tests failed there, and with
+the default `test_command` no issue could pass. The image now starts through
+`tini`, and `docker stop` reaches the loop, which ends its agent first. It also
+has `ps`, which the loop uses to find an agent a killed run left behind. CI runs
+the tests inside the container.
+
+Files: `.devcontainer/Dockerfile`, `.devcontainer/start.py`,
+`.devcontainer/devcontainer.json`, `tests/test_container.py`,
+`.github/workflows/ci.yml`.
+
+**Do:** rebuild the image: `docker build -t my-factory .devcontainer`.
+
+## 2026-12-22 · Extensions can be added to a factory on Azure Repos
+
+`extensions.py` opened its pull request with `gh`, so with your factory's own
+repo on Azure Repos it pushed the branch and then failed. It now pushes the
+branch and prints the address where you open the pull request.
+
+Files: `scripts/extensions.py`, `tests/test_extensions.py`, `README.md`.
+
+**Do:** take `scripts/extensions.py`. Nothing changes on GitHub.
+
 ## 2026-12-22 · The loop runs in a Docker Sandbox, on Azure DevOps
 
 `.devcontainer/sandbox-setup.sh` gets a Docker Sandbox (`sbx`) ready for the loop

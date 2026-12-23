@@ -57,7 +57,14 @@ def azure_sign_in(env, run):
     return "az couldn't sign in as the service principal in AZURE_CLIENT_ID (exit {})".format(code) if code else None
 
 
-def main(env=os.environ, run=subprocess.run):
+def become(command):
+    """Hand this process over to the command, so docker stop's signal reaches the loop itself."""
+    os.chdir(WORKSPACE)
+    os.execvp(command[0], command)
+
+
+def main(env=os.environ, run=subprocess.run, last=None):
+    """Prepare, then run the command LOOP_MODE stands for: last(command) if given, or run() and its exit code."""
     mode = env.get("LOOP_MODE", "shell")
     command = command_for(mode)
     if command is None:
@@ -81,8 +88,8 @@ def main(env=os.environ, run=subprocess.run):
         if why:
             print("start-loop: {}, so the loop won't start".format(why), file=sys.stderr)
             return 1
-    return run(command, cwd=WORKSPACE).returncode
+    return last(command) if last else run(command, cwd=WORKSPACE).returncode
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(last=become))

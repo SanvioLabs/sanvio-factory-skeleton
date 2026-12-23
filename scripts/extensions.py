@@ -27,6 +27,7 @@ import tempfile
 from collections import namedtuple
 from datetime import date
 from pathlib import Path
+from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = "factory.json"
@@ -561,6 +562,16 @@ def base_branch(root):
         return "main"
 
 
+def azure_repo(root):
+    """The web address of origin when it's Azure Repos, or None. gh can't open or look up a pull request there."""
+    url = git("config", "--get", "remote.origin.url", cwd=root)[1].strip()
+    ssh = re.fullmatch(r"git@ssh\.dev\.azure\.com:v3/([^/]+)/([^/]+)/([^/]+)", url)
+    if ssh:
+        return "https://dev.azure.com/{}/{}/_git/{}".format(*ssh.groups())
+    web = re.fullmatch(r"https://(?:[^/@]*@)?((?:dev\.azure\.com|[a-z0-9-]+\.visualstudio\.com)/.+/_git/[^/?#]+)/?", url, re.I)
+    return "https://" + web.group(1) if web else None
+
+
 def clear_branch(root, branch, dry_run=False):
     """Make way for branch, or refuse. A local one is this script's leftover and goes. One on origin goes only when
     its last pull request was merged, as an earlier add or remove of the same name was; one with an open pull
@@ -569,6 +580,9 @@ def clear_branch(root, branch, dry_run=False):
         git("branch", "-D", branch, cwd=root)
     if git("ls-remote", "--exit-code", "origin", "refs/heads/" + branch, cwd=root)[0] != 0:
         return
+    if azure_repo(root):
+        raise Refused("{} is on origin already: complete or abandon its pull request and delete the branch, then run "
+                      "this again".format(branch))
     done = subprocess.run(GH + ["pr", "list", "--head", branch, "--state", "all", "--json", "number,state"],
                           cwd=str(root), capture_output=True)
     try:
@@ -624,6 +638,12 @@ def land(root, op, name, make_plan, describe, dry_run=False, out=print):
                 if code != 0:
                     raise Refused("git {} failed: {}".format(args[0], said.strip()[:300]))
             pushed = True
+            azure = azure_repo(root)
+            if azure:  # git can push there, but only a person or the loop's adapter can open a pull request
+                out("pushed {}. Open its pull request here:".format(branch))
+                out("{}/pullrequestcreate?sourceRef={}&targetRef={}".format(azure, quote(branch, safe=""),
+                                                                            quote(base, safe="")))
+                return plan
             done = subprocess.run(GH + ["pr", "create", "--base", base, "--head", branch, "--title", title,
                                         "--body", body], cwd=str(where), capture_output=True)
             said = (done.stdout + done.stderr).decode("utf-8", "replace").strip()

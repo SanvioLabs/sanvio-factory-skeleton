@@ -469,7 +469,7 @@ a pull request you read and merge, so nothing reaches your factory unreviewed.
 
 ```bash
 python3 scripts/extensions.py add workflows --dry-run   # what it would write
-python3 scripts/extensions.py add workflows             # opens the pull request
+python3 scripts/extensions.py add workflows             # opens the pull request; on Azure Repos, links to where you open it
 python3 scripts/extensions.py list
 python3 scripts/extensions.py update workflows          # moves the pin, as a pull request
 python3 scripts/extensions.py remove workflows          # takes out exactly what it placed
