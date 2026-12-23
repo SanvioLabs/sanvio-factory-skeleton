@@ -27,7 +27,8 @@ class CheckSetupTest(unittest.TestCase):
     def run_check(self, which=lambda tool: "/usr/bin/" + tool):
         out = io.StringIO()
         with redirect_stdout(out):
-            code = check_setup.run(self.root, which, protection=lambda base: ("PASS", "protection: stand-in", None))
+            code = check_setup.run(self.root, which, protection=lambda base: ("PASS", "protection: stand-in", None),
+                                  repo=lambda: ("PASS", "repo: stand-in", None))
         return code, out.getvalue()
 
     def test_the_hook_is_off_by_default_and_an_unset_hooks_path_passes(self):
@@ -164,6 +165,54 @@ class ExtensionsTest(unittest.TestCase):
         (self.root / "factory.json").write_text('{"extensions": {"notes": {"source": {"commit": "main"}}}}',
                                                 encoding="utf-8")
         self.assertEqual(check_setup.check_extensions(self.root)[0], "FAIL")
+
+
+class RepoTest(unittest.TestCase):
+    """check_repo(): gh has to work on origin's repo, which a fork made with `gh repo fork` doesn't by default."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        subprocess.run(["git", "-C", str(self.root), "remote", "add", "origin",
+                        "https://github.com/you/my-factory.git"], check=True)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def gh(self, name, issues=True, code=0):
+        return lambda cmd: (code, json.dumps({"nameWithOwner": name, "hasIssuesEnabled": issues}))
+
+    def test_gh_on_origins_repo_with_issues_on_passes(self):
+        status, line, _ = check_setup.check_repo(self.root, self.gh("you/my-factory"))
+        self.assertEqual((status, line), ("PASS", "repo: gh works on you/my-factory, with issues on"))
+
+    def test_gh_pointed_at_the_skeleton_fails_and_names_set_default(self):
+        status, line, fix = check_setup.check_repo(self.root, self.gh("SanvioLabs/sanvio-factory-skeleton"))
+        self.assertEqual(status, "FAIL")
+        self.assertIn("SanvioLabs/sanvio-factory-skeleton", line)
+        self.assertEqual(fix, "gh repo set-default you/my-factory")
+
+    def test_issues_off_fails_and_names_the_switch(self):
+        status, _, fix = check_setup.check_repo(self.root, self.gh("you/my-factory", issues=False))
+        self.assertEqual((status, fix), ("FAIL", "gh repo edit you/my-factory --enable-issues"))
+
+    def test_the_name_is_compared_without_case_and_an_ssh_origin_counts(self):
+        subprocess.run(["git", "-C", str(self.root), "remote", "set-url", "origin",
+                        "git@github.com:You/My-Factory.git"], check=True)
+        self.assertEqual(check_setup.check_repo(self.root, self.gh("you/my-factory"))[0], "PASS")
+
+    def test_gh_that_cant_answer_warns_and_never_passes(self):
+        self.assertEqual(check_setup.check_repo(self.root, lambda cmd: (1, "{}"))[0], "WARN")
+        self.assertEqual(check_setup.check_repo(self.root, lambda cmd: (0, "not json"))[0], "WARN")
+
+    def test_an_origin_off_github_warns(self):
+        subprocess.run(["git", "-C", str(self.root), "remote", "set-url", "origin",
+                        "https://dev.azure.com/org/project/_git/repo"], check=True)
+        self.assertEqual(check_setup.check_repo(self.root, self.gh("you/my-factory"))[0], "WARN")
+
+    def test_another_code_host_skips_the_check(self):
+        self.assertIsNone(check_setup.check_repo(self.root, self.gh("x/y"), cfg={"code_host": "azure-devops"}))
 
 
 class ProtectionTest(unittest.TestCase):

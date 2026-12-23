@@ -8,6 +8,7 @@ Prints one PASS, WARN or FAIL line per check, with the fix under each one that
 isn't PASS. Exits 1 if anything fails. Standard library only.
 """
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -135,10 +136,11 @@ def check_extensions(root):
     return ("PASS", "extensions: {} on, every file in place".format(len(manifest["extensions"])), None)
 
 
-def gh_api(cmd):
+def gh_api(cmd, cwd=None):
     """(exit code, stdout) for a gh command. gh writes an API error's JSON to stdout, so the code decides."""
     try:
-        done = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+        done = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
+                              cwd=cwd)
     except (OSError, subprocess.TimeoutExpired):
         return 1, ""
     return done.returncode, done.stdout
@@ -175,11 +177,48 @@ def check_protection(base, run=gh_api, cfg=None):
         base, named, "" if named == 1 else "s"), None)
 
 
-def run(root=ROOT, which=shutil.which, protection=None):
+def github_name(url):
+    """owner/repo from a GitHub remote URL, https or ssh, or "" for any other host."""
+    match = re.search(r"github\.com[:/]([^/\s]+/[^/\s]+?)(?:\.git)?/?$", url or "")
+    return match.group(1) if match else ""
+
+
+def check_repo(root, run=None, cfg=None):
+    """Whether gh works on the repo origin names. The GitHub adapter never names a repo: gh picks one, and it
+    prefers a remote called upstream, which is where `gh repo fork` puts this skeleton. Pointed there, the loop
+    would take that repo's issues and open its pull requests on it. A fork also starts with issues off."""
+    if (cfg or {}).get("code_host", "github") != "github":
+        return None
+    run = run or (lambda cmd: gh_api(cmd, cwd=str(root)))
+    origin = github_name(git(root, "remote", "get-url", "origin"))
+    if not origin:
+        return ("WARN", "repo: origin isn't a GitHub repo, so the loop has nowhere to open pull requests",
+                "git remote add origin https://github.com/<you>/<your-factory>.git")
+    code, out = run(["gh", "repo", "view", "--json", "nameWithOwner,hasIssuesEnabled"])
+    try:
+        found = json.loads(out) if code == 0 else None
+    except ValueError:
+        found = None
+    if not isinstance(found, dict) or not found.get("nameWithOwner"):
+        return ("WARN", "repo: couldn't ask gh which repo it works on, so it isn't known whether that's "
+                        "{}".format(origin), "gh repo set-default " + origin)
+    if found["nameWithOwner"].lower() != origin.lower():
+        return ("FAIL", "repo: gh works on {}, not {} (origin), so the loop would take that repo's issues and "
+                        "open its pull requests there".format(found["nameWithOwner"], origin),
+                "gh repo set-default " + origin)
+    if found.get("hasIssuesEnabled") is False:
+        return ("FAIL", "repo: issues are off on {} (a fork starts with them off), so the loop has nothing to "
+                        "take".format(origin), "gh repo edit {} --enable-issues".format(origin))
+    return ("PASS", "repo: gh works on {}, with issues on".format(origin), None)
+
+
+def run(root=ROOT, which=shutil.which, protection=None, repo=None):
     cfg = loop_settings(root)
     protection = protection or (lambda base: check_protection(base, cfg=cfg))
-    results = [check_python(), check_adapters(cfg), check_tools(which, *adapter_tools(cfg)), check_hooks(root),
+    repo = repo or (lambda: check_repo(root, cfg=cfg))
+    results = [check_python(), check_adapters(cfg), check_tools(which, *adapter_tools(cfg)), repo(), check_hooks(root),
                check_entry(root), check_tests(root), check_extensions(root), protection(base_branch(root))]
+    results = [result for result in results if result]
     for status, line, fix in results:
         print("{:4}  {}".format(status, line))
         if fix:
