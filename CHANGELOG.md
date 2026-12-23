@@ -7,6 +7,17 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-23 · How to take a new version
+
+The README's new *Updates* section: add the skeleton as an `upstream` remote,
+and take a version by merging its tag on a branch and opening a pull request.
+Git keeps your changes, and a line you both changed is a conflict you settle
+in that pull request.
+
+Files: `README.md`.
+
+**Do:** nothing until the next version. Then follow *Updates*.
+
 ## 2026-12-23 · Set up by forking
 
 The README's *Set up* now forks this repo (`gh repo fork`) rather than cloning
