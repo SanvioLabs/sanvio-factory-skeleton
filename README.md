@@ -549,6 +549,49 @@ finds by name. For any other, name its repo and folder: `add <name> --from
 https://... --path <folder>`. [SPEC-003](docs/specs/003-extensions/SPEC.md)
 has the design.
 
+## Updates
+
+Your factory shares the skeleton's history, as a fork or a clone of it, so
+taking a new version is an ordinary git merge, opened as a pull request you
+review and merge like any other. A new version reaches `main` on the last
+Tuesday of each month, tagged with its number, such as `2027.01` (an urgent
+fix between them is `2027.01.1`), and the
+[Releases page](https://github.com/SanvioLabs/sanvio-factory-skeleton/releases)
+says what it changes.
+
+If `git remote -v` shows no `upstream`, add the skeleton once, and keep `gh`
+on your own repo, since it prefers a remote called `upstream`:
+
+```bash
+git remote add upstream https://github.com/SanvioLabs/sanvio-factory-skeleton.git
+gh repo set-default <you>/<your-factory>
+```
+
+Then, for a version you want:
+
+```bash
+git fetch upstream --tags
+git switch -c update/2027.01 origin/main
+git merge 2027.01
+git push -u origin update/2027.01 && gh pr create --base main --fill
+```
+
+Use your base branch if it isn't `main`. On Azure Repos, push the branch the
+same way and open the pull request there.
+
+Git keeps your changes. Where you and the skeleton changed the same lines, the
+merge stops on a conflict: keep yours, take ours or combine them, then
+`git add` the file and `git commit`. In [`CHANGELOG.md`](CHANGELOG.md), keep both, the
+skeleton's entries above yours. Each entry's **Do:** line says what a version
+asks of you, so read them before you merge the pull request. A version holds
+every one before it, so you can skip a month but not part of one. The loop
+never takes an update by itself, and extensions update on their own, with
+`scripts/extensions.py update`.
+
+If your factory started from a copy of the files rather than a clone, git sees
+no shared history. Add `--allow-unrelated-histories` to the first merge, and
+expect a conflict in every file you changed; merges after that are ordinary.
+
 ## Support
 
 Best effort, with no service level. A new version reaches `main` on the last
