@@ -128,6 +128,13 @@ are restated here so this spec stands alone.
 | REQ-021 | Ubiquitous | Every file a run reads shall be in the factory's own repo. The loop shall open no network connection to fetch a part of the factory. |
 | REQ-022 | Event-Driven | When an update is asked for, the update path shall open a pull request in the factory's repo that changes the pins and the files they bring, with each upstream change listed, and shall change nothing until that pull request is merged. |
 | REQ-023 | Unwanted | If an update would change a file the factory has adapted, then the update pull request shall name that file and leave the factory's version in place for a person to reconcile. |
+
+REQ-022 and REQ-023 for the core are carried by the `factory-updates` skill
+(2026-12-23, Pat: "help customers update in a more dynamic fashion"): the core's
+pin is `core.commit` in `factory.json`, the skill asks release by release, and
+it opens the pull request from a separate checkout. Extensions keep
+`scripts/extensions.py update`. AC-006 is still owed a test against a
+temporary repo.
 | REQ-024 | Optional | Where an extension is switched off, the factory shall run with none of its files read, and removing the extension shall leave the core passing its tests. |
 
 ## Acceptance Criteria

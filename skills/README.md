@@ -8,6 +8,7 @@ Claude Code, Codex, Kiro and Gemini CLI all read the same format.
 |---|---|
 | [`loop-control/`](loop-control/) | Puts a read issue on the loop, starts and stops [`scripts/loop.py`](../scripts/loop.py), and says what it did |
 | [`learn/`](learn/) | Turns a mistake into a rule, in the one file that governs it |
+| [`factory-updates/`](factory-updates/) | Brings the skeleton's later releases into this factory, one release at a time, as a pull request you merge |
 
 Add your own as `skills/<name>/SKILL.md`, and a row in [`AGENTS.md`](../AGENTS.md)'s skills
 table saying when to use it. A skill from somewhere else gets read before it's

@@ -7,6 +7,22 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-23 · Take the skeleton's releases with the factory-updates skill
+
+Ask the agent for *factory updates*. The new `factory-updates` skill reads the
+skeleton's releases since your copy's pin, asks about each one in turn (take
+it, show me the changes, skip it), applies the ones you take on a new branch,
+moves the pin and opens one pull request for you to merge. A file you changed
+stays as yours and is named in the pull request with the upstream change
+beside it. `factory.json` gains a `core` entry, the skeleton commit your copy
+is level with; `scripts/extensions.py` keeps it as it is.
+
+Files: `skills/factory-updates/SKILL.md`, `skills/README.md`, `AGENTS.md`,
+`README.md`, `docs/specs/001-skeleton/SPEC.md`.
+
+**Do:** nothing. The first time you run it, it estimates your pin from the
+changelog and says so.
+
 ## 2026-12-23 · A picture of the gateway's hook points
 
 The README's *The gateway* now shows where each hook runs around one call:

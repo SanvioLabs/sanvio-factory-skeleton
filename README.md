@@ -499,6 +499,22 @@ finds by name. For any other, name its repo and folder: `add <name> --from
 https://... --path <folder>`. [SPEC-003](docs/specs/003-extensions/SPEC.md)
 has the design.
 
+## Updates
+
+The skeleton keeps shipping, and your copy takes its releases when you choose.
+Ask the agent for *factory updates* and the
+[`factory-updates`](skills/factory-updates/SKILL.md) skill reads the skeleton's
+releases since your copy's pin, says what each adds and what it asks you to do,
+and asks you, one release at a time, whether to take it. It applies the ones
+you take on a new branch, moves the pin in [`factory.json`](factory.json),
+runs the tests and opens one pull request you read and merge. A file you've
+changed is never overwritten: the pull request names it and shows the
+upstream change beside it for you to reconcile. Then it offers each
+extension's own `update`.
+
+A copy with no pin yet gets one the first time: the skill estimates where you
+left the skeleton from the newest changelog heading you both have, and says so.
+
 ## Support
 
 Best effort, with no service level. Fixes land on `main` only. Report a
