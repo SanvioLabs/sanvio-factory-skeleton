@@ -7,6 +7,22 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-23 · Monthly releases
+
+`main` now changes once a month, on the month's last Tuesday, with a version
+such as `2027.01` and notes on the
+[Releases page](https://github.com/SanvioLabs/sanvio-factory-skeleton/releases). An
+urgent fix still ships at once, as `2027.01.1`. Until a release, work collects on
+`staging`. The jobs that do this run in Sanvio Labs' own repo only, so a copy
+skips them.
+
+Files: `.github/release.py`, `.github/workflows/release.yml`,
+`.github/workflows/staging-issues.yml`, `.github/workflows/ci.yml`, `README.md`,
+`tests/test_release.py`.
+
+**Do:** nothing. To hear about each release, choose **Watch > Custom >
+Releases** on the repo.
+
 ## 2026-12-23 · A picture of the gateway's hook points
 
 The README's *The gateway* now shows where each hook runs around one call:
