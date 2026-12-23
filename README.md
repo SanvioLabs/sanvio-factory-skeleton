@@ -372,11 +372,63 @@ Both lines work as they are in PowerShell too, braces included.
 `LOOP_MODE` is `run` (until stopped), `once`, `issue:12`, or `shell`. Sign-ins
 come from the environment, never the image: `GH_TOKEN` for `gh` and git, and
 `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` for Claude Code.
-[`.gitattributes`](.gitattributes) keeps LF line endings in a Windows checkout, since git in the
+For Azure DevOps, put the `azure-devops` extension and its `loop.json` settings in
+your clone first (*Trackers and code hosts*, above). The container then also
+allows Azure DevOps and Microsoft's sign-in, and signs `az` in as a service
+principal:
+
+```bash
+docker run --rm --cap-add=NET_ADMIN --cap-add=NET_RAW -v "${PWD}:/workspace" -e LOOP_MODE=once -e AZURE_TENANT_ID -e AZURE_CLIENT_ID -e AZURE_CLIENT_SECRET -e ANTHROPIC_API_KEY my-factory
+```
+
+It needs Basic access to the organisation and the permissions the extension's
+page lists. For a certificate, mount the file and set
+`AZURE_CLIENT_CERTIFICATE_PATH` instead of the secret. If the sign-in fails, the
+loop doesn't start. The loop and its agents never get the secret in their
+environment, but `az` keeps its sign-in in the container's home folder, where an
+agent could read it, so give the principal this project only. A team on GitHub
+alone can leave the Azure CLI, about 700 MB, out of the image with
+`docker build --build-arg AZURE_CLI=no`.
+
+Commits carry the name and email set in your clone (`git config user.name`), or
+`factory loop` when it has none. [`.gitattributes`](.gitattributes) keeps LF line endings in a Windows checkout, since git in the
 container would call every CRLF file modified; a clone from before
 2026-12-21 needs cloning again to pick that up. The container exits with the loop's code. It keeps your machine's
 credentials and network out; it doesn't limit what runs inside it among the
 hosts it allows, and it can read and change the shared workspace.
+
+**In a Docker Sandbox.** [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/) (`sbx`)
+run an agent in a small virtual machine of its own, behind Docker's own list of
+allowed hosts. It needs a Docker sign-in and hardware virtualization, so check
+it's allowed on a virtual desktop. The container above needs only Docker. From
+your clone, for Azure DevOps:
+
+```bash
+sbx login
+sbx secret set anthropic
+sbx create --name my-factory claude .
+sbx policy allow network management.azure.com:443 --sandbox my-factory
+sbx exec -u root my-factory bash .devcontainer/sandbox-setup.sh
+sbx exec -it my-factory az login --service-principal --username <client id> --tenant <tenant id> --allow-no-subscriptions
+sbx exec my-factory python3 scripts/loop.py run --once
+```
+
+`az login` asks for the secret. The fourth line is needed because `az` calls
+that host as it signs in and Docker's list leaves it out. Azure DevOps and
+Microsoft's sign-in are on the list already. The setup script adds `az` and
+git's credential for Azure Repos. `az` keeps its sign-in inside the sandbox,
+where the agent could read it, so give the principal this project only.
+`sbx rm my-factory` deletes the sandbox and the sign-in with it.
+
+If `git` or `curl` in the sandbox says a certificate can't be verified, your
+antivirus or your network is inspecting traffic with a root certificate of its
+own. Your machine trusts it and the sandbox doesn't. Ask whoever runs it for
+that certificate, save it in your clone as `root-ca.crt`, don't commit it, and
+run this before the setup script:
+
+```bash
+sbx exec -u root my-factory sh -c "cp root-ca.crt /usr/local/share/ca-certificates/ && update-ca-certificates"
+```
 
 **Where to run it.** The loop runs your tests, on code an agent just wrote,
 as the user you start it as, with that user's `gh` login, SSH keys and any
