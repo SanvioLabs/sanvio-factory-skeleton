@@ -1,6 +1,7 @@
 #!/bin/bash
 # The egress allowlist (SPEC-005 REQ-005). Run as root at the container's start, before the loop.
-# Outbound traffic goes only to GitHub, the agent's API and the hosts in loop.json's "egress_allow";
+# Outbound traffic goes only to GitHub, the agent's API, the hosts in loop.json's "egress_allow" and, when its
+# "tracker" or "code_host" is "azure-devops", Azure DevOps and Microsoft's sign-in;
 # everything else is rejected. It checks itself at the end, and exits 1 if the rules didn't take,
 # so the loop never starts on an open network.
 # From Sanvio Factory Skeleton by Sanvio Labs, MIT: https://github.com/SanvioLabs/sanvio-factory-skeleton
@@ -25,6 +26,25 @@ for host in allow:
 PY
 )
 
+# Azure DevOps and Entra ID answer from many addresses, which change between look-ups, so their published ranges
+# go in whole. Azure DevOps: learn.microsoft.com, "Allowed IP addresses and domain URLs", outbound. Entra ID:
+# "Microsoft 365 URLs and IP address ranges", ID 56. Both read 2026-12-22. management.azure.com is where az looks
+# up subscriptions as it signs in.
+AZURE_RANGES=""
+if python3 - "$WORKSPACE/loop.json" <<'PY'
+import json, sys
+try:
+    cfg = json.load(open(sys.argv[1]))
+except (OSError, ValueError):
+    cfg = None
+sys.exit(0 if isinstance(cfg, dict) and "azure-devops" in (cfg.get("tracker"), cfg.get("code_host")) else 1)
+PY
+then
+  AZURE_RANGES="150.171.22.0/24 150.171.23.0/24 150.171.73.0/24 150.171.74.0/24 150.171.75.0/24 150.171.76.0/24
+    20.20.32.0/19 20.190.128.0/18 20.231.128.0/19 40.126.0.0/18"
+  HOSTS="$HOSTS dev.azure.com login.microsoftonline.com management.azure.com"
+fi
+
 iptables -F OUTPUT
 ipset destroy allowed 2>/dev/null || true
 ipset create allowed hash:net
@@ -39,7 +59,7 @@ if ! ranges=$(curl -fsS --max-time 20 --retry 2 --retry-all-errors --retry-delay
   HOSTS="$HOSTS $GITHUB_HOSTS"
   ranges=""
 fi
-for cidr in $ranges; do ipset add allowed "$cidr" -exist; done
+for cidr in $ranges $AZURE_RANGES; do ipset add allowed "$cidr" -exist; done
 
 for host in $HOSTS $EXTRA; do
   ips=$(dig +short A "$host" | grep -E '^[0-9.]+$' || true)
@@ -68,4 +88,4 @@ if curl -fsS --max-time 5 -o /dev/null https://example.com; then
   echo "init-firewall: example.com is reachable, so the allowlist isn't working" >&2
   exit 1
 fi
-echo "init-firewall: outbound traffic limited to GitHub, the agent's API and $(echo $EXTRA | wc -w | tr -d ' ') host(s) from egress_allow"
+echo "init-firewall: outbound traffic limited to GitHub, the agent's API${AZURE_RANGES:+, Azure DevOps} and $(echo $EXTRA | wc -w | tr -d ' ') host(s) from egress_allow"
