@@ -141,6 +141,12 @@ class Image(unittest.TestCase):
         text = (BOX / "Dockerfile").read_text(encoding="utf-8")
         self.assertFalse(re.search(r"(?mi)^(ENV|ARG)\s+\S*(TOKEN|KEY|SECRET|PASSWORD)", text))
 
+    def test_the_sandbox_setup_takes_the_same_signing_key_and_holds_no_sign_in(self):
+        text = (BOX / "sandbox-setup.sh").read_text(encoding="utf-8")
+        key = re.compile(r"\b[0-9A-F]{40}\b")
+        self.assertEqual(key.findall(text), key.findall((BOX / "Dockerfile").read_text(encoding="utf-8")))
+        self.assertFalse(re.search(r"(?i)az login .*(-p|--password)\b|client_secret|_token=", text))
+
     def test_the_container_gets_the_capabilities_the_firewall_needs(self):
         text = (BOX / "devcontainer.json").read_text(encoding="utf-8")
         self.assertIn("--cap-add=NET_ADMIN", text)

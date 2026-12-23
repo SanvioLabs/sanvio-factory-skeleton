@@ -397,6 +397,39 @@ container would call every CRLF file modified; a clone from before
 credentials and network out; it doesn't limit what runs inside it among the
 hosts it allows, and it can read and change the shared workspace.
 
+**In a Docker Sandbox.** [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/) (`sbx`)
+run an agent in a small virtual machine of its own, behind Docker's own list of
+allowed hosts. It needs a Docker sign-in and hardware virtualization, so check
+it's allowed on a virtual desktop. The container above needs only Docker. From
+your clone, for Azure DevOps:
+
+```bash
+sbx login
+sbx secret set anthropic
+sbx create --name my-factory claude .
+sbx policy allow network management.azure.com:443 --sandbox my-factory
+sbx exec -u root my-factory bash .devcontainer/sandbox-setup.sh
+sbx exec -it my-factory az login --service-principal --username <client id> --tenant <tenant id> --allow-no-subscriptions
+sbx exec my-factory python3 scripts/loop.py run --once
+```
+
+`az login` asks for the secret. The fourth line is needed because `az` calls
+that host as it signs in and Docker's list leaves it out. Azure DevOps and
+Microsoft's sign-in are on the list already. The setup script adds `az` and
+git's credential for Azure Repos. `az` keeps its sign-in inside the sandbox,
+where the agent could read it, so give the principal this project only.
+`sbx rm my-factory` deletes the sandbox and the sign-in with it.
+
+If `git` or `curl` in the sandbox says a certificate can't be verified, your
+antivirus or your network is inspecting traffic with a root certificate of its
+own. Your machine trusts it and the sandbox doesn't. Ask whoever runs it for
+that certificate, save it in your clone as `root-ca.crt`, don't commit it, and
+run this before the setup script:
+
+```bash
+sbx exec -u root my-factory sh -c "cp root-ca.crt /usr/local/share/ca-certificates/ && update-ca-certificates"
+```
+
 **Where to run it.** The loop runs your tests, on code an agent just wrote,
 as the user you start it as, with that user's `gh` login, SSH keys and any
 cloud credentials. A hostile issue can get code onto that path. Run the loop

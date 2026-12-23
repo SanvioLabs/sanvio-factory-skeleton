@@ -7,6 +7,18 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-22 · The loop runs in a Docker Sandbox, on Azure DevOps
+
+`.devcontainer/sandbox-setup.sh` gets a Docker Sandbox (`sbx`) ready for the loop
+on Azure DevOps, and the README has the steps, including the one host to allow
+and what to do when antivirus or a network inspects traffic.
+
+Files: `.devcontainer/sandbox-setup.sh`, `README.md`, `tests/test_container.py`,
+`docs/specs/005-team-run/SPEC.md`.
+
+**Do:** nothing, unless you want to use one: see *In a Docker Sandbox* in the
+README.
+
 ## 2026-12-22 · The container runs on Azure DevOps, and a failed commit blocks
 
 The container's image now holds the Azure CLI. With the `azure-devops` extension's

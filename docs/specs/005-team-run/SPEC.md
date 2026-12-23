@@ -70,6 +70,7 @@ has no egress limit: its container README says so.
 | REQ-014 | Event-Driven | When `loop.json`'s `tracker` or `code_host` is `azure-devops`, the container shall also allow Azure DevOps' and Microsoft Entra ID's published address ranges, and otherwise neither. |
 | REQ-015 | Event-Driven | When `AZURE_CLIENT_ID` is set, the container shall sign `az` in as that service principal before the loop starts, keep its secret from the loop, and shall refuse to start the loop if the sign-in fails. |
 | REQ-016 | Event-Driven | When git won't commit a round, the loop shall block the issue with git's reason and open no pull request; the container shall give git an identity when the clone has none. |
+| REQ-017 | Ubiquitous | `.devcontainer/sandbox-setup.sh` shall make a Docker Sandbox ready for the loop on Azure DevOps: the Azure CLI, git's credential for Azure Repos and a name for commits, with no sign-in in it, and safe to run again. |
 
 REQ-008's `metrics` setting became a hook, `scripts/export.py`, in SPEC-006. The
 record REQ-009 describes is unchanged but for `at`, which says which hook sent it.
