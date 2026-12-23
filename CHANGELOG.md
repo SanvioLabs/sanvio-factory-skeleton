@@ -7,6 +7,17 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-23 · A picture of the gateway's hook points
+
+The README's *The gateway* now shows where each hook runs around one call:
+`pre:handoff`, `pre:request`, the checks and `pre:invoke` at `invoke`,
+`during:` and each step's `pre:` and `post:` while the job runs, and
+`post:invoke` and `post:request` at `finish`, with where a refusal and each
+call-log line come from.
+
+Files: `docs/gateway-hooks.png`, `README.md`, `docs/README.md`.
+
+**Do:** nothing.
 ## 2026-12-22 · A GitHub rate limit no longer stops the container
 
 At start the container checks that GitHub answers. It took GitHub's 403, sent to
