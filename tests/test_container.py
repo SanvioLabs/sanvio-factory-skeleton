@@ -182,7 +182,8 @@ class Image(unittest.TestCase):
         self.assertRegex(text, r"if ! ranges=\$\(")
         for host in ("github.com", "api.github.com", "codeload.github.com", "objects.githubusercontent.com"):
             self.assertRegex(text, r"GITHUB_HOSTS=\"[^\"]*\b{}\b".format(host.replace(".", r"\.")))
-        self.assertIn("https://api.github.com/zen", text)
+        for probe in ("https://api.github.com/zen", "https://example.com"):  # any answer counts, a 403 too
+            self.assertRegex(text, r"curl -sS [^\n]*" + re.escape(probe))
 
 
 if __name__ == "__main__":
