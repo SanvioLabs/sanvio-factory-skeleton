@@ -184,7 +184,9 @@ A round passes only when the tests pass **and** the reviewer says PASS. After
 on, unless `stop_on_block` is `true` (below). Everything a round produced is in
 `.loop/issue-N/`.
 
-**Epics.** Label an issue that has GitHub sub-issues `loop-ready`, and the loop
+### Epics
+
+Label an issue that has GitHub sub-issues `loop-ready`, and the loop
 works its sub-issues one at a time, in the order the epic lists them, each to
 a pull request of its own. The sub-issues need no label. It takes the first one
 still open, and nothing after it until that one is closed, so a sub-issue
@@ -199,7 +201,9 @@ fill up. It keeps one with changes nobody committed, or with commits its pull
 request doesn't have, since those may be yours, and logs a `KEPT` line saying
 why.
 
-**Stopping it.** `stop` ends the loop at the next step. Ctrl-C, closing the
+### Stopping it
+
+`stop` ends the loop at the next step. Ctrl-C, closing the
 terminal or a `kill` end it at once, and the agent or test command it was
 waiting on ends with it, along with anything that started. A run that dies
 outright, from `kill -9` or a power cut, can't do that, so it records the
@@ -225,13 +229,17 @@ Settings go in a `loop.json` at the root. Every key is optional:
 | `stop_on_block` | `false`. `true` takes no issue while any open issue is blocked |
 | `hooks` | none. Your own commands before, beside and after the loop's steps (*Hooks*, below) |
 
-**Skipping the tests.** Set `"test_command": ""` to start before your project
+### Skipping the tests
+
+Set `"test_command": ""` to start before your project
 has tests, or while they're too slow to run every round. A round then passes
 on the reviewer alone. The log says `tests skipped`, `status.json` says
 `skipped`, and the pull request and the issue comment both say the change is
 untested. The setup check warns while it's empty. Tests stay on by default.
 
-**Turning on the pre-commit hook.** It's off by default, so a first run isn't
+### Turning on the pre-commit hook
+
+It's off by default, so a first run isn't
 held up by it, and CI runs the same hook over every tracked file on each pull
 request and push, so a credential file or a failing gate is still caught
 before a merge. To catch it before a commit too, run
@@ -240,12 +248,16 @@ check fails on a clone that forgot to. Only `true` requires it. Git won't run
 the hook unless you point it there, and the setting doesn't travel with a
 clone.
 
-**Stopping at a blocked issue.** With `"stop_on_block": true`, the loop takes
+### Stopping at a blocked issue
+
+With `"stop_on_block": true`, the loop takes
 no issue while any open issue carries `loop-blocked`, and logs one `WAIT` line
 naming it. Use it when your issues depend on each other, so a failure isn't
 built on. Take the label off once it's fixed, and the loop goes on.
 
-**Hooks.** Run your own commands before (`pre`), beside (`during`) and after
+### Hooks
+
+Run your own commands before (`pre`), beside (`during`) and after
 (`post`) the whole loop and each of its steps, without editing `loop.py`. Each
 entry in `hooks` says when, and what to run:
 
@@ -290,7 +302,9 @@ with your files and sign-ins. The loop reads `hooks` once, when it starts, from
 the clone it runs in, so an agent's change to them does nothing until you merge
 it and start the loop again. `run --dry-run` lists them and runs none.
 
-**Metrics.** [`scripts/export.py`](scripts/export.py) is a hook that sends the event on: `--file`
+### Metrics
+
+[`scripts/export.py`](scripts/export.py) is a hook that sends the event on: `--file`
 appends a JSON line, and `--url https://... --token-env METRICS_TOKEN` POSTs it,
 with that variable's value as a bearer token. At `post:issue` it gives one
 record for each issue the loop finishes, and at `post:pr` another once its pull
@@ -300,7 +314,9 @@ it waits, so one made while no loop runs is recorded at the next run. To count
 issues, count the `post:issue` records. A URL must be `https`, or `http` to
 `127.0.0.1` or `localhost`. A send that fails isn't tried again.
 
-**Trackers and code hosts.** The loop never calls GitHub itself. It asks a
+### Trackers and code hosts
+
+The loop never calls GitHub itself. It asks a
 tracker for its work (ready items, blocked ones, an epic's children, labels,
 comments) and a code host for pull requests, both through
 [`scripts/adapters/repo/`](scripts/adapters/repo/). `loop.json`'s `"tracker"` and `"code_host"` name
@@ -312,7 +328,9 @@ you choose to the ticket the agents read, read-only, under their own heading:
 `"fields": ["Custom.AcceptanceNotes"]`. GitHub issues have none, so `fields`
 is refused there.
 
-**The gateway.** [`scripts/gateway.py`](scripts/gateway.py) is one way in and one way out for
+### The gateway
+
+[`scripts/gateway.py`](scripts/gateway.py) is one way in and one way out for
 anything that runs named jobs, such as an extension's workflows, whichever way a
 run starts: from chat, the loop, a schedule or another job (SPEC-007).
 `gateway.py invoke <job> --caller <name> --as chat|loop|schedule` prints
@@ -338,7 +356,9 @@ never the caller's input. They're read once, when the call opens.
 
 ![One call through the gateway. A caller (chat, the loop, a schedule or another job) runs invoke. pre:handoff runs for a call with a parent, then pre:request for every call, then the checks (dedupe, policy, lock), then pre:invoke once the run is open, and the caller gets its run id. A block at pre:handoff, pre:request or pre:invoke, or a no from the checks, ends the call as refused, and the refusal is a line in the call log. While the job runs, during: hooks run beside it, and gateway.py at runs pre: and post: each step it names. finish runs post:invoke, writes the done or failed line to the call log, then runs post:request.](docs/gateway-hooks.png)
 
-**Using Codex.** Any command that takes the prompt on stdin works. For
+### Using Codex
+
+Any command that takes the prompt on stdin works. For
 Codex, set `"agent": "codex exec --sandbox workspace-write -"` and
 `"reader_agent": "codex exec --sandbox read-only -"`. Checked end to end on
 codex-cli 0.177.4: plan, build, tests, review and pull request. An agent's
@@ -346,7 +366,9 @@ reply is what it prints on stdout; Codex prints its whole session on stderr,
 and the loop keeps that in `.loop/issue-N/<agent>.stderr.txt`. Codex reports
 no cost, so `max_issue_cost_usd` can't see what it spends.
 
-**Set a budget.** `max_issue_cost_usd` is the most one issue may spend, added
+### Set a budget
+
+`max_issue_cost_usd` is the most one issue may spend, added
 up from what each agent reports. It's checked before each agent starts, so an
 issue can go over by one agent's spend, and then it's blocked. Claude reports
 its cost: the loop asks it for JSON output to read it. An agent that reports
@@ -356,7 +378,9 @@ Label only issues you wrote or have read. A ticket is an instruction to an
 agent that runs without anyone watching. The `loop-control` skill checks one
 before it goes on.
 
-**In a container.** [`.devcontainer/`](.devcontainer/) holds a Linux image with Python,
+### In a container
+
+[`.devcontainer/`](.devcontainer/) holds a Linux image with Python,
 git, the GitHub CLI and Claude Code, which builds with `docker build` alone and
 runs on Docker Desktop for Windows as well as macOS and Linux. At start it
 limits outbound traffic to GitHub, the agent's API and any hosts you list in
@@ -399,7 +423,9 @@ container would call every CRLF file modified; a clone from before
 credentials and network out; it doesn't limit what runs inside it among the
 hosts it allows, and it can read and change the shared workspace.
 
-**In a Docker Sandbox.** [Docker Sandboxes](https://docs.docker.com/ai/sandboxes/) (`sbx`)
+### In a Docker Sandbox
+
+[Docker Sandboxes](https://docs.docker.com/ai/sandboxes/) (`sbx`)
 run an agent in a small virtual machine of its own, behind Docker's own list of
 allowed hosts. It needs a Docker sign-in and hardware virtualization, so check
 it's allowed on a virtual desktop. The container above needs only Docker. From
@@ -432,7 +458,9 @@ run this before the setup script:
 sbx exec -u root my-factory sh -c "cp root-ca.crt /usr/local/share/ca-certificates/ && update-ca-certificates"
 ```
 
-**Where to run it.** The loop runs your tests, on code an agent just wrote,
+### Where to run it
+
+The loop runs your tests, on code an agent just wrote,
 as the user you start it as, with that user's `gh` login, SSH keys and any
 cloud credentials. A hostile issue can get code onto that path. Run the loop
 in a container, a VM or a user of its own that holds only a token scoped to
