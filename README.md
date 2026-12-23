@@ -477,7 +477,7 @@ python3 scripts/extensions.py update workflows          # moves the pin, as a pu
 python3 scripts/extensions.py remove workflows          # takes out exactly what it placed
 ```
 
-![Add and update download the extension and its pack at a pinned commit into a temporary repo that nothing runs from, check the pin, the paths and any overwrite, and open a pull request that copies the files in, pins them in factory.json and adds the rows; a bad pin, path or overwrite is refused with nothing changed. Remove reads factory.json, downloads nothing, and opens a pull request that deletes the listed files. You read and merge each pull request, and only then does factory.json change.](docs/extensions.png)
+![Two paths, both ending in a pull request you merge. add or update: you name the extension, scripts/extensions.py fetches it and its pack from any git repo at a full commit into a temporary repo that nothing runs from, and checks the pin, the paths and any overwrite. A bad pin, path or overwrite is refused with nothing changed; otherwise it opens a pull request that copies the files in. remove: it reads factory.json, downloads nothing, and opens a pull request that deletes only what the extension placed. You read and merge either pull request, and only then is factory.json updated with the pin and each file's hash.](docs/extensions.png)
 
 Each source is pinned to a full commit, never a branch, and fetched with no
 checkout, so none of its hooks or scripts run. [`factory.json`](factory.json)
