@@ -501,8 +501,13 @@ has the design.
 
 ## Support
 
-Best effort, with no service level. Fixes land on `main` only. Report a
-security problem privately, as [`SECURITY.md`](SECURITY.md) says, not in an issue.
+Best effort, with no service level. A new version reaches `main` on the last
+Tuesday of each month, and an urgent fix as soon as it's ready; older versions
+get none. The [Releases page](https://github.com/SanvioLabs/sanvio-factory-skeleton/releases)
+says what each one changes. Report a security problem privately, as
+[`SECURITY.md`](SECURITY.md) says, not in an issue.
+
+Opening a pull request? Send it to `staging`.
 
 ## Licence
 
