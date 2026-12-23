@@ -27,11 +27,33 @@ version you pin, each as a pull request you review. Workflows is the first:
 ## Set up
 
 The loop pushes branches and opens pull requests on `origin`, so your factory
-needs a GitHub repo of its own that you can push to. Create an empty one, then:
+needs a GitHub repo of its own that you can push to. Fork this one:
+
+```bash
+gh repo fork SanvioLabs/sanvio-factory-skeleton --clone --fork-name my-factory && cd my-factory
+gh repo set-default <you>/my-factory
+gh repo edit --enable-issues
+gh label create loop-ready && gh label create loop-blocked
+python3 scripts/check_setup.py
+```
+
+`gh repo fork` keeps this repo as the `upstream` remote, so each release is a
+`git fetch upstream` away, and it points `gh` at `upstream` too.
+`set-default` points it back at your fork: without it the loop would read this
+repo's issues and open its pull requests here. A fork starts with issues off,
+and GitHub runs none of its workflows until you open its **Actions** tab once
+and turn them on. The setup check fails on the first two and asks for CI on
+`main`, which needs the third.
+
+**A fork of a public repo stays public.** If your factory will hold anything
+private, such as your rules in [`company/`](company/), create an empty private
+repo instead and push a copy to it:
 
 ```bash
 git clone https://github.com/SanvioLabs/sanvio-factory-skeleton.git my-factory && cd my-factory
-git remote set-url origin https://github.com/<you>/<your-factory>.git && git push -u origin main
+git remote rename origin upstream
+git remote add origin https://github.com/<you>/<your-factory>.git && git push -u origin main
+gh repo set-default <you>/<your-factory>
 gh label create loop-ready && gh label create loop-blocked
 python3 scripts/check_setup.py
 ```

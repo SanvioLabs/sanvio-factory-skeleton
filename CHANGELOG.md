@@ -7,6 +7,23 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-23 · Set up by forking
+
+The README's *Set up* now forks this repo (`gh repo fork`) rather than cloning
+it, so your factory keeps `upstream` for releases. A private factory still
+starts from a clone pushed to a private repo, since a fork of a public repo
+stays public. Both paths end with `gh repo set-default`, and the setup check
+has a new `repo` line: it fails when `gh` works on a repo other than
+`origin`'s, which is where `gh repo fork` and an `upstream` remote leave it and
+would send the loop's issues and pull requests to this repo, or when the repo
+has issues off, as a fork starts.
+
+Files: `README.md`, `scripts/check_setup.py`, `scripts/README.md`,
+`scripts/adapters/repo/github.py`, `tests/test_check_setup.py`, `CHANGELOG.md`.
+
+**Do:** run `python3 scripts/check_setup.py`. If the `repo` line fails, run
+the fix it prints.
+
 ## 2026-12-23 · Monthly releases
 
 `main` now changes once a month, on the month's last Tuesday, with a version

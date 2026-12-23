@@ -1,7 +1,8 @@
 """GitHub as the loop's tracker and code host, through the gh CLI (SPEC-008 REQ-003). The default for both.
 
-Each call is the one the loop made itself before adapters, so a factory on GitHub works as it did. gh reads the
-repository from the checkout's origin, and its sign-in is gh's own.
+Each call is the one the loop made itself before adapters, so a factory on GitHub works as it did. gh picks the
+repository from the checkout's remotes, an `upstream` one first unless `gh repo set-default` names one, so
+check_setup.py fails unless it's origin's. Its sign-in is gh's own.
 From Sanvio Factory Skeleton by Sanvio Labs, MIT: https://github.com/SanvioLabs/sanvio-factory-skeleton
 """
 import json
