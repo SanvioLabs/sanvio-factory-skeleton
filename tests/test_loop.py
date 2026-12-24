@@ -337,18 +337,19 @@ class TestAPass(unittest.TestCase):
     # -- hooks (SPEC-006) --------------------------------------------------
 
     def hook(self, at, body="", **settings):
-        """Add a hook that appends its event to events.jsonl, then runs body."""
+        """Add a hook that saves its event in a file of its own, then runs body. Two hooks can run at once, and on
+        Windows their appends to one file can land on top of each other."""
         script = Path(self.tmp.name) / "hook{}.py".format(len(self.cfg["hooks"]))
         script.write_text("import json, os, subprocess, sys, time\n"
                           "event = json.load(sys.stdin)\n"
-                          "with open({!r}, 'a') as out:\n    out.write(json.dumps(event) + chr(10))\n{}\n".format(
-                              str(self.state / "events.jsonl"), body))
+                          "name = os.path.join({!r}, 'event-{{:020d}}-{{}}'.format(time.time_ns(), os.getpid()))\n"
+                          "with open(name + '.part', 'w') as out:\n    out.write(json.dumps(event))\n"
+                          "os.replace(name + '.part', name + '.json')\n{}\n".format(str(self.state), body))
         self.cfg["hooks"] = self.cfg["hooks"] + [
             dict({"at": at, "run": '"{}" "{}"'.format(sys.executable, script)}, **settings)]
 
     def events(self, at=None):
-        path = self.state / "events.jsonl"
-        found = [json.loads(l) for l in path.read_text().splitlines()] if path.exists() else []
+        found = [json.loads(path.read_text()) for path in sorted(self.state.glob("event-*.json"))]
         return [e for e in found if at in (None, e["at"])]
 
     def test_hooks_run_before_and_after_the_loop_and_every_step_in_order(self):
