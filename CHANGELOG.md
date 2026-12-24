@@ -7,6 +7,15 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-24 · Four more extensions to add by name
+
+`python3 scripts/extensions.py add` now finds `discovery`, `review-replies`,
+`pqc` and `voice` by name. README.md, *Extensions*, says what each one does.
+
+Files: `extensions/known.json`, `README.md`, `tests/test_extensions.py`.
+
+**Do:** nothing, or add one: `python3 scripts/extensions.py add discovery`.
+
 ## 2026-12-24 · projects and azure-devops are found in their new folders
 
 Both extensions moved into `extensions/` in their repo, and
