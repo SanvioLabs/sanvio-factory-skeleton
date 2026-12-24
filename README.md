@@ -249,6 +249,7 @@ Settings go in a `loop.json` at the root. Every key is optional:
 | `egress_allow` | none. Hosts the container may reach besides GitHub and the agent's API (*In a container*, below) |
 | `pre_commit` | `false`. `true` makes the setup check require the pre-commit hook |
 | `stop_on_block` | `false`. `true` takes no issue while any open issue is blocked |
+| `log_level` | `info`. The lowest level logged: `debug`, `info`, `warn` or `error` (*Logging*, below) |
 | `hooks` | none. Your own commands before, beside and after the loop's steps (*Hooks*, below) |
 
 ### Skipping the tests
@@ -276,6 +277,33 @@ With `"stop_on_block": true`, the loop takes
 no issue while any open issue carries `loop-blocked`, and logs one `WAIT` line
 naming it. Use it when your issues depend on each other, so a failure isn't
 built on. Take the label off once it's fixed, and the loop goes on.
+
+### Logging
+
+The loop writes one line for each event to `.loop/loop.log` and to the
+terminal: time, level, issue, step, detail.
+
+```
+2026-12-24T10:15:02 INFO #12 BUILD round 1 done 3 files
+2026-12-24T10:17:40 WARN #12 BLOCKED still failing after 5 rounds, see .loop/issue-12/
+2026-12-24T10:17:41 ERROR #12 could not comment on the issue: HTTP 403
+```
+
+Set the lowest level you want with `"log_level"` in `loop.json`:
+
+| Level | Adds |
+|---|---|
+| `error` | Something failed: a label, a comment, a setting it can't use |
+| `warn` | Something needs a look: an issue was blocked, the loop was stopped, a hook failed |
+| `info` | Each step as it finishes. The default |
+| `debug` | Each step as it starts, and each command it runs, with its exit code and time |
+
+For one run, use `python3 scripts/loop.py run --log-level debug`, or set
+`SANVIO_LOG_LEVEL`. The flag wins over the variable, and the variable over
+`loop.json`. `debug` never adds a prompt, an agent's output or a command's
+arguments. A hook that fails is logged with its command, so keep keys out of
+`hooks`: use environment variables. Extensions that run the loop, such as
+`projects`, follow the same setting.
 
 ### Hooks
 

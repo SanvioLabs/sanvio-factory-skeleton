@@ -5,6 +5,7 @@ Standard library Python, 3.9 or newer. Each one runs on its own.
 | Script | Does |
 |---|---|
 | [`loop.py`](loop.py) | The loop: takes a `loop-ready` issue to a pull request. [`README.md`](../README.md) (*The loop*) has how |
+| [`logs.py`](logs.py) | The log's levels: debug, info, warn and error, and where the one to use comes from. `loop.py` imports it. Not run by itself. [`README.md`](../README.md) (*Logging*) has how |
 | [`adapters/`](adapters/) | What the loop talks to outside this repo, one kind per folder; `__init__.py` loads them. [`repo/`](adapters/repo/) is where the work comes from and its pull requests go: the tracker and code host interfaces, and `github.py`, the default. An extension can add another, such as `azure-devops`. [`README.md`](../README.md) (*Trackers and code hosts*) has how |
 | [`check_setup.py`](check_setup.py) | Says whether this clone is wired up: Python, `git` and the tracker's and code host's own tools, `gh` for GitHub and that it works on origin's repo with issues on, the hook path, `CLAUDE.md`'s import, every file an extension placed, and whether the base branch requires a pull request and a CI check |
 | [`extensions.py`](extensions.py) | Turns an extension on, updates it or takes it out, each as a pull request: `add`, `update`, `remove`, `list`. [`README.md`](../README.md) (*Extensions*) has how |

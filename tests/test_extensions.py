@@ -647,7 +647,7 @@ class CoreIsolation(unittest.TestCase):
             seen = WATCHING[1:]
             del WATCHING[:]
         self.assertEqual(seen, [])
-        self.assertEqual([line.split()[2] for line in base.lines()], ["DISCOVER", "SHAPE", "BUILD", "VALIDATE",
+        self.assertEqual([test_loop.step_of(line) for line in base.lines()], ["DISCOVER", "SHAPE", "BUILD", "VALIDATE",
                                                                        "SCALE"])
 
 
