@@ -2,6 +2,7 @@
 .loop/
 .sanvio/
 __pycache__/
+.claude/settings.local.json
 .DS_Store
 
 # Your company record stays on your machine until your copy is private.

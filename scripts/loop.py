@@ -73,6 +73,7 @@ DEFAULTS = {
     "test_timeout": 1800,
     "poll_seconds": 60,
     # The lowest level .loop/loop.log and the terminal get: debug, info, warn or error. README.md, *Logging*, has how.
+    # "log_sessions": true, which scripts/sessions.py on sets, logs ordinary sessions at the same level.
     "log_level": "info",
     # true: while any open issue carries blocked_label, take no other, so dependent work waits for a person.
     "stop_on_block": False,
@@ -601,8 +602,9 @@ class Loop:
         nothing it started keeps running. which names an agent or the test command: while it runs, .loop/child
         records it, so a run killed outright leaves recover() what to end."""
         name, began = which or command_name(cmd, shell), time.monotonic()
+        env = dict(os.environ, SANVIO_LOOP="1") if which else None  # so sessions.py leaves the loop's agents to this log
         try:
-            proc = subprocess.Popen(cmd, cwd=str(cwd or self.root), shell=shell,
+            proc = subprocess.Popen(cmd, cwd=str(cwd or self.root), shell=shell, env=env,
                                     stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                     encoding="utf-8", errors="replace", **own_group())

@@ -7,6 +7,22 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-24 · Ordinary sessions can be logged too
+
+`python3 scripts/sessions.py on` logs the sessions you hold with the agent
+yourself, at the loop's `log_level`, to `.loop/sessions.log`: when each starts
+and ends, that you asked and it answered, the files it changed, and what
+failed. `debug` adds every tool and how long it took. It never logs what was
+said, a command or a file's contents. `show` sums up the last ten. Off by
+default, Claude Code only, and the setup check says when `loop.json` asks for
+it and a clone hasn't turned it on.
+
+Files: `scripts/sessions.py`, `scripts/logs.py`, `scripts/loop.py`,
+`scripts/check_setup.py`, `scripts/extensions.py`, `scripts/README.md`,
+`README.md`, `.gitignore`, `tests/test_sessions.py`.
+
+**Do:** nothing, or `python3 scripts/sessions.py on` in each clone to turn it on.
+
 ## 2026-12-24 · Log levels
 
 Each line in `.loop/loop.log` now has a level, `DEBUG`, `INFO`, `WARN` or

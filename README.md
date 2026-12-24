@@ -66,6 +66,9 @@ and runs any gates you add, is off by default; CI runs it over every file on
 each pull request either way. To check commits on your machine too, see
 *Turning on the pre-commit hook*, below.
 
+To keep a log of the sessions you hold with the agent yourself, not only the
+loop's, run `python3 scripts/sessions.py on` (*Logging*, below).
+
 You need Python 3.9 or newer, `git`, the GitHub CLI signed in
 (`gh auth login`), and an agent to do the work: Claude Code's `claude` CLI,
 signed in, or Codex (*Using Codex*, below). No packages. CI runs the tests on
@@ -250,6 +253,7 @@ Settings go in a `loop.json` at the root. Every key is optional:
 | `pre_commit` | `false`. `true` makes the setup check require the pre-commit hook |
 | `stop_on_block` | `false`. `true` takes no issue while any open issue is blocked |
 | `log_level` | `info`. The lowest level logged: `debug`, `info`, `warn` or `error` (*Logging*, below) |
+| `log_sessions` | `false`. `true` logs ordinary sessions too. Set it with `scripts/sessions.py on` (*Logging*, below) |
 | `hooks` | none. Your own commands before, beside and after the loop's steps (*Hooks*, below) |
 
 ### Skipping the tests
@@ -304,6 +308,31 @@ For one run, use `python3 scripts/loop.py run --log-level debug`, or set
 arguments. A hook that fails is logged with its command, so keep keys out of
 `hooks`: use environment variables. Extensions that run the loop, such as
 `projects`, follow the same setting.
+
+**Ordinary sessions.** The loop's log covers the loop. To log the sessions where
+you talk to the agent yourself, turn it on once in each clone:
+
+```bash
+python3 scripts/sessions.py on     # from the next session you start
+python3 scripts/sessions.py show   # the last ten: how long, messages, files changed, failures
+python3 scripts/sessions.py off
+```
+
+They go to `.loop/sessions.log`, at the same `log_level`, with the start of the
+session's id in place of an issue:
+
+```
+2026-12-24T10:15:02 INFO 3f9c21ab ASKED a message of 214 characters
+2026-12-24T10:15:31 INFO 3f9c21ab CHANGED docs/setup.md
+2026-12-24T10:15:40 WARN 3f9c21ab FAILED Bash after 1.2s
+2026-12-24T10:16:12 INFO 3f9c21ab ANSWERED a reply of 890 characters
+```
+
+It never holds what anyone typed or was told, a command, an error's text or a
+file's contents. It does hold the paths of files changed in the factory. The
+log stays on your machine. `on` also sets `"log_sessions": true` in
+`loop.json`; commit that and the setup check asks each teammate to turn it on
+too. If you log other people's sessions, tell them. Claude Code only, for now.
 
 ### Hooks
 

@@ -1,4 +1,4 @@
-"""Log levels, for the loop and anything beside it that keeps a log.
+"""Log levels, for the loop, ordinary sessions (sessions.py) and anything beside them that keeps a log.
 
 One line per event: time, level, issue, step, detail.
 
@@ -51,9 +51,10 @@ def written(level, lowest):
     return LEVELS[level] >= LEVELS[lowest]
 
 
-def line(level, step, text, number=None):
-    """One log line, without its newline. A newline in the text would start a line with no time or level."""
+def line(level, step, text, number=None, who=None):
+    """One log line, without its newline. A newline in the text would start a line with no time or level. who stands
+    where the issue does, for a log that isn't about issues."""
     said = " ".join(str(text).splitlines())
     return "{} {} {} {}".format(datetime.now().isoformat(timespec="seconds"), level.upper(),
-                                "-" if number is None else "#{}".format(number),
+                                who or ("-" if number is None else "#{}".format(number)),
                                 said if step == level.upper() else "{} {}".format(step, said))
