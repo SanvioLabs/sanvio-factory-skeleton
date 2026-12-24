@@ -7,15 +7,15 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
-## 2026-12-24 · azure-devops is found in its new folder
+## 2026-12-24 · projects and azure-devops are found in their new folders
 
-The `azure-devops` extension moved to `extensions/azure-devops` in its repo, and
-`extensions/known.json` now points there, so `add azure-devops` finds it by name.
+Both extensions moved into `extensions/` in their repo, and
+`extensions/known.json` now points there, so `add` still finds them by name.
 
 Files: `extensions/known.json`.
 
-**Do:** if `azure-devops` is on in your factory, change its `path` in
-`factory.json` to `extensions/azure-devops` before you next update it.
+**Do:** if `projects` or `azure-devops` is on in your factory, put `extensions/`
+in front of its `path` in `factory.json` before you next update it.
 
 ## 2026-12-24 · Ordinary sessions can be logged too
 
