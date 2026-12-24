@@ -193,6 +193,12 @@ elif args[:2] == ["issue", "comment"] and os.path.exists(os.path.join(state, "co
 """
 
 
+def step_of(line):
+    """A log line's step. An error's is its level: scripts/logs.py writes that word once."""
+    words = line.split()
+    return "ERROR" if words[1] == "ERROR" else words[3]
+
+
 def exists_command(name):
     """A test_command that exits 0 when name exists, in cmd.exe and a POSIX shell alike."""
     return '"{}" -c "import os, sys; sys.exit(0 if os.path.exists(\'{}\') else 1)"'.format(sys.executable, name)
@@ -268,13 +274,13 @@ class TestAPass(unittest.TestCase):
     def test_by_default_a_blocked_issue_doesnt_stop_the_next(self):
         (self.state / "issues.json").write_text(json.dumps([issue(11, labels=("loop-blocked",)), issue(12)]))
         self.assertEqual(self.go(), 0)
-        self.assertIn("SCALE", [l.split()[2] for l in self.lines()])
+        self.assertIn("SCALE", [step_of(l) for l in self.lines()])
 
     def test_with_stop_on_block_a_blocked_issue_stops_the_loop_taking_another(self):
         self.cfg["stop_on_block"] = True
         (self.state / "issues.json").write_text(json.dumps([issue(11, labels=("loop-blocked",)), issue(12)]))
         self.assertEqual(self.go(), 0)
-        steps = [l.split()[2] for l in self.lines()]
+        steps = [step_of(l) for l in self.lines()]
         self.assertNotIn("SHAPE", steps)
         self.assertTrue(any("#11 is blocked" in l and "stop_on_block" in l for l in self.lines()), self.lines())
 
@@ -374,7 +380,7 @@ class TestAPass(unittest.TestCase):
         self.assertEqual(len(warned), 1, warned)
         self.assertIn("pre:build hook failed (exit 3)", warned[0])
         self.assertIn("why it failed", (self.work / ".loop" / "issue-12" / "hooks.txt").read_text())
-        self.assertIn("SCALE", [l.split()[2] for l in self.lines()])
+        self.assertIn("SCALE", [step_of(l) for l in self.lines()])
 
     def test_a_hook_past_its_timeout_is_ended_and_warned_about(self):
         self.hook("post:shape", "time.sleep(60)", timeout=1)
@@ -393,7 +399,7 @@ class TestAPass(unittest.TestCase):
                 self.hook("post:issue")
                 self.go()
                 self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
-                self.assertNotIn(never, [l.split()[2] for l in self.lines()])
+                self.assertNotIn(never, [step_of(l) for l in self.lines()])
                 self.assertIn("the {} hook failed (exit 1)".format(at), self.comments()[-1])
                 self.assertNotIn("hook0.py", self.comments()[-1])  # the command stays on this machine
                 self.assertEqual(self.events("post:issue")[0]["outcome"], "blocked")
@@ -405,7 +411,7 @@ class TestAPass(unittest.TestCase):
                 self.setUp()
                 self.hook(at, "sys.exit(1)", on_fail="block")
                 self.assertEqual(self.go(), code)
-                self.assertNotIn("DISCOVER", [l.split()[2] for l in self.lines()])
+                self.assertNotIn("DISCOVER", [step_of(l) for l in self.lines()])
                 self.assertTrue(any("the {} hook failed".format(at) in l for l in self.lines()))
                 self.assertFalse((self.work / ".loop" / "lock").exists())
 
@@ -679,7 +685,7 @@ class CodeHost(CodeHost):
         elsewhere = Path(self.tmp.name) / "factory" / ".loop" / "projects" / "work"
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(loop.Loop(self.work, self.cfg, state=elsewhere).run(once=True), 0)
-        steps = [l.split()[2] for l in (elsewhere / "loop.log").read_text().splitlines()]
+        steps = [step_of(l) for l in (elsewhere / "loop.log").read_text().splitlines()]
         self.assertEqual(steps, ["DISCOVER", "SHAPE", "BUILD", "VALIDATE", "SCALE"])
         self.assertTrue((elsewhere / "status.json").is_file())
         self.assertTrue((elsewhere / "issue-12" / "plan.md").is_file())
@@ -722,7 +728,7 @@ class CodeHost(CodeHost):
 
     def test_a_good_change_opens_a_pull_request_in_five_steps(self):
         self.assertEqual(self.go(), 0)
-        steps = [l.split()[2] for l in self.lines()]
+        steps = [step_of(l) for l in self.lines()]
         self.assertEqual(steps, ["DISCOVER", "SHAPE", "BUILD", "VALIDATE", "SCALE"])
         self.assertIn("#12", self.lines()[0])
         self.assertTrue(any(c.startswith("pr create --base main --head loop/issue-12") for c in self.calls()))
@@ -799,7 +805,7 @@ class CodeHost(CodeHost):
     def test_a_change_that_keeps_failing_is_blocked_with_the_label_taken_off_first(self):
         (self.state / "verdict").write_text("FIX")
         self.go()
-        steps = [l.split()[2] for l in self.lines()]
+        steps = [step_of(l) for l in self.lines()]
         self.assertEqual(steps.count("BUILD"), 2)
         self.assertEqual(steps[-1], "BLOCKED")
         calls = self.calls()
@@ -815,7 +821,7 @@ class CodeHost(CodeHost):
     def test_a_change_for_an_issue_closed_meanwhile_opens_no_pull_request(self):
         (self.state / "issue-state").write_text("CLOSED")
         self.go()
-        self.assertEqual(self.lines()[-1].split()[2], "SCALE")
+        self.assertEqual(step_of(self.lines()[-1]), "SCALE")
         self.assertIn("skipped: issue is closed", self.lines()[-1])
         self.assertEqual(self.status()["issues"][0]["state"], "skipped")
         calls = self.calls()
@@ -828,7 +834,7 @@ class CodeHost(CodeHost):
     def test_failing_tests_block_even_when_the_reviewer_says_pass(self):
         self.cfg["test_command"] = exists_command("never-exists.txt")
         self.go()
-        self.assertEqual(self.lines()[-1].split()[2], "BLOCKED")
+        self.assertEqual(step_of(self.lines()[-1]), "BLOCKED")
         self.assertIn("tests failed", "\n".join(self.lines()))
 
     def test_a_reviewer_that_edits_files_has_them_thrown_away(self):
@@ -885,7 +891,7 @@ class CodeHost(CodeHost):
     def test_nothing_ready_logs_idle_once(self):
         (self.state / "issues.json").write_text("[]")
         self.go()
-        self.assertEqual([l.split()[2] for l in self.lines()], ["IDLE"])
+        self.assertEqual([step_of(l) for l in self.lines()], ["IDLE"])
 
     def test_a_second_loop_is_refused_while_one_holds_the_lock(self):
         (self.work / ".loop").mkdir(exist_ok=True)
@@ -909,7 +915,7 @@ class CodeHost(CodeHost):
         runner.recover()
         self.assertEqual(git(tree, "status", "--porcelain").stdout, "")
         self.assertEqual(git(tree, "rev-parse", "HEAD").stdout, committed)
-        self.assertIn("#12 ERROR discarded the edits nobody committed in issue-12's checkout",
+        self.assertIn("ERROR #12 discarded the edits nobody committed in issue-12's checkout",
                       (self.work / ".loop" / "loop.log").read_text())
 
     def test_a_checkout_an_issue_that_ended_cleanly_left_keeps_a_persons_edits(self):
@@ -938,7 +944,7 @@ class CodeHost(CodeHost):
         loop_obj.agent = agent_then_stop
         with contextlib.redirect_stdout(io.StringIO()):
             loop_obj.run(once=True)
-        steps = [l.split()[2] for l in self.lines()]
+        steps = [step_of(l) for l in self.lines()]
         self.assertEqual(steps, ["DISCOVER", "SHAPE", "STOPPED", "STOPPED"])
         self.assertEqual(self.status()["issues"][0]["state"], "stopped")
         self.assertFalse((loop_obj.dir / "STOP").exists())
@@ -948,7 +954,7 @@ class CodeHost(CodeHost):
         (self.state / "cost").write_text("0.60")
         self.cfg["max_issue_cost_usd"] = 1
         self.go()
-        steps = [l.split()[2] for l in self.lines()]
+        steps = [step_of(l) for l in self.lines()]
         self.assertEqual(steps, ["DISCOVER", "SHAPE", "BUILD", "BLOCKED"])
         self.assertIn("spent $1.20 this run, over max_issue_cost_usd $1.00", self.lines()[-1])
         calls = self.calls()
@@ -1033,7 +1039,7 @@ class CodeHost(CodeHost):
         runner.tidy()
         runner.tidy()
         self.assertTrue((tree / "notes.txt").exists())
-        kept = [l for l in self.lines() if l.split()[2] == "KEPT"]
+        kept = [l for l in self.lines() if step_of(l) == "KEPT"]
         self.assertEqual(len(kept), 1)
         self.assertIn("#12 KEPT its checkout has changes nobody committed", kept[0])
 
@@ -1062,7 +1068,7 @@ class CodeHost(CodeHost):
     def test_a_budget_says_once_when_an_agent_reports_no_cost(self):
         self.cfg["max_issue_cost_usd"] = 1
         self.assertEqual(self.go(), 0)
-        budget = [l for l in self.lines() if l.split()[2] == "BUDGET"]
+        budget = [l for l in self.lines() if step_of(l) == "BUDGET"]
         self.assertEqual(len(budget), 1)
         self.assertIn("reported no cost, so max_issue_cost_usd can't see its spend", budget[0])
 
@@ -1089,7 +1095,7 @@ class CodeHost(CodeHost):
         self.assertEqual(rows[7]["state"], "interrupted")
         self.assertIn("ended without finishing", rows[7]["note"])
         self.assertEqual(rows[8]["state"], "pr")
-        self.assertIn("#7", "\n".join(l for l in self.lines() if l.split()[2] == "ERROR"))
+        self.assertIn("#7", "\n".join(l for l in self.lines() if step_of(l) == "ERROR"))
 
     def test_agent_output_that_isnt_ascii_is_kept_whole(self):
         # As gh prints it: UTF-8, not escaped.
@@ -1105,7 +1111,7 @@ class CodeHost(CodeHost):
     def test_an_empty_test_command_skips_the_tests_and_says_the_change_is_untested(self):
         self.cfg["test_command"] = ""
         self.assertEqual(self.go(), 0)
-        validate = next(l for l in self.lines() if l.split()[2] == "VALIDATE")
+        validate = next(l for l in self.lines() if step_of(l) == "VALIDATE")
         self.assertIn("tests skipped review PASS", validate)
         row = self.status()["issues"][0]
         self.assertEqual((row["state"], row["tests"]), ("pr", "skipped"))
@@ -1118,7 +1124,7 @@ class CodeHost(CodeHost):
         self.cfg["test_command"] = "   "
         (self.state / "verdict").write_text("FIX")
         self.go()
-        self.assertEqual(self.lines()[-1].split()[2], "BLOCKED")
+        self.assertEqual(step_of(self.lines()[-1]), "BLOCKED")
         self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
 
 
@@ -1200,7 +1206,7 @@ class TestChildren(unittest.TestCase):
         proc.wait(timeout=10)
         self.assertTrue(self.gone(grandchild), "the agent's own child was left running")
         self.assertFalse((self.root / ".loop" / "child").exists())
-        self.assertIn("#4 ERROR a run that ended without finishing left agent running in /trees/issue-4 "
+        self.assertIn("ERROR #4 a run that ended without finishing left agent running in /trees/issue-4 "
                       "(pid {}); stopped it".format(proc.pid), self.log())
 
     def test_recover_leaves_a_pid_alone_that_started_after_the_record(self):
@@ -1208,7 +1214,7 @@ class TestChildren(unittest.TestCase):
         proc, grandchild = self.left_running(started=time.time() - 3600)
         self.runner.recover()
         self.assertIsNone(proc.poll(), "a process that started after the record was ended")
-        self.assertIn("#4 WARN pid {} isn't the agent a run that ended without finishing left, so it was left "
+        self.assertIn("WARN #4 pid {} isn't the agent a run that ended without finishing left, so it was left "
                       "alone".format(proc.pid), self.log())
         self.assertFalse((self.root / ".loop" / "child").exists())
 

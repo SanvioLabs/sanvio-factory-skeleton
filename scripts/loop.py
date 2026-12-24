@@ -2,7 +2,7 @@
 """The loop: take a ready issue, plan it, build it, check it, open a pull request.
 
 Usage:
-    python3 scripts/loop.py run [--once] [--issue N] [--dry-run]
+    python3 scripts/loop.py run [--once] [--issue N] [--dry-run] [--log-level debug|info|warn|error]
     python3 scripts/loop.py stop
 
 One pass is one turn of the flywheel:
@@ -16,7 +16,7 @@ One pass is one turn of the flywheel:
 Build and Validate repeat up to max_rounds. Then the issue is labelled
 loop-blocked and the loop moves on without it.
 
-Watch it with:  tail -f .loop/loop.log
+Watch it with:  tail -f .loop/loop.log   ("log_level" in loop.json says how much it holds)
 The same state, for a tool to read, is in .loop/status.json: what's waiting, what each
 issue is on, and how its last round went.
 Your own commands can run before, beside and after the loop and each step: "hooks" in loop.json.
@@ -43,6 +43,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import hooks as hook_runner  # noqa: E402 (beside this file, however this one was loaded)
 from hooks import end_group, on_windows, own_group  # noqa: E402
+import logs  # noqa: E402 (the log's levels)
 import adapters  # noqa: E402 (the tracker and code host, SPEC-008; beside this file too)
 
 DEFAULTS = {
@@ -71,6 +72,9 @@ DEFAULTS = {
     "agent_timeout": 1800,
     "test_timeout": 1800,
     "poll_seconds": 60,
+    # The lowest level .loop/loop.log and the terminal get: debug, info, warn or error. README.md, *Logging*, has how.
+    # "log_sessions": true, which scripts/sessions.py on sets, logs ordinary sessions at the same level.
+    "log_level": "info",
     # true: while any open issue carries blocked_label, take no other, so dependent work waits for a person.
     "stop_on_block": False,
     # Your own commands before (pre), beside (during) and after (post) the loop and each of its steps, such as
@@ -146,6 +150,20 @@ def program_name(cmd, shell=False):
     if shell:
         return "cmd" if on_windows() else "sh"
     return Path(str(cmd[0]).replace("\\", "/")).stem.lower()
+
+
+def command_name(cmd, shell=False):
+    """What the debug log calls a command: its program and up to two subcommands right after it, such as git worktree
+    add. It stops at the first word that isn't plain lowercase, so a flag, a path or a comment's text is never logged,
+    and it says nothing of a shell command, which can hold a key."""
+    if shell:
+        return "a shell command"
+    words = [program_name(cmd)]
+    for word in cmd[1:3]:
+        if not re.match(r"^[a-z][a-z-]*$", str(word)):
+            break
+        words.append(word)
+    return " ".join(words)
 
 
 def started_at(pid):
@@ -434,6 +452,7 @@ class Loop:
         unless given; preamble starts every prompt. An extension that works another repo sets the last two."""
         self.root = Path(root)
         self.cfg = cfg or load_config(self.root)
+        self.level, self.level_problem = logs.chosen(self.cfg)
         self.dir = Path(state) if state else self.root / ".loop"
         self.dir.mkdir(parents=True, exist_ok=True)
         self.preamble = preamble
@@ -455,9 +474,7 @@ class Loop:
         runner = hook_runner.Runner(
             own_hooks(self.cfg), ROOT, self.event, self.hook_output,
             warn=lambda text, number: self.log("WARN", text, number),
-            started=lambda name, pid, number: self.record_child(
-                self.dir / "child-{}".format(name), pid, "hook", "", ROOT, True, number),
-            ended=lambda name: (self.dir / "child-{}".format(name)).unlink(missing_ok=True))
+            started=self.hook_started, ended=self.hook_ended)
         self.hooks, self.during = runner.run, runner.during
 
     def where(self):
@@ -471,13 +488,20 @@ class Loop:
 
     # -- plumbing ---------------------------------------------------------
 
-    def log(self, step, text, number=None):
-        """One line per event: time, issue, step, detail. The whole monitor is tail -f."""
-        who = "#{}".format(number) if number else "-"
-        line = "{} {} {} {}".format(datetime.now().isoformat(timespec="seconds"), who, step, text)
+    def log(self, step, text, number=None, level=None):
+        """One line per event: time, level, issue, step, detail. The whole monitor is tail -f. A line below the
+        level loop.json asks for isn't written. level is the step's own unless given (logs.py)."""
+        level = level or logs.level_of(step)
+        if not logs.written(level, self.level):
+            return
+        line = logs.line(level, step, text, number)
         with open(self.dir / "loop.log", "a", encoding="utf-8") as handle:
             handle.write(line + "\n")
         print(line, flush=True)
+
+    def debug(self, text, number=None):
+        """A detail for finding out why: what ran and how long it took. Never a prompt, an output or an argument."""
+        self.log("DEBUG", text, number)
 
     def read_status(self):
         try:
@@ -551,6 +575,14 @@ class Loop:
         folder.mkdir(parents=True, exist_ok=True)
         return folder / "hooks.txt"
 
+    def hook_started(self, name, pid, number):
+        self.record_child(self.dir / "child-{}".format(name), pid, "hook", "", ROOT, True, number)
+        self.debug("hook {} started, pid {}".format(name, pid), number)
+
+    def hook_ended(self, name):
+        (self.dir / "child-{}".format(name)).unlink(missing_ok=True)
+        self.debug("hook {} ended".format(name))
+
     def record_child(self, path, pid, which, cmd, cwd, shell, number):
         """Say in the state folder what is running, so a run killed outright leaves recover() what to end."""
         path.write_text(json.dumps({"pid": pid, "which": which, "issue": number, "cwd": str(cwd),
@@ -569,13 +601,16 @@ class Loop:
         The command runs in a process group of its own, which a timeout, a Ctrl-C or a SIGTERM ends whole, so
         nothing it started keeps running. which names an agent or the test command: while it runs, .loop/child
         records it, so a run killed outright leaves recover() what to end."""
+        name, began = which or command_name(cmd, shell), time.monotonic()
+        env = dict(os.environ, SANVIO_LOOP="1") if which else None  # so sessions.py leaves the loop's agents to this log
         try:
-            proc = subprocess.Popen(cmd, cwd=str(cwd or self.root), shell=shell,
+            proc = subprocess.Popen(cmd, cwd=str(cwd or self.root), shell=shell, env=env,
                                     stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
                                     stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                     encoding="utf-8", errors="replace", **own_group())
         except FileNotFoundError:
             said = "command not found: {}".format(cmd if shell else cmd[0])
+            self.debug("{} wasn't found".format(name), self.current)
             return (127, "", said) if apart else (127, said)
         child = self.dir / "child"
         if which:
@@ -586,6 +621,7 @@ class Loop:
             end_group(proc.pid)
             proc.communicate()
             said = "timed out after {}s".format(timeout)
+            self.debug("{} timed out after {}s".format(name, timeout), self.current)
             return (124, "", said) if apart else (124, said)
         except BaseException:
             end_group(proc.pid)
@@ -594,6 +630,7 @@ class Loop:
         finally:
             if which:
                 child.unlink(missing_ok=True)
+        self.debug("ran {}: exit {} in {:.1f}s".format(name, proc.returncode, time.monotonic() - began), self.current)
         if apart:
             return proc.returncode, out or "", err or ""
         return proc.returncode, (out or "") + (err or "")
@@ -822,6 +859,7 @@ class Loop:
         why = self.hooks("pre:issue", number) or self.hooks("pre:shape", number)
         if why:
             return self.block(number, why, fix=FIX_MACHINE)
+        self.log("SHAPE", "started", number, "debug")
         with self.during("shape", number):
             code, plan = self.agent("reader_agent", shape_prompt(issue), self.root)
         if code != 0 or not plan.strip():
@@ -851,6 +889,7 @@ class Loop:
             why = self.hooks("pre:build", number)
             if why:
                 return self.block(number, why, rounds=round_no - 1, fix=FIX_MACHINE)
+            self.log("BUILD", "round {} started".format(round_no), number, "debug")
             with self.during("build", number):
                 code, said = self.agent("agent", build_prompt(number, plan, last_review, last_tests), tree)
             if code != 0:
@@ -871,6 +910,7 @@ class Loop:
                 return self.block(number, why, rounds=round_no, fix=FIX_MACHINE)
 
             self.discard_edits(tree, number, "HOOK", "a hook")  # or the tests would pass on edits never committed
+            self.log("VALIDATE", "round {} started".format(round_no), number, "debug")
             with self.during("validate", number):
                 if self.tested():
                     tcode, tout = self.sh(self.cfg["test_command"], cwd=tree, shell=True,
@@ -1062,6 +1102,13 @@ class Loop:
         return True
 
     def run(self, once=False, only=None, dry_run=False):
+        if self.level_problem:
+            self.log("ERROR", self.level_problem)
+            return 1
+        if dry_run and not logs.written("info", self.level):
+            self.level = "info"  # its answer is a log line, so it's said at any level
+        self.debug("starting, with these set in loop.json: {}".format(", ".join(sorted(
+            key for key in self.cfg if self.cfg[key] != DEFAULTS.get(key))) or "nothing"))
         why = cost_budget(self.cfg)[1]
         if why:
             self.log("ERROR", "max_issue_cost_usd {}. Fix it in loop.json, or set 0 for no budget.".format(why))
@@ -1129,6 +1176,7 @@ class Loop:
                     idle = True
                 if once or dry_run:
                     break
+                self.debug("looking again in {}s".format(self.cfg["poll_seconds"]))
                 time.sleep(self.cfg["poll_seconds"])
                 continue
             idle = False
@@ -1151,6 +1199,7 @@ def main(argv=None):
     run.add_argument("--once", action="store_true", help="one issue, then exit")
     run.add_argument("--issue", type=int, help="only this issue number")
     run.add_argument("--dry-run", action="store_true", help="say which issue it would take, then exit")
+    run.add_argument("--log-level", metavar="LEVEL", help="debug, info, warn or error, for this run")
     sub.add_parser("stop", help="ask a running loop to stop after its current step")
     args = parser.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):
@@ -1163,6 +1212,8 @@ def main(argv=None):
         (loop.dir / "STOP").write_text("")
         print("Stop requested. The loop ends at its next step.")
         return 0
+    if args.log_level:
+        loop.level, loop.level_problem = logs.chosen(loop.cfg, args.log_level)
     return loop.run(once=args.once, only=args.issue, dry_run=args.dry_run)
 
 

@@ -16,6 +16,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import logs  # noqa: E402
+import sessions  # noqa: E402
 import extensions  # noqa: E402 (its own folder, put on the path above)
 import adapters  # noqa: E402 (the tracker and code host loop.json names, SPEC-008)
 import adapters.repo  # noqa: E402 (their interfaces)
@@ -107,6 +109,21 @@ def check_tests(root):
         return ("WARN", "tests: test_command is empty, so the loop runs no tests and a round passes on the "
                         "review alone", "Set test_command in loop.json once your project has tests.")
     return ("PASS", "tests: the loop runs test_command each round", None)
+
+
+def check_sessions(root):
+    """Whether sessions are logged, when loop.json asks for it: the hooks are each clone's own. And log_level is one."""
+    why = logs.chosen(loop_settings(root))[1]
+    if why:
+        return ("FAIL", "logging: " + why, 'Set "log_level" to debug, info, warn or error, or take it out.')
+    wanted, ready = sessions.is_on(root)
+    if not wanted:
+        return ("PASS", "logging: ordinary sessions aren't logged, the default. To log them, run: "
+                        "python3 scripts/sessions.py on", None)
+    if not ready:
+        return ("FAIL", "logging: log_sessions is true in loop.json, but this clone has no working hooks for it, so its "
+                        "sessions aren't logged", "python3 scripts/sessions.py on")
+    return ("PASS", "logging: ordinary sessions go to .loop/sessions.log", None)
 
 
 def check_extensions(root):
@@ -217,7 +234,7 @@ def run(root=ROOT, which=shutil.which, protection=None, repo=None):
     protection = protection or (lambda base: check_protection(base, cfg=cfg))
     repo = repo or (lambda: check_repo(root, cfg=cfg))
     results = [check_python(), check_adapters(cfg), check_tools(which, *adapter_tools(cfg)), repo(), check_hooks(root),
-               check_entry(root), check_tests(root), check_extensions(root), protection(base_branch(root))]
+               check_entry(root), check_tests(root), check_sessions(root), check_extensions(root), protection(base_branch(root))]
     results = [result for result in results if result]
     for status, line, fix in results:
         print("{:4}  {}".format(status, line))

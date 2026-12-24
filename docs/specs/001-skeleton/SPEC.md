@@ -103,7 +103,7 @@ are restated here so this spec stands alone.
 | REQ-006 | Unwanted | If the reader agent leaves uncommitted changes in the worktree, then the loop shall discard them and log it. |
 | REQ-007 | Unwanted | If a round fails `max_rounds` times, or an agent exits non-zero, then the loop shall remove `ready_label`, add `blocked_label`, append a lesson, log BLOCKED, and go on to the next issue. |
 | REQ-008 | Event-Driven | When a round passes, the loop shall push the branch, open a pull request against `base` without merging it, remove `ready_label`, and append a lesson if it took more than one round. |
-| REQ-009 | Ubiquitous | The loop shall append one line per event to `.loop/loop.log` as `time #issue STEP detail`, and shall write no agent output or credential to it. |
+| REQ-009 | Ubiquitous | The loop shall append one line per event to `.loop/loop.log` as `time LEVEL #issue STEP detail`, leaving out events below `log_level` (level added 2026-12-24), and shall write no agent output or credential to it at any level. |
 | REQ-010 | Ubiquitous | The loop shall write each lesson to `.loop/lessons.md` as a heading, **What went wrong** and **What should have happened**, the shape the `learn` skill reads. |
 | REQ-011 | Unwanted | If another live process holds `.loop/lock`, then `run` shall refuse and exit 1. A lock whose process is gone is replaced. |
 | REQ-012 | Event-Driven | When `stop` is run, a running loop shall end at its next step and log STOPPED. |
