@@ -594,13 +594,16 @@ since is yours: `update` and `remove` leave it and say so, and `remove
 didn't place, and it's refused while another extension needs this one. The
 loop never reads `factory.json` and works the same with no extensions on.
 
-Three extensions are listed so far. `workflows` runs and builds workflows, from
-[Sanvio Factory](https://github.com/SanvioLabs/sanvio-factory). The other two are from
+Seven extensions are listed so far. `workflows` runs and builds workflows, from
+[Sanvio Factory](https://github.com/SanvioLabs/sanvio-factory). The other six are from
 [Sanvio Factory extensions](https://github.com/SanvioLabs/sanvio-factory-extensions). `projects` runs the loop on your other
 code repos, cloned under [`projects/`](projects/), with your factory's rules in every
 prompt. `azure-devops` runs it on Azure Boards and Azure Repos, signed in
 through `az login` with your organisation's own Microsoft Entra ID (*Trackers
-and code hosts*, above).
+and code hosts*, above). `discovery` shows a team where the factory could help,
+in a report with draft tickets. `review-replies` answers review comments on the
+loop's pull requests. `pqc` finds cryptography a quantum computer would break.
+`voice` lets you ask the factory what it's doing, out loud.
 [`extensions/known.json`](extensions/known.json) lists the extensions `add`
 finds by name. For any other, name its repo and folder: `add <name> --from
 https://... --path <folder>`. [SPEC-003](docs/specs/003-extensions/SPEC.md)
