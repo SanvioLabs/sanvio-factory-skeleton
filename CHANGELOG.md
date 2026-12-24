@@ -7,6 +7,16 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-24 · azure-devops is found in its new folder
+
+The `azure-devops` extension moved to `extensions/azure-devops` in its repo, and
+`extensions/known.json` now points there, so `add azure-devops` finds it by name.
+
+Files: `extensions/known.json`.
+
+**Do:** if `azure-devops` is on in your factory, change its `path` in
+`factory.json` to `extensions/azure-devops` before you next update it.
+
 ## 2026-12-24 · Ordinary sessions can be logged too
 
 `python3 scripts/sessions.py on` logs the sessions you hold with the agent
