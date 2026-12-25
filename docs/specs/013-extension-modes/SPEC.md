@@ -209,6 +209,13 @@ Affected:
 | AC-005 | *`--send`*, above | A hook with `run --send` and no mode does what it did before | unit tests |
 | AC-006 | Goals 1 and 2 | In the sandbox, real comments: a plain one and an unclear one in `warn`, where the first is sent and the second waits; then `report` | live, after a yes to the cost |
 
+AC-006, 2026-12-24, in the private sandbox, with the loop running the hook and the
+default agent. On `warn`, a plain comment was changed, pushed and answered in 22
+seconds. The next, "Not this one, the other way we talked about", came back
+`unsure` with a question, and waited. The loop looked again and started no agent.
+On `report` it listed that comment and refused to send. About $2 with the pull
+request it was tried on. `strict` and `auto` have only the unit tests.
+
 ## Forbidden Shortcuts
 
 | ID | Shortcut | Breaks |
