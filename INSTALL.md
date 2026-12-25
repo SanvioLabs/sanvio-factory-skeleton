@@ -87,13 +87,17 @@ Show them these, and run them on a yes:
 git clone https://github.com/SanvioLabs/sanvio-factory-skeleton.git <path>
 cd <path>
 gh repo create <owner>/<factory> --private
-git remote set-url origin https://github.com/<owner>/<factory>.git
+git remote rename origin upstream
+git remote add origin https://github.com/<owner>/<factory>.git
 git push -u origin main
+gh repo set-default <owner>/<factory>
 gh label create loop-ready
 gh label create loop-blocked
 ```
 
-Keep it private. Company notes and settings end up in this repo.
+Sanvio Labs' repo stays on as `upstream`, so a new version is a `git fetch` away.
+`set-default` matters: without it `gh` could read `upstream`'s issues instead of
+theirs. Keep the factory private. Company notes and settings end up in it.
 
 If the push is refused because of how `git` signs in, `gh auth setup-git` lets
 it use the GitHub CLI's sign-in. Ask first, since it changes their git settings.

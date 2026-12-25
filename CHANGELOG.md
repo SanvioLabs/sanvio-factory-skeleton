@@ -7,6 +7,21 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-25 · Set up as a private copy
+
+The README's *Set up* now creates your factory's repo as private, and says why
+it's a clone and not a fork: a fork of a public repo stays public, and your
+company notes and settings end up in your factory. Both guides keep this repo as
+the `upstream` remote, so later versions are easier to bring in, and point `gh`
+at your own repo.
+
+Files: `README.md`, `INSTALL.md`.
+
+**Do:** check that your factory's repo is private. To add `upstream` to one you
+already have: `git remote add upstream
+https://github.com/SanvioLabs/sanvio-factory-skeleton.git`, then
+`gh repo set-default <you>/<your-factory>`.
+
 ## 2026-12-25 · Start here, and a guide your agent can follow
 
 A first page for someone new, with a route for people who write code and one for

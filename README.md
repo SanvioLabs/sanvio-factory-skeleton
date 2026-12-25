@@ -30,14 +30,26 @@ New here? [Start here](docs/start-here.md) has the line to give your coding agen
 for people who don't write code. The steps by hand are below.
 
 The loop pushes branches and opens pull requests on `origin`, so your factory
-needs a GitHub repo of its own that you can push to. Create an empty one, then:
+needs a GitHub repo of its own that you can push to. Copy this one into a private
+repo you own:
 
 ```bash
 git clone https://github.com/SanvioLabs/sanvio-factory-skeleton.git my-factory && cd my-factory
-git remote set-url origin https://github.com/<you>/<your-factory>.git && git push -u origin main
+gh repo create <you>/my-factory --private
+git remote rename origin upstream
+git remote add origin https://github.com/<you>/my-factory.git
+git push -u origin main
+gh repo set-default <you>/my-factory
 gh label create loop-ready && gh label create loop-blocked
 python3 scripts/check_setup.py
 ```
+
+**Keep it private.** Your company notes and settings end up in it. That's why
+this is a clone and not a fork: on GitHub, a fork of a public repo stays public.
+
+This repo stays on as `upstream`, so a new version is a `git fetch upstream`
+away. `set-default` matters: without it `gh` could read this repo's issues, and
+open pull requests here, instead of in yours.
 
 This much works the factory's own issues. To work issues in a code repo of
 yours, turn on the `projects` extension ([Extensions](#extensions)):
