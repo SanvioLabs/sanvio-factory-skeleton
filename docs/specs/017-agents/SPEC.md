@@ -169,18 +169,24 @@ AC-003, again when a tool's major version changes.
 
 ## Results so far
 
-On 2026-12-24, on one Mac, with OpenCode 2.5.1, Copilot CLI 1.0.125 and Goose 1.63.0:
+On 2026-12-24, on one Mac, with OpenCode 2.5.1, Copilot CLI 1.0.125, Goose 1.63.0 and
+kiro-cli 3.8.2:
 
 - **AC-001** passes.
-- **AC-002** passes for all three.
-- **AC-003** in part. Each took one small ticket to a pull request with `qwen3.6:35b-coding`
-  planning, building and reviewing, and GitHub a stand-in. Copilot needed a second run, with
-  the repo's rules naming its test library.
-- The local model passed two changes that were a cent out for some prices, and tests that
-  never ran. The guide says to keep a stronger reviewer where code may leave the machine.
+- **AC-002** passes for OpenCode, Copilot and Goose, by a scripted server. One Kiro session
+  asked for the same things was refused each of them. It also started a server named in the
+  repo's `.kiro/settings/mcp.json`, whatever its agent said, so REQ-004 applies: it won't start
+  in a repo that has one. That refusal is tested with a stand-in.
+- **AC-003** passes. Each took an issue to a pull request on GitHub in the sandbox, with a
+  local model planning and reviewing: Kiro on `claude-sonnet-5.5`, OpenCode on Amazon Ergo 1.0
+  through Bedrock, Goose and Copilot on `qwen3.6:35b-coding`. All four changes were right.
+- An independent security review found three ways past the guard and one round it. All are
+  fixed, each with a test.
+- In an earlier trial the local model, as reviewer, passed two changes that were a cent out for
+  some prices, and tests that never ran. The guide says to keep a stronger reviewer where
+  code may leave the machine.
 
-Not done: anything on a hosted model, Kiro, and an issue on GitHub itself. Until Kiro has
-built one it isn't in the guide.
+Not done: Copilot on a model GitHub hosts, which our account has no seat for yet.
 
 ## Open Questions
 
