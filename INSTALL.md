@@ -135,16 +135,11 @@ On Windows, if `claude` was installed with npm, name it with its extension:
 
 ```bash
 ./factory check
-git remote get-url origin
-gh label list
 ```
 
-Show the person the first one's whole output. Then check what it doesn't: that
-`origin` is `<owner>/<factory>` and not Sanvio Labs' repo, and that both labels
-are there.
-
-`protection` fails or warns on a new repo, because nothing requires CI on `main`
-yet. If their GitHub plan offers it, they can set it now in the repo's
+Show the person its whole output. `protection` fails on a new repo, because
+nothing requires CI on `main` yet, or warns when their GitHub plan doesn't offer it
+for a private repo. If the plan offers it, they can set it now in the repo's
 **Settings > Branches**: require a pull request, and require the checks whose
 names start with `tests`. It doesn't hold up the next step. Any other `FAIL`
 does: stop, and show the fix printed under it.

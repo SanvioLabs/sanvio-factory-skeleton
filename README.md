@@ -69,8 +69,11 @@ This much works the factory's own issues. To work issues in a code repo of
 yours, turn on the `projects` extension ([Extensions](#extensions)):
 [`INSTALL.md`](INSTALL.md) has every step, for you or your agent.
 
-The labels are the ones the loop reads and writes. The setup check also asks
-for `main` to require CI before a merge; it names the setting when it's off.
+The labels are the ones the loop reads and writes. The setup check fails, with
+the fix, when `gh` is signed out, your agent's command isn't installed, `origin`
+can't be reached, lacks `main` or is still this repo, or `loop-ready` is missing.
+It also asks for `main` to require CI before a merge; it names the setting when
+it's off, and says so when your GitHub plan doesn't offer that for a private repo.
 
 The hook in [`.githooks/`](.githooks/), which stops a commit holding a credential file or key
 and runs any gates you add, is off by default; CI runs it over every file on
@@ -245,7 +248,10 @@ why.
 
 ### Stopping it
 
-`stop` ends the loop at the next step. Ctrl-C, closing the
+`stop` ends the loop at the next step: the plan, build, test run
+or review under way finishes, and nothing after it starts, so no pull request
+opens. The issue keeps its label, and the next run plans it again on the same
+branch, with every round already committed still there. Ctrl-C, closing the
 terminal or a `kill` end it at once, and the agent or test command it was
 waiting on ends with it, along with anything that started. A run that dies
 outright, from `kill -9` or a power cut, can't do that, so it records the
