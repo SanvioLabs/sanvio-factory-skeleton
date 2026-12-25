@@ -674,8 +674,8 @@ expect a conflict in every file you changed; merges after that are ordinary.
 
 ### Trying the next version early
 
-Everything merged since the last release waits on `staging` until the next
-one, and the top of its [`CHANGELOG.md`](https://github.com/SanvioLabs/sanvio-factory-skeleton/blob/staging/CHANGELOG.md)
+What's merged to `staging` goes out in the next release, which is cut from it
+a week before it ships, and the top of its [`CHANGELOG.md`](https://github.com/SanvioLabs/sanvio-factory-skeleton/blob/staging/CHANGELOG.md)
 says what's coming. To try it before it reaches `main`, merge it into a branch
 of your own in a second working copy, so your factory's `main` and the loop
 running on it stay as they are:
@@ -688,16 +688,17 @@ git merge upstream/staging
 ./factory check && python3 -m unittest discover -s tests
 ```
 
-Run the loop there on a test issue, or read the changes against your own rules
-and gates. `staging` passes CI on Linux, macOS and Windows, but it has no
+Read the changes there against your own rules and gates. The loop always
+builds from your `main`, so to watch it work on what's coming, use a throwaway
+factory instead (*No factory yet?*, below). `staging` passes CI on Linux, macOS and Windows, but it has no
 release notes and no support, and what's on it can still change before the
 release. Don't merge `try/next` into your `main`: take the release when it's
-tagged, as above. Git already has what you tried, so that merge only brings
-what changed since. Found a problem? Open an issue, and say it's on `staging`.
+tagged, as above. That merge brings the whole release, so a conflict you
+settled here comes up again there. Found a problem? Open an issue, and say it's on `staging`.
 When you're done, `git worktree remove ../my-factory-next` and
 `git branch -D try/next`.
 
-No factory yet? Start a throwaway one from `staging` instead of `main`, in a
+No factory yet, or want to watch the loop on what's coming? Start a throwaway one from `staging` instead of `main`, in a
 private repo of its own:
 
 ```bash
@@ -712,8 +713,8 @@ gh label create loop-ready && gh label create loop-blocked
 ```
 
 Open an issue there with a small change, label it `loop-ready`, and run
-`./factory run --once`. To pick up what lands on `staging` later, merge
-`upstream/staging` again. Delete the repo when you're done.
+`./factory run --once`. To pick up what lands on `staging` later, run
+`git fetch upstream` and merge `upstream/staging` again. Delete the repo when you're done.
 
 ## Support
 
