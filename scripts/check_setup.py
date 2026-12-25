@@ -168,6 +168,24 @@ def check_loop_hooks(root):
     return ("PASS", "loop hooks: every one can run", None)
 
 
+def check_modes(root):
+    """loop.json's modes are ones the extensions have (SPEC-013). None when loop.json can't be read, said above."""
+    import extension_hooks
+    import modes
+    try:
+        extension_hooks.read_settings(root)
+        extensions.manifest_at(extensions.Disk(root))
+    except extensions.Refused:
+        return None
+    try:
+        wrong = modes.problems(root)
+    except extensions.Refused as why:
+        wrong = [str(why)]
+    if wrong:
+        return ("FAIL", "modes: {}".format("; ".join(wrong)), "Set it with ./factory mode, or take it out of loop.json.")
+    return ("PASS", "modes: nothing in loop.json an extension can't keep to", None)
+
+
 def gh_api(cmd, cwd=None):
     """(exit code, stdout) for a gh command. gh writes an API error's JSON to stdout, so the code decides."""
     try:
@@ -250,6 +268,7 @@ def run(root=ROOT, which=shutil.which, protection=None, repo=None):
     repo = repo or (lambda: check_repo(root, cfg=cfg))
     results = [check_python(), check_adapters(cfg), check_tools(which, *adapter_tools(cfg)), repo(), check_hooks(root),
                check_entry(root), check_tests(root), check_sessions(root), check_extensions(root), check_loop_hooks(root),
+               check_modes(root),
                protection(base_branch(root))]
     results = [result for result in results if result]
     for status, line, fix in results:

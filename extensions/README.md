@@ -76,3 +76,29 @@ refuses until `loop.json` has it:
 **An agent never turns a hook on by itself.** It shows the person what
 `./factory hooks on <name>` prints, waits for their yes, and only then adds
 `--yes`.
+
+## Having modes
+
+If yours pushes, posts or files anything without a person, give it modes, so they
+can say how much it does alone. Name those it has, `ask` among them, with a line
+on what it does in each. The [README](../README.md) (*How much an extension does
+alone*) says what the five mean:
+
+```json
+"modes": {"ask": "Drafts the note and waits for you to post it",
+          "warn": "Posts it, but leaves it for you when a link in it is dead"}
+```
+
+Your script then keeps to the one it's in. Read it once, as it starts:
+
+```python
+import loop, modes
+settings = loop.load_config(ROOT)
+mode, was_set = modes.current(settings, "notes", ROOT)   # raises modes.Refused: then do nothing
+touched = modes.guarded(changed_paths, settings)         # those a person should see first
+```
+
+Decide with what the script can see, such as a failed test. Telling the agent
+which mode it's in isn't keeping to it. **An agent never moves a mode toward
+`auto` by itself**: it shows the person what `./factory mode` prints first, as
+with a hook.

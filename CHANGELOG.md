@@ -7,6 +7,21 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-24 · Say how much an extension may do without you
+
+`./factory mode <extension> <mode>` sets one of five: `report`, `strict`, `ask`,
+`warn` or `auto`. `ask` is the default: the work is done here, and nothing is
+pushed or posted until you say yes. `review-replies` is the first to have them.
+Changes to secrets, sign-in code, deploy files and the factory's own settings
+never go out unseen, except where you send them yourself.
+
+Files: `scripts/modes.py`, `scripts/extensions.py`, `scripts/extension_hooks.py`,
+`scripts/cli.py`, `scripts/check_setup.py`, `tests/test_modes.py`, `README.md`,
+`extensions/README.md`, `scripts/README.md`,
+`docs/specs/013-extension-modes/SPEC.md`.
+
+**Do:** nothing.
+
 ## 2026-12-24 · Turn an extension's hooks on with one command
 
 `./factory hooks on <extension>` shows what the extension would run in your loop,

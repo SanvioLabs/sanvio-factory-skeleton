@@ -1,6 +1,6 @@
 ---
 id: SPEC-013
-status: draft
+status: in-progress
 created: 2026-12-24
 updated: 2026-12-24
 owner: Pat
@@ -65,16 +65,15 @@ hook or changes a mode.
 
 ```
 $ ./factory mode
-review-replies   ask     prepares each answer and waits for you to send it
+review-replies: ask, not set. Prepares each answer and waits for you to send it
 
 $ ./factory mode review-replies warn
 review-replies, from ask to warn:
-  Sends an answer by itself, and leaves it for you when:
-    a round failed its tests, or no tests ran
-    the reviewer sent it back
-    it declined a comment, or wasn't sure what was meant
-    it changed a guarded file
-It applies to every repo this factory works. Change it? [y/N] y
+  Sends an answer by itself, but leaves it for you when a round failed its tests
+  or its review, no tests ran on a change, it declined a comment or wasn't sure
+  what was meant, or it changed a guarded file
+It applies to every repo it works in.
+Change it? [y/N] y
 review-replies is on warn from its next run.
 ```
 
@@ -112,7 +111,8 @@ the factory's own controls (`loop.json`, `factory.json`, `.githooks/`,
 `.claude/`). `"guarded": ["billing/**"]` in `loop.json` adds to the list. Nothing
 takes away from it.
 
-It goes by a file's path. A secret in an ordinary file isn't caught.
+It goes by a file's path. A secret in an ordinary file isn't caught, and a file
+with an innocent name can still matter.
 
 ### `review-replies`, mode by mode
 
@@ -126,13 +126,15 @@ It goes by a file's path. A secret in an ordinary file isn't caught.
 
 - **Stop rules for `warn`:** a round's tests failed, or none ran; the reviewer
   said FIX in any round; a comment was `declined`; the agent said `unsure`, a new
-  answer it can give; a guarded file changed; or there are more comments than one
+  answer it can give, whose reply is its question; a guarded file changed; or there are more comments than one
   read holds. Each is something the script sees, not a model's opinion of itself.
 - **`strict`** needs `"strict_agent"` in `loop.json`, a command for a second
   reviewer on another model, and stops without it.
 - **The hook** SPEC-012 offers becomes `run`, not `run --send`, so the mode
   decides. In `ask`, the loop then prepares answers and leaves them for a person.
   In `strict` it only lists them, since nobody is at the terminal.
+- **What it gave up on** is left until someone comments or pushes again. Without
+  that, a hook would pay for the same answer each time the loop looks for work.
 - **`--send`** goes on working where no mode is set, so a hook someone added by
   hand is unchanged. Where one is set, the mode decides: in `report`, `strict` and
   `ask`, `--send` is refused.
@@ -178,6 +180,7 @@ Affected:
 | REQ-003 | Event-Driven | When `mode` runs with no arguments, it shall list each extension that has modes, the one it's in, and that mode's line. |
 | REQ-004 | Event-Driven | When a person moves an extension toward `auto`, it shall show the new mode's line and ask, and change `loop.json` only after a yes. `--yes` gives it ahead of time, except when leaving `strict`, which takes a yes typed at a terminal. |
 | REQ-005 | Ubiquitous | It shall keep every other setting in `loop.json` as it was. |
+| REQ-014 | Unwanted | If an update no longer has the mode a person set, then `update` shall refuse and say so: the script would stop, or take no notice of it. |
 | REQ-006 | Event-Driven | When `remove` takes an extension out, it shall take its mode out of `loop.json` too, so adding it again starts at `ask`. |
 
 ### Keeping to it
@@ -188,18 +191,21 @@ Affected:
 | REQ-008 | Unwanted | If the mode can't be read, is misspelled, or isn't one the extension has, then the script shall stop, say so, and do nothing. |
 | REQ-009 | Unwanted | If any stop rule holds in `warn`, then nothing shall be pushed or posted for that pull request, and `list` and `show` shall give the reason. |
 | REQ-010 | State-Driven | While in `strict`, each step shall wait for a yes typed at a terminal. `--yes` is refused, and with no terminal it lists what waits and exits 0. |
-| REQ-011 | State-Driven | While in `strict`, both reviewers shall pass the work, and a change to a guarded file shall be thrown away with the reason logged. |
-| REQ-012 | Ubiquitous | Each run shall log the mode it's in, and each stop shall log the rule that caused it. |
+| REQ-011 | State-Driven | While in `strict`, both reviewers shall pass the work, the second being another command than the first, and a change to a guarded file shall be thrown away with the reason logged. |
+| REQ-012 | Ubiquitous | Work on a pull request shall log the mode it's done in, and each stop shall log the rule that caused it. |
+| REQ-015 | State-Driven | While in `auto`, an answer that changes a guarded file shall be thrown away with the reason logged, and nothing pushed or posted for that pull request. |
+| REQ-016 | Unwanted | If a run with no number finds nothing new since it last gave up on a pull request or prepared an answer to it, then it shall start no agent for it. |
 | REQ-013 | Event-Driven | When `check` runs, it shall report as FAIL a mode for an extension that isn't on or doesn't have it. |
 
 ## Acceptance Criteria
 
 | ID | Covers | Check | Method |
 |---|---|---|---|
-| AC-001 | REQ-001 to REQ-006 | Each refusal changes nothing; each move up and down, with a yes, a no and no terminal; `remove` then `add` | unit tests |
+| AC-001 | REQ-001 to REQ-006, REQ-013, REQ-014 | Each refusal changes nothing; each move up and down, with a yes, a no and no terminal; `remove` then `add` | unit tests |
 | AC-002 | REQ-007, REQ-008 | A `loop.json` in the repo being worked can't change the mode; each bad value stops the script | unit tests |
 | AC-003 | REQ-009 | Each stop rule by itself, with a stand-in agent: nothing leaves, and the reason shows. With none, it's sent | unit tests |
-| AC-004 | REQ-010, REQ-011 | No terminal, `--yes`, each reviewer failing alone, a guarded file | unit tests |
+| AC-004 | REQ-010, REQ-011, REQ-015 | No terminal, `--yes`, each reviewer failing alone, a guarded file | unit tests |
+| AC-007 | REQ-016 | The hook run twice over the same comments, given up on and prepared | unit tests, in the extension's January fix |
 | AC-005 | *`--send`*, above | A hook with `run --send` and no mode does what it did before | unit tests |
 | AC-006 | Goals 1 and 2 | In the sandbox, real comments: a plain one and an unclear one in `warn`, where the first is sent and the second waits; then `report` | live, after a yes to the cost |
 
@@ -260,14 +266,12 @@ in REQ-012 gives that over time.
 
 ## Open Questions
 
-Settled by Pat, 2026-12-24: the five modes, `ask` as the default, and shipping
-with SPEC-012 in `2027.02`.
+All answered by Pat, 2026-12-24, with the five modes, `ask` as the default, and
+shipping with SPEC-012 in `2027.02`:
 
-- [ ] Q1. Does the first version give modes to `review-replies` only? Recommended:
-  yes. It's the only extension that pushes or posts by itself.
-- [ ] Q2. What does `auto` do with a change to a guarded file? Recommended: throw
-  it away and log it. A pushed workflow file can run in CI, with the repo's
-  secrets, before a person sees it. The other choice is to send it, as today.
-- [ ] Q3. Does `strict` need a second model? Recommended: yes, and it stops until
-  `strict_agent` is set. The other choice is a second session of the same model,
-  which needs no setup and shares the first one's blind spots.
+- [x] Q1. The first version gives modes to `review-replies` only. It's the only
+  extension that pushes or posts by itself.
+- [x] Q2. In `auto`, a change to a guarded file is thrown away and logged. A pushed
+  workflow file can run in CI, with the repo's secrets, before a person sees it.
+- [x] Q3. `strict` needs a second model, and stops until `strict_agent` names one.
+  The script can tell that the two commands differ, not that the models do.

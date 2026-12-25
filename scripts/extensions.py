@@ -39,7 +39,7 @@ MANIFEST = "factory.json"
 ALLOWED = ("agents", "docs", "examples", "gates", "scripts", "skills", "steering", "tests")
 # Core files inside those folders, which no extension may write: the loop, the checks, this script, the folder
 # READMEs an extension adds rows to, and core's own tests.
-CORE = {"scripts/extension_hooks.py", "tests/test_extension_hooks.py", "scripts/loop.py", "scripts/cli.py", "tests/test_cli.py", "scripts/make_extension.py",
+CORE = {"scripts/modes.py", "tests/test_modes.py", "scripts/extension_hooks.py", "tests/test_extension_hooks.py", "scripts/loop.py", "scripts/cli.py", "tests/test_cli.py", "scripts/make_extension.py",
         "tests/test_make_extension.py", "scripts/logs.py", "scripts/sessions.py", "scripts/hooks.py", "scripts/export.py", "scripts/check_setup.py",
         "scripts/extensions.py", "scripts/gateway.py", "scripts/adapters/__init__.py", "scripts/adapters/repo/__init__.py",
         "scripts/adapters/repo/github.py",
@@ -94,6 +94,7 @@ def read_manifest(text):
             check_commands(entry.get("commands", {}), entry["files"], taken)
             taken.update(dict.fromkeys(entry.get("commands", {}), name))
             check_hooks(entry.get("hooks", {}), entry["files"])
+            check_modes(entry.get("modes", {}))
         except Refused as why:
             raise Refused("{}: extension {}: {}".format(MANIFEST, name, why))
     return manifest
@@ -145,17 +146,25 @@ def check_hooks(offered, files):
         extension_hooks.check_offered(offered, files)
 
 
+def check_modes(offered):
+    """Refused unless the modes an extension has are sound (SPEC-013)."""
+    if offered != {}:
+        import modes  # here, not above: it needs this file, and few extensions have any
+        modes.check_offered(offered)
+
+
 def others_commands(manifest, name):
     return {command: other for other, entry in manifest["extensions"].items() if other != name
             for command in entry.get("commands", {})}
 
 
 def with_commands(entry, extension):
-    """entry with extension's commands and the hooks it offers, or with no such key when it has none, so factory.json
-    stays as it was."""
-    entry.pop("hooks", None)
-    if extension.get("hooks"):
-        entry["hooks"] = json.loads(json.dumps(extension["hooks"]))
+    """entry with extension's commands, the hooks it offers and its modes, or with no such key when it has none, so
+    factory.json stays as it was."""
+    for key in ("hooks", "modes"):
+        entry.pop(key, None)
+        if extension.get(key):
+            entry[key] = json.loads(json.dumps(extension[key]))
     entry.pop("commands", None)
     if extension.get("commands"):
         entry["commands"] = {c: {"script": w["script"], "help": w["help"]} for c, w in extension["commands"].items()}
@@ -354,6 +363,7 @@ def plan_add(manifest, extension, source, files, tree, packs=()):
     check_rows(extension, tree, writes)
     check_commands(extension.get("commands", {}), writes, others_commands(manifest, name))
     check_hooks(extension.get("hooks", {}), writes)
+    check_modes(extension.get("modes", {}))
     recorded_packs = []
     into = pack_folders(extension)
     for pack in packs:
@@ -400,6 +410,7 @@ def plan_update(manifest, extension, source, files, tree):
     check_rows(extension, tree, writes)
     check_commands(extension.get("commands", {}), wanted, others_commands(manifest, name))
     check_hooks(extension.get("hooks", {}), wanted)
+    check_modes(extension.get("modes", {}))
     rows_remove = {t: [r for r in rows if r not in extension["rows"].get(t, [])] for t, rows in entry["rows"].items()}
     rows_add = {t: [r for r in rows if r not in entry["rows"].get(t, [])] for t, rows in extension["rows"].items()}
     after = json.loads(json.dumps(manifest))
@@ -726,6 +737,8 @@ def land(root, op, name, make_plan, describe, dry_run=False, out=print):
 
 
 def pr_body(op, name, plan, source=None, moved_from=None, before=None):
+    """The pull request's text. before is the extension's factory.json entry until now, for an update."""
+    before = before or {}
     lines = []
     if source is not None:
         lines += ["From {} (`{}`) at `{}`.".format(source["repo"], source.get("path", ""), source["commit"]), ""]
@@ -744,9 +757,13 @@ def pr_body(op, name, plan, source=None, moved_from=None, before=None):
         lines += ["**Commands:**"] + ["- `./factory {}`: {} (`{}`)".format(c, w["help"], w["script"])
                                       for c, w in sorted(commands.items())] + [""]
     offered = plan.manifest["extensions"].get(name, {}).get("hooks", {})
-    if op != "remove" and (offered or before):
+    if op != "remove" and (offered or before.get("hooks")):
         import extension_hooks
-        lines += extension_hooks.offers(name, offered, before)
+        lines += extension_hooks.offers(name, offered, before.get("hooks"))
+    has = plan.manifest["extensions"].get(name, {}).get("modes", {})
+    if op != "remove" and has:
+        import modes
+        lines += modes.offers(name, has, before.get("modes"))
     if plan.setup:
         lines += ["**After merging:**"] + ["- " + step for step in plan.setup] + [""]
     return "\n".join(lines)
@@ -839,25 +856,33 @@ def update(root, name, ref=None, dry_run=False, allow_file=None, out=print):
 
         def make(tree):
             plan = plan_update(manifest_at(tree), extension, source, files, tree)
-            now = plan.manifest["extensions"][name]["files"]
+            now = plan.manifest["extensions"][name]
             import extension_hooks
-            extension_hooks.before_update(root, name, [to for to in entry["files"] if to not in now])
+            import modes
+            extension_hooks.before_update(root, name, [to for to in entry["files"] if to not in now["files"]])
+            modes.before_update(root, name, now.get("modes", {}))
             return plan
 
         def describe(plan):
-            return ("Update the {} extension".format(name), pr_body("update", name, plan, source, moved_from, entry.get("hooks")),
+            return ("Update the {} extension".format(name), pr_body("update", name, plan, source, moved_from, entry),
                     changelog_entry("update", name, plan, extension, source))
         return land(root, "update", name, make, describe, dry_run, out)
 
 
 def remove(root, name, drop_adapted=False, dry_run=False, out=print):
-    """Take an extension out, its hooks first (SPEC-012 REQ-010): once its pull request merges, one left on would fail."""
+    """Take an extension out, its hooks first (SPEC-012 REQ-010): once its pull request merges, one left on would fail.
+    Its mode goes too, so adding it again starts at ask."""
     import extension_hooks
+    import modes
     tree = Disk(root)
-    taken = []
+    taken, mode = [], None
     if name in manifest_at(tree)["extensions"]:
         plan_remove(manifest_at(tree), name, tree, drop_adapted)  # so what it refuses, it refuses before any hook goes
         taken = extension_hooks.before_removal(root, name, dry_run, out)
+        mode = modes.with_mode(root, name, None, dry_run)
+    undone = " and ".join((["its hooks are off"] if taken else []) + (["its mode, {}, isn't set".format(mode)] if mode else []))
+    back = " and ".join((["./factory hooks on " + name] if taken else []) + (
+        ["./factory mode {} {}".format(name, mode)] if mode else []))
 
     def make(tree):
         return plan_remove(manifest_at(tree), name, tree, drop_adapted)
@@ -868,11 +893,11 @@ def remove(root, name, drop_adapted=False, dry_run=False, out=print):
     try:
         plan = land(root, "remove", name, make, describe, dry_run, out)
     except Refused as why:
-        if taken and not dry_run:
-            raise Partly("{}. Its hooks are off. To have them back: ./factory hooks on {}".format(str(why).rstrip("."), name))
+        if undone and not dry_run:
+            raise Partly("{}. {}. To have that back: {}".format(str(why).rstrip("."), undone[0].upper() + undone[1:], back))
         raise
-    if taken and not dry_run:
-        out("Its hooks are off already. If you don't merge that, ./factory hooks on {} brings them back".format(name))
+    if undone and not dry_run:
+        out("{} already. If you don't merge that, put it back with {}".format(undone[0].upper() + undone[1:], back))
     return plan
 
 
