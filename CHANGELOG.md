@@ -7,6 +7,16 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-24 · One more extension by name: findings
+
+`./factory add findings` brings a way to work down a scanner's report, for
+technical debt or security. It drafts a few tickets for the loop, and can scan
+again before a fix's pull request opens.
+
+Files: `extensions/known.json`, `README.md`.
+
+**Do:** nothing.
+
 ## 2026-12-24 · Make an extension of your own: new and try
 
 `./factory new hello` makes an extension's starter files, and `./factory try
