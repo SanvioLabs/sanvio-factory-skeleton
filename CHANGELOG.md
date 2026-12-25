@@ -7,6 +7,19 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-24 · README corrections
+
+`./factory run` waits for more issues rather than stopping when none are
+ready, CI runs on pull requests and on pushes to `main` and `staging`, and a
+`during` hook without `every` has no time limit. The `loop.json` table now
+lists `ready_label`, `blocked_label`, `poll_seconds` and `worktree_dir`, and
+the hook event's `v` key is named. Cross-references are links, so they work
+on the docs site too.
+
+Files: `README.md`.
+
+**Do:** nothing.
+
 ## 2026-12-24 · Try the next version before it's released
 
 README.md, *Updates*, now has *Trying the next version early*: merge `staging`
