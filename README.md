@@ -2,7 +2,7 @@
 
 Built and maintained by [Sanvio Labs](https://sanviolabs.com).
 
-Issues in, reviewed pull requests out. You label an issue
+Ideas in, product out. You label an issue
 `loop-ready`. An agent plans it, a second agent builds it in a checkout of its
 own, the loop runs your tests itself, a third agent that never edits reviews
 the diff, and a pull request comes out for you to decide on. It never merges.
