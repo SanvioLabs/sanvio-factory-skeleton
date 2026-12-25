@@ -1,6 +1,6 @@
 ---
 id: SPEC-016
-status: draft
+status: ready
 created: 2026-12-24
 updated: 2026-12-24
 owner: Pat
@@ -18,8 +18,8 @@ Question below is resolved. A person sets it.
 
 An extension, `aws-well-architected-review`, reads a repo's infrastructure code
 against the six pillars of the AWS Well-Architected Framework, asks a person what
-code can't show, and writes a report with a few draft tickets. AWS's own automated
-review can be added, for those whose support plan includes it.
+code can't show, and writes a report with a few draft tickets. It can also start
+AWS's own automated review, for those whose support plan includes it.
 
 ## Problem
 
@@ -132,6 +132,7 @@ Affected:
 | AC-001 | REQ-001 to REQ-006 | Each way a report can fail `check`, and one that passes | unit tests |
 | AC-002 | REQ-007, REQ-008 | A stand-in `aws` command: refusals, a result, a failure, a timeout, and a state file in the folder | unit tests |
 | AC-003 | Goals 1 to 3 | A made-up Terraform project with ten known weaknesses, across the pillars: how many it finds, and how many it makes up | live, after a yes to the cost |
+| AC-005 | REQ-007 | The same made-up project through AWS's own review, in an account whose support plan has it, with the time and the bill | live, after a yes to the cost |
 | AC-004 | US-001 | Someone who runs a real AWS system reads its report and marks what's wrong | a person |
 
 ## Forbidden Shortcuts
@@ -194,8 +195,13 @@ AC-003, and again when the skill or the question list changes.
 
 ## Open Questions
 
-- [ ] Q1. Is AWS's own review in the first version? Recommended: no. The review
-  works without an AWS account, and AWS's needs a support plan many teams don't
-  have. It comes second, as its own change.
-- [ ] Q2. May the extension quote AWS's text? Recommended: not until someone has
-  read the licence. IDs, links and our own words do the job.
+Answered by Pat, 2026-12-24:
+
+- [x] Q1. AWS's own review is in the first version. It stays optional: everything
+  else works without an AWS account.
+- [x] Q3. It's built second, after SPEC-014.
+
+Taken as recommended, and Pat can change it:
+
+- [x] Q2. The extension quotes none of AWS's text until someone has read the
+  licence. IDs, links and our own words do the job.

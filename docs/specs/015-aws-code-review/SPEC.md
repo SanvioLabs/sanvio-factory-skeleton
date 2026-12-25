@@ -1,6 +1,6 @@
 ---
 id: SPEC-015
-status: draft
+status: ready
 created: 2026-12-24
 updated: 2026-12-24
 owner: Pat
@@ -202,8 +202,13 @@ which the skeleton doesn't have, so they stay there.
 
 ## Open Questions
 
-- [ ] Q1. May it start scans in AWS at all? Recommended: yes, off by default and
-  with the customer's own sign-in. The other choice is files only, as Sanvio
-  Factory does today. Files come first either way.
-- [ ] Q2. Does the live test run in Sanvio's own AWS account? Recommended: yes, on
-  made-up code, with a cap of one task hour.
+Answered by Pat, 2026-12-24:
+
+- [x] Q1. It may start scans in AWS, off by default and with the customer's own
+  sign-in. Files come first.
+- [x] Q3. It's built third, after SPEC-014 and SPEC-016.
+
+Taken as recommended, and Pat can change it:
+
+- [x] Q2. The live test runs in Sanvio's own AWS account, on made-up code, with a
+  cap of one task hour. It still needs a yes to the cost.

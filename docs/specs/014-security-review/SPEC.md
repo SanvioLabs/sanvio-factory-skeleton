@@ -1,6 +1,6 @@
 ---
 id: SPEC-014
-status: draft
+status: ready
 created: 2026-12-24
 updated: 2026-12-24
 owner: Pat
@@ -66,7 +66,8 @@ finding. `findings` (SPEC-010) can move to `fix` later: it blocks today.
 ### The review
 
 `security.py check` does nothing unless the round's tests and review passed, so
-it's paid for once in most issues. Then it starts a fresh agent, which can't
+it's paid for once in most issues. It also does nothing when only `.md` files
+changed. Then it starts a fresh agent, which can't
 edit, with [Sanvio Factory's security
 reviewer](https://github.com/SanvioLabs/sanvio-factory/blob/main/agents/security-reviewer.md)
 as its instructions and the change to read. The reviewer must give an attack path
@@ -181,9 +182,12 @@ AC-003, and again when the reviewer's instructions or its model change.
 
 ## Open Questions
 
-- [ ] Q1. When it finds something, does the builder get to fix it? Recommended:
-  yes, with the issue blocking after `max_rounds`. The other choice is to block
-  right away, which needs no change to the loop.
-- [ ] Q2. Does it read every change, or only those that touch code? Recommended:
-  every change that isn't only `.md` files. A list of "risky" folders would miss
-  the hole nobody expected.
+Answered by Pat, 2026-12-24:
+
+- [x] Q1. The builder gets to fix what it finds, and the issue blocks after
+  `max_rounds`.
+
+Taken as recommended, and Pat can change it:
+
+- [x] Q2. It reads every change that isn't only `.md` files. A list of "risky"
+  folders would miss the hole nobody expected.
