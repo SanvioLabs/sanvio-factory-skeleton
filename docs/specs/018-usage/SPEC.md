@@ -83,8 +83,8 @@ the reader takes them out. Without that, cached tokens are priced at the full ra
 ### Who reads what
 
 - **Claude Code and Codex** are read by the loop itself, since they're the two it
-  supports. For Codex it adds `--json`, as it already adds `--output-format json`
-  for Claude, and finds the model in the session file whose ID Codex printed.
+  supports. Codex prints its session's ID on stderr, and the session file with that
+  ID holds the model and the tokens. Its command and its reply stay as they were.
 - **Every other agent** goes through the `agents` extension (SPEC-017), which
   already ends its output with a result line. That line gains the same fields.
 - An agent that gives nothing leaves a record with nulls, so it's counted.

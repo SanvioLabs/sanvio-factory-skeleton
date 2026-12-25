@@ -45,6 +45,7 @@ import hooks as hook_runner  # noqa: E402 (beside this file, however this one wa
 from hooks import end_group, on_windows, own_group  # noqa: E402
 import logs  # noqa: E402 (the log's levels)
 import adapters  # noqa: E402 (the tracker and code host, SPEC-008; beside this file too)
+import usage_records  # noqa: E402 (what each agent session used, SPEC-018)
 
 DEFAULTS = {
     # The command that starts an agent session. The prompt arrives on stdin.
@@ -86,6 +87,7 @@ DEFAULTS = {
 }
 
 VERDICT = re.compile(r"^\s*VERDICT:\s*(PASS|FIX)\s*$", re.I | re.M)
+AGENT_STEPS = {"SHAPE": "plan", "BUILD": "build", "VALIDATE": "review"}  # what the agent of each step does, in usage.jsonl
 OUTPUT_CAP = 100_000
 # Where a hook can go: before, beside or after each of these, and post:pr, once a pull request is merged or closed.
 HOOK_STEPS = ("loop", "discover", "issue", "shape", "build", "validate", "scale")
@@ -468,6 +470,9 @@ class Loop:
         self.current = None  # the issue whose agents are running, so their cost is charged to it
         self.spent = {}  # dollars each issue's agents reported this run
         self.costless = set()  # issues already told that an agent reported no cost
+        self.unread = set()  # (issue, warning) pairs already logged about usage.jsonl
+        self.cut_short = ("", "")  # what an agent that timed out had printed, for its usage record alone
+        self.repo = None  # repo_name(), once an agent has run
         self.kept = set()  # (issue, why) tidy() has already said it kept, so it says each once a run
         self.said = set()  # (issue, text) once() has logged this run
         self.repo = None  # owner/repo, read once a hook needs it
@@ -619,7 +624,7 @@ class Loop:
             out, err = proc.communicate(stdin, timeout=timeout)
         except subprocess.TimeoutExpired:
             end_group(proc.pid)
-            proc.communicate()
+            self.cut_short = proc.communicate()
             said = "timed out after {}s".format(timeout)
             self.debug("{} timed out after {}s".format(name, timeout), self.current)
             return (124, "", said) if apart else (124, said)
@@ -668,12 +673,16 @@ class Loop:
         What it said is its stdout. Its stderr goes to .loop/issue-N/<which>.stderr.txt, since codex exec, for
         one, prints its whole session there, the prompt included; only an agent that fails, or says nothing on
         stdout, has its stderr in what it said too, so the reason it failed is seen. What it reports it cost is added to the current issue's spend. Under a budget, the first agent of an
-        issue that reports no cost gets one BUDGET line, since the budget can't see what it spent.
+        issue that reports no cost gets one BUDGET line, since the budget can't see what it spent. What it used goes
+        to usage.jsonl.
         """
         cmd = with_json(split_command(self.cfg[which]))
+        began, self.cut_short = time.monotonic(), ("", "")
         code, out, err = self.sh(cmd, cwd=cwd, stdin=self.preamble + prompt, timeout=self.cfg["agent_timeout"], which=which,
                                  apart=True)
         number = self.current
+        if code != 127:  # the command wasn't found, so no session ran
+            self.record_usage(cmd, out, err, code, time.monotonic() - began)
         if number is not None and err.strip():
             (self.dir / "issue-{}".format(number) / "{}.stderr.txt".format(which)).write_text(err, encoding="utf-8")
         if code != 0 or not out.strip():
@@ -686,6 +695,20 @@ class Loop:
             self.costless.add(number)
             self.log("BUDGET", "{} reported no cost, so max_issue_cost_usd can't see its spend".format(which), number)
         return code, said
+
+    def record_usage(self, cmd, out, err, code, seconds):
+        """One line for each model the session used, in usage.jsonl. Each warning is logged once an issue."""
+        if self.repo is None:
+            self.repo = self.repo_name()
+        number = self.current
+        row = self.row(number) or {}
+        printed = self.cut_short if code == 124 and any(self.cut_short) else (out, err)
+        why = usage_records.keep(self.dir, cmd, printed[0] or "", printed[1] or "", repo=self.repo, issue=number,
+                                 round=row.get("round") or None, step=AGENT_STEPS.get(row.get("step")),
+                                 seconds=round(seconds, 1), ok=code == 0)
+        if why and (number, why) not in self.unread:
+            self.unread.add((number, why))
+            self.log("WARN", why, number)
 
     def tested(self):
         """Whether the loop runs tests: test_command set to something other than blanks."""
@@ -1180,6 +1203,9 @@ class Loop:
         """run()'s work, with the lock held and signals set to end the loop the way Ctrl-C does."""
         (self.dir / "STOP").unlink(missing_ok=True)  # no other loop holds the lock, so an old stop is stale
         self.recover()
+        why = usage_records.prune(self.dir)
+        if why:
+            self.log("WARN", why)
         self.save_status(running=True, pid=os.getpid())
         if dry_run:
             for hook in own_hooks(self.cfg):

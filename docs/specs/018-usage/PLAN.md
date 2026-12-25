@@ -39,7 +39,7 @@ The core gains a record and one seam. Prices and reports stay in the extension.
 
 | File | Change |
 |---|---|
-| `scripts/loop.py` | `agent()` takes the step and round, and writes the records; `with_json()` adds `--json` for Codex; the budget asks the seam; `sh()` keeps what a timed-out agent printed |
+| `scripts/loop.py` | `agent()` writes the records; the budget asks the seam; `sh()` keeps what a timed-out agent printed |
 | `scripts/adapters/__init__.py` | The `cost` kind |
 | `scripts/check_setup.py` | WARN when a limit is set, an agent reports no dollars and `cost` isn't set |
 | `README.md`, `scripts/README.md`, `CHANGELOG.md` | The record, the setting and the limit |
@@ -96,8 +96,8 @@ and the records stay, unread, until they're pruned.
 
 | Risk | Handling |
 |---|---|
-| Codex's `--json` changes what the loop reads as its reply | The reply is the last `agent_message` item. Tested against saved output, then a paid run before it ships |
-| Someone's `agent` command already prints JSON or wraps Codex | Only a command whose program is `codex`, running `exec`, without `--json`, is changed |
+| Codex stops printing its session's ID on stderr, or a command wraps it or adds `--json`, which leaves the ID out | A record of nulls and one warning for the issue. A paid run confirms the ID before this ships |
+| Codex keeps a helper agent's tokens in a file of its own | Checked in the paid run. Until then the guide says they may be missing |
 | Claude's session file format changes | Marked unread and counted in the report, never guessed |
 | Prices go stale | The date is on every estimate, with a warning after 60 days |
 | A long-context or batch rate makes an estimate wrong | The list holds standard rates, and the guide says what they leave out |

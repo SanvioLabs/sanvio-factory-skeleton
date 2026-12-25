@@ -13,22 +13,26 @@ Test first in every task.
 
 ## Phase 1: The record (this repo)
 
-- [ ] T001 `usage_records.py` reads Claude's result into a record for each model, with nulls for a truncated, empty or unknown result
+- [x] T001 `usage_records.py` reads Claude's result into a record for each model, with nulls for a truncated, empty or unknown result
   - Requirements: REQ-001, REQ-003, SEC-001, AC-001
   - Depends on: None
   - Verification: `python3 -m unittest tests.test_usage_records -k claude`
-- [ ] T002 The same for Codex: `--json`, its reply, and the model and totals from its session file, with cached tokens taken out of `input`
+  - Evidence: 2026-12-25, Claude: 4 tests OK
+- [x] T002 The same for Codex: the model and totals from the session file whose ID it printed, with cached tokens taken out of `input`
   - Requirements: REQ-001, REQ-002, SEC-003, AC-001, AC-002
   - Depends on: T001
   - Verification: `python3 -m unittest tests.test_usage_records -k codex`
-- [ ] T003 The loop appends a record for every plan, build and review, a failed or timed-out one included
+  - Evidence: 2026-12-25, Codex: 6 tests OK, on made-up session files in the shape real ones have. No paid Codex run yet: T016
+- [x] T003 The loop appends a record for every plan, build and review, a failed or timed-out one included
   - Requirements: REQ-001, REQ-003
   - Depends on: T002
-  - Verification: `python3 -m unittest tests.test_loop -k usage`
-- [ ] T004 A project's records name its repo and are found from the factory; records are pruned after 90 days unless held
+  - Verification: `python3 -m unittest tests.test_usage_records.InTheLoop`
+  - Evidence: 2026-12-25, InTheLoop: 6 tests OK. Fifteen deliberate breaks across T001 to T004 were each caught
+- [x] T004 A project's records name its repo and are found from the factory; records are pruned after 90 days unless held
   - Requirements: REQ-007, REQ-008
   - Depends on: T003
   - Verification: `python3 -m unittest tests.test_usage_records -k keep`
+  - Evidence: 2026-12-25, Keep: 5 tests OK. A project's state folder is the loop's own, so its records name its repo; one report over both is T006
 
 ## Phase 2: Prices and the report (extensions repo)
 

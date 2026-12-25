@@ -7,6 +7,22 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-25 · The loop records the tokens each agent used
+
+Every plan, build and review now leaves a line in `.loop/usage.jsonl`: the model,
+its tokens in, cached and out, the dollars when the agent gives them, and the issue
+and step it was for. It works for Claude Code and Codex, whose tokens the loop
+couldn't see before. A session that fails or times out is counted too, as far as it
+can be read. It holds no prompt or reply, git ignores it, and lines are
+dropped after 90 days. The spending limit works as it did: turning Codex's tokens
+into an estimate comes with the `usage` extension.
+
+Files: `scripts/usage_records.py`, `scripts/loop.py`, `scripts/extensions.py`,
+`README.md`, `scripts/README.md`, `docs/specs/018-usage/`,
+`tests/test_usage_records.py`.
+
+**Do:** nothing.
+
 ## 2026-12-25 · Get me started, whether or not you write code
 
 Say "get me started" and the new `orientation` skill asks what you'd like to hand

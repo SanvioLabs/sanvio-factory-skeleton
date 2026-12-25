@@ -425,6 +425,20 @@ it waits, so one made while no loop runs is recorded at the next run. To count
 issues, count the `post:issue` records. A URL must be `https`, or `http` to
 `127.0.0.1` or `localhost`. A send that fails isn't tried again.
 
+### What each session used
+
+When an agent session ends, a failed or timed-out one included, the loop adds a
+line to `.loop/usage.jsonl` for each model it used: tokens in, read from the
+cache, written to it and out, the dollars when the agent gives them, and which
+issue, round and step it was for. `null` means the agent didn't say. No prompt,
+reply, path or command goes in, and nothing sends the file anywhere.
+
+Claude Code's numbers come from its own result, and Codex's from the session file
+it keeps on your machine, opened only for the session the loop just ran. Any other
+agent leaves a line of `null`s. Lines are dropped after 90 days, or
+`SANVIO_KEEP_DAYS`, and none while `SANVIO_HOLD` is `on`. A project's are in
+`.loop/projects/<name>/`.
+
 ### Trackers and code hosts
 
 The loop never calls GitHub itself. It asks a
