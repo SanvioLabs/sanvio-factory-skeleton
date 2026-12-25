@@ -68,7 +68,9 @@ this extension. One that reviews something else gets its own, named the same way
 | `./factory aws-code-review due` | Accepted findings whose date to look again has passed |
 
 `--check` on the first two writes nothing and exits 1 on a difference. An example
-workflow runs it on each pull request.
+workflow runs it on the repo's `main`, after each merge and once a week. Not on pull
+requests: it needs a key that reads the factory, and a branch could change the workflow to
+take it.
 
 The rules move with it, in `steering/review-rules.json`, since an extension can't
 write at the root. Accepted findings go in a file of the team's own,
@@ -99,8 +101,8 @@ of changes. High and critical findings go back to the builder, by SPEC-014's
 It refuses a code review that writes fixes itself (others could read them), that tries
 each attack out (hours), or that reads anything but one file in that bucket. It never
 replaces a file it finds there. A run that's killed can't clean up, so the next one does,
-from a note kept before the upload. When `security-review` has just sent the same
-commit back, it doesn't scan.
+from a note kept before the upload. When `security-review` has sent the same commit back,
+it doesn't scan, and that's never a pass.
 
 **It sends the repo's code to AWS**, into the customer's own account. `hooks on`
 says so before it asks.
@@ -140,7 +142,7 @@ Affected:
 | REQ-006 | Ubiquitous | It shall sign in only through the named AWS profile, by the `aws` command, and never read, print or store a credential. |
 | REQ-007 | Ubiquitous | It shall refuse to start without `max_task_hours`, and shall not start a scan in a code review whose cap is missing or higher. |
 | REQ-008 | Unwanted | If the scan can't start, fails or runs out of time, then the issue shall block and say the scan didn't run. |
-| REQ-009 | Unwanted | If a file git ignores, or one the pre-commit hook would refuse, is in the checkout, then it shall not be uploaded. Where the change itself touches a file with a key in it, nothing shall be uploaded and the issue shall block. |
+| REQ-009 | Unwanted | If a file git ignores, or one the pre-commit hook would refuse, is in the checkout, then it shall not be uploaded. Where the change itself touches such a file, other than to delete it, nothing shall be uploaded and the issue shall block. |
 | REQ-010 | Event-Driven | When a scan is over, however it ended, it shall delete what it uploaded, and say so if it couldn't. |
 
 ## Acceptance Criteria
