@@ -67,7 +67,7 @@ finding. `findings` (SPEC-010) can move to `fix` later: it blocks today.
 
 `security.py check` does nothing unless the round's tests and review passed, so
 it's paid for once in most issues. It also does nothing when only `.md` files
-changed. Then it starts a fresh agent, which can't
+changed, unless an agent follows them, such as `AGENTS.md` or a skill. Then it starts a fresh agent, which can't
 edit, with [Sanvio Factory's security
 reviewer](https://github.com/SanvioLabs/sanvio-factory/blob/main/agents/security-reviewer.md)
 as its instructions and the change to read. The reviewer must give an attack path
@@ -115,9 +115,9 @@ Affected:
 | REQ-004 | State-Driven | While a round's tests or review have failed, `check` shall start no agent and exit 0. |
 | REQ-005 | Event-Driven | When both have passed, `check` shall run the security reviewer on the change, and exit 0 on READY and 3 on NOT-READY with its Critical and High findings. |
 | REQ-006 | Unwanted | If the agent fails, runs out of time or gives no verdict, then `check` shall exit 1. |
-| REQ-007 | Ubiquitous | An edit the reviewer makes shall be thrown away, and its cost shall be written in the issue's folder. |
+| REQ-007 | Ubiquitous | An edit the reviewer makes shall be thrown away, and its cost shall be written in the issue's folder. It shall work in a copy where the files an agent takes instructions from are as they were before the change. |
 | REQ-008 | Ubiquitous | The full report shall stay on this machine, in the issue's folder. Nothing it says is posted. |
-| REQ-009 | Event-Driven | When `evals security` runs, it shall give each case the reviewer's instructions and compare its verdict, and the line it names, with the right answer. |
+| REQ-009 | Event-Driven | When `evals security` runs, it shall give each case the reviewer's instructions and compare its verdict, and the lines it names, with the right answer. |
 
 ## Acceptance Criteria
 
@@ -153,8 +153,10 @@ None identified for this spec.
 
 ## Observability Requirements
 
-The loop's log says when the review ran, its verdict and how many findings, and
-never what they are.
+The loop's log says when a round is sent back, and never why. Each review's
+verdict, number of findings and cost are in `security.jsonl`, in the issue's
+folder. `max_issue_cost_usd` doesn't count that cost, and turning the hook on says
+so.
 
 ## Database Requirements
 
@@ -177,8 +179,9 @@ AC-003, and again when the reviewer's instructions or its model change.
 
 ## Out of Scope
 
-- Dependency and secret scanners. The reviewer uses those installed, and
-  `findings` works through their reports.
+- Dependency and secret scanners. Nothing in the skeleton holds an agent's shell to
+  a list of safe commands, so the reviewer only reads. `findings` works through
+  those tools' reports.
 
 ## Open Questions
 
@@ -189,5 +192,6 @@ Answered by Pat, 2026-12-24:
 
 Taken as recommended, and Pat can change it:
 
-- [x] Q2. It reads every change that isn't only `.md` files. A list of "risky"
+- [x] Q2. It reads every change that isn't only `.md` files, and those too when an
+  agent follows them, such as `AGENTS.md` or a skill. A list of "risky"
   folders would miss the hole nobody expected.
