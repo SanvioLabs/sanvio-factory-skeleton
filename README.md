@@ -611,14 +611,15 @@ To write your own, `./factory new <name>` makes the starter files and
 `./factory try <name>` runs it before you push it.
 [`extensions/README.md`](extensions/README.md) has the steps.
 
-Eight extensions are listed so far. `workflows` runs and builds workflows, from
-[Sanvio Factory](https://github.com/SanvioLabs/sanvio-factory). The other seven are from
+Nine extensions are listed so far. `workflows` runs and builds workflows, from
+[Sanvio Factory](https://github.com/SanvioLabs/sanvio-factory). The other eight are from
 [Sanvio Factory extensions](https://github.com/SanvioLabs/sanvio-factory-extensions). `projects` runs the loop on your other
 code repos, cloned under [`projects/`](projects/), with your factory's rules in every
 prompt. `azure-devops` runs it on Azure Boards and Azure Repos, signed in
 through `az login` with your organisation's own Microsoft Entra ID (*Trackers
 and code hosts*, above). `discovery` shows a team where the factory could help,
-in a report with draft tickets. `findings` turns a scanner's report into
+in a report with draft tickets. `evals` tests whether the loop's reviewer
+still catches bad work. `findings` turns a scanner's report into
 a few tickets, and scans again before a fix's pull request opens.
 `review-replies` answers review comments on the
 loop's pull requests. `pqc` finds cryptography a quantum computer would break.

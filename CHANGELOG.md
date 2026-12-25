@@ -7,6 +7,17 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-24 · One more extension by name: evals
+
+`./factory add evals` brings a test for the loop's reviewer: it runs it on
+changes whose right answer is known, so you can compare two models or check an
+edit to your rules.
+
+Files: `extensions/known.json`, `README.md`,
+`docs/specs/011-evals/SPEC.md`.
+
+**Do:** nothing.
+
 ## 2026-12-24 · One more extension by name: findings
 
 `./factory add findings` brings a way to work down a scanner's report, for
