@@ -220,12 +220,12 @@ Files: `README.md`.
 
 **Do:** nothing until the next version. Then follow *Updates*.
 
-## 2026-12-23 · Set up by forking
+## 2026-12-23 · The setup check looks at which repo gh works on
 
-The README's *Set up* now forks this repo (`gh repo fork`) rather than cloning
-it, so your factory keeps `upstream` for releases. A private factory still
-starts from a clone pushed to a private repo, since a fork of a public repo
-stays public. Both paths end with `gh repo set-default`, and the setup check
+The README's *Set up* has a second option, a fork (`gh repo fork`), for a
+factory you're happy to have public. A private copy comes first, since a fork
+of a public repo stays public. Both keep this repo as `upstream` for releases
+and end with `gh repo set-default`, and the setup check
 has a new `repo` line: it fails when `gh` works on a repo other than
 `origin`'s, which is where `gh repo fork` and an `upstream` remote leave it and
 would send the loop's issues and pull requests to this repo, or when the repo
