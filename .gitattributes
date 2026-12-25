@@ -1,3 +1,5 @@
 # Every text file keeps LF, in a Windows checkout too. The container shares this folder, and with CRLF on
 # disk the Linux git inside it calls every file modified, so a commit made there would rewrite them all.
 * text=auto eol=lf
+# Command Prompt can misread a batch file with LF line endings.
+*.cmd text eol=crlf

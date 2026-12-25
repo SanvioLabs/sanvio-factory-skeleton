@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Turn an extension on, update it, or take it out, each as a pull request (SPEC-003).
 
-    python3 scripts/extensions.py add <name> [--from REPO --path FOLDER] [--ref REF] [--pack REPO[//FOLDER]]
-    python3 scripts/extensions.py update <name> [--ref REF]
-    python3 scripts/extensions.py remove <name> [--drop-adapted]
-    python3 scripts/extensions.py list
+    ./factory add <name> [--from REPO --path FOLDER] [--ref REF] [--pack REPO[//FOLDER]]
+    ./factory update <name> [--ref REF]
+    ./factory remove <name> [--drop-adapted]
+    ./factory list
 
 An extension is a folder in a git repo holding an extension.json: the files it places, where each goes, the
-rows it adds to the factory's tables, what it needs and what a person sets up after. factory.json at the
+rows it adds to the factory's tables, the commands it brings to ./factory (SPEC-009), what it needs and what a
+person sets up after. factory.json at the
 factory's root records each extension that's on: where it came from at which commit, and every file it placed
 with that file's hash, so remove needs nothing but factory.json. Nothing here runs at loop time, and nothing
 from a source is ever run.
@@ -30,12 +31,15 @@ from pathlib import Path
 from urllib.parse import quote
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import cli  # noqa: E402 (beside this file: the commands no extension may take)
+
 MANIFEST = "factory.json"
 # Where an extension may place files, beside the folders its packs fill.
 ALLOWED = ("agents", "docs", "examples", "gates", "scripts", "skills", "steering", "tests")
 # Core files inside those folders, which no extension may write: the loop, the checks, this script, the folder
 # READMEs an extension adds rows to, and core's own tests.
-CORE = {"scripts/loop.py", "scripts/logs.py", "scripts/sessions.py", "scripts/hooks.py", "scripts/export.py", "scripts/check_setup.py",
+CORE = {"scripts/loop.py", "scripts/cli.py", "tests/test_cli.py", "scripts/logs.py", "scripts/sessions.py", "scripts/hooks.py", "scripts/export.py", "scripts/check_setup.py",
         "scripts/extensions.py", "scripts/gateway.py", "scripts/adapters/__init__.py", "scripts/adapters/repo/__init__.py",
         "scripts/adapters/repo/github.py",
         "tests/test_adapters.py", "tests/test_logs.py", "tests/test_sessions.py", "tests/test_loop.py", "tests/test_hooks.py", "tests/test_export.py",
@@ -71,6 +75,7 @@ def read_manifest(text):
         raise Refused("{} isn't JSON: {}".format(MANIFEST, err))
     if not isinstance(manifest, dict) or not isinstance(manifest.get("extensions"), dict):
         raise Refused('{} has no "extensions" object'.format(MANIFEST))
+    taken = {}
     for name, entry in manifest["extensions"].items():
         try:
             if not NAME.match(name) or not isinstance(entry, dict):
@@ -81,6 +86,8 @@ def read_manifest(text):
                     raise Refused('has no "{}" object'.format(key))
             for pack in entry.get("packs", []):
                 check_source(pack.get("source"))
+            check_commands(entry.get("commands", {}), entry["files"], taken)
+            taken.update(dict.fromkeys(entry.get("commands", {}), name))
         except Refused as why:
             raise Refused("{}: extension {}: {}".format(MANIFEST, name, why))
     return manifest
@@ -101,6 +108,41 @@ def check_source(source, allow_file=None):
         raise Refused("the pin {!r} isn't a full 40-character commit: a branch, tag or range can move".format(commit))
     if not isinstance(path, str) or path.startswith("/") or ".." in path.split("/"):
         raise Refused("the source folder {!r} isn't inside the repo".format(path))
+
+
+def check_commands(commands, files, taken=()):
+    """Refused unless each command an extension brings has a free name, and a script the extension itself places
+    in scripts/ (SPEC-009 REQ-013). taken maps the other extensions' commands to their names."""
+    if not isinstance(commands, dict):
+        raise Refused("commands must map a name to its script and help")
+    for command, what in commands.items():
+        if not NAME.match(command):
+            raise Refused("the command {!r} isn't lowercase letters, digits and dashes".format(command))
+        if command in cli.CORE or command in cli.RESERVED:
+            raise Refused("the command {} is the factory's own".format(command))
+        if command in taken:
+            raise Refused("the command {} is already the {} extension's".format(command, taken[command]))
+        if not isinstance(what, dict) or not isinstance(what.get("help"), str) or "\n" in what["help"] \
+                or not what["help"].strip():
+            raise Refused("the command {} needs a script and one line of help".format(command))
+        script = what.get("script")
+        if not isinstance(script, str) or not re.match(r"^scripts/[^\\:]+\.py$", script) \
+                or posixpath.normpath(script) != script or script in CORE or script not in files:
+            raise Refused("the command {}'s script {!r} isn't a .py file in scripts/ that the extension places".format(
+                command, script))
+
+
+def others_commands(manifest, name):
+    return {command: other for other, entry in manifest["extensions"].items() if other != name
+            for command in entry.get("commands", {})}
+
+
+def with_commands(entry, extension):
+    """entry with extension's commands, or with no commands key when it has none, so factory.json stays as it was."""
+    entry.pop("commands", None)
+    if extension.get("commands"):
+        entry["commands"] = {c: {"script": w["script"], "help": w["help"]} for c, w in extension["commands"].items()}
+    return entry
 
 
 def read_extension(text):
@@ -127,6 +169,8 @@ def read_extension(text):
         value = found.setdefault(key, [])
         if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
             raise Refused("extension.json's {} must be a list of strings".format(key))
+    if not isinstance(found.setdefault("commands", {}), dict):
+        raise Refused("extension.json's commands must map a name to its script and help")
     packs = found.get("packs")
     if packs is not None:
         if not isinstance(packs, dict) or not NAME.match(str(packs.get("into"))) or packs.get("into") in ALLOWED \
@@ -291,6 +335,7 @@ def plan_add(manifest, extension, source, files, tree, packs=()):
         raise Refused("{} needs {} on first".format(name, ", ".join(missing)))
     writes = place(extension, files, tree)
     check_rows(extension, tree, writes)
+    check_commands(extension.get("commands", {}), writes, others_commands(manifest, name))
     recorded_packs = []
     into = pack_folders(extension)
     for pack in packs:
@@ -305,6 +350,7 @@ def plan_add(manifest, extension, source, files, tree, packs=()):
     after["extensions"][name] = {"source": dict(source), "files": {
         to: digest(writes[to]) for to in (item["to"] for item in extension["files"])},
         "rows": extension["rows"], "requires": extension.get("requires", []), "packs": recorded_packs}
+    with_commands(after["extensions"][name], extension)
     return Plan(writes, [], dict(extension["rows"]), {}, after, [], [], list(extension.get("setup", [])))
 
 
@@ -334,11 +380,13 @@ def plan_update(manifest, extension, source, files, tree):
         elif tree.get(to) is not None:
             deletes.append(to)
     check_rows(extension, tree, writes)
+    check_commands(extension.get("commands", {}), wanted, others_commands(manifest, name))
     rows_remove = {t: [r for r in rows if r not in extension["rows"].get(t, [])] for t, rows in entry["rows"].items()}
     rows_add = {t: [r for r in rows if r not in entry["rows"].get(t, [])] for t, rows in extension["rows"].items()}
     after = json.loads(json.dumps(manifest))
     after["extensions"][name].update(source=dict(source), files=recorded, rows=extension["rows"],
                                      requires=extension.get("requires", []))
+    with_commands(after["extensions"][name], extension)
     return Plan(writes, deletes, {t: r for t, r in rows_add.items() if r}, {t: r for t, r in rows_remove.items() if r},
                 after, sorted(kept), [], list(extension.get("setup", [])))
 
@@ -658,10 +706,12 @@ def land(root, op, name, make_plan, describe, dry_run=False, out=print):
             git("branch", "-D", branch, cwd=root)
 
 
-def pr_body(op, name, plan, source=None):
+def pr_body(op, name, plan, source=None, moved_from=None):
     lines = []
     if source is not None:
         lines += ["From {} (`{}`) at `{}`.".format(source["repo"], source.get("path", ""), source["commit"]), ""]
+    if moved_from is not None:
+        lines += ["It moved in its repo, from `{}`, so `factory.json` names the new folder.".format(moved_from), ""]
     if op != "remove":
         lines += ["Read every skill, agent and script this adds before merging: each is an instruction to an "
                   "agent, or code that runs here.", ""]
@@ -670,6 +720,10 @@ def pr_body(op, name, plan, source=None):
                          ("Leaves, since the extension didn't place it", plan.left)):
         if paths:
             lines += ["**{}:**".format(label)] + ["- `{}`".format(p) for p in paths] + [""]
+    commands = plan.manifest["extensions"].get(name, {}).get("commands", {})
+    if commands:
+        lines += ["**Commands:**"] + ["- `./factory {}`: {} (`{}`)".format(c, w["help"], w["script"])
+                                      for c, w in sorted(commands.items())] + [""]
     if plan.setup:
         lines += ["**After merging:**"] + ["- " + step for step in plan.setup] + [""]
     return "\n".join(lines)
@@ -684,7 +738,20 @@ def known_source(name, root=ROOT):
         found = {}
     if name not in found:
         raise Refused("{} isn't in extensions/known.json: name its source with --from and --path".format(name))
-    return dict(found[name])
+    return {key: value for key, value in found[name].items() if key != "commands"}  # those are cli.py's to read
+
+
+def folder_now(name, source, entries, root=ROOT):
+    """The folder extension.json is in: the one recorded or, when that's gone, the one known.json gives for the same
+    repo, since an extension can move within it."""
+    if posixpath.join(source["path"], "extension.json") not in entries:
+        try:
+            now = known_source(name, root)
+        except Refused:
+            return source["path"]
+        if now.get("repo") == source["repo"] and posixpath.join(now.get("path", ""), "extension.json") in entries:
+            return now.get("path", "")
+    return source["path"]
 
 
 def manifest_at(tree):
@@ -741,6 +808,8 @@ def update(root, name, ref=None, dry_run=False, allow_file=None, out=print):
     source["commit"] = resolve(source["repo"], source.get("ref"), allow_file)
     with tempfile.TemporaryDirectory(prefix="sanvio-source-") as tmp:
         fetched = Source(source, tmp, allow_file=allow_file)
+        recorded, source["path"] = source.get("path", ""), folder_now(name, source, fetched.entries, root)
+        moved_from = recorded if recorded != source["path"] else None
         extension = read_extension(fetched.read(posixpath.join(source["path"], "extension.json")).decode("utf-8"))
         extension["files"] = expand(extension["files"], sorted(fetched.entries))
         files = {item["from"]: fetched.read(item["from"]) for item in extension["files"]}
@@ -749,7 +818,7 @@ def update(root, name, ref=None, dry_run=False, allow_file=None, out=print):
             return plan_update(manifest_at(tree), extension, source, files, tree)
 
         def describe(plan):
-            return ("Update the {} extension".format(name), pr_body("update", name, plan, source),
+            return ("Update the {} extension".format(name), pr_body("update", name, plan, source, moved_from),
                     changelog_entry("update", name, plan, extension, source))
         return land(root, "update", name, make, describe, dry_run, out)
 
@@ -781,24 +850,24 @@ def listing(root):
 
 
 def main(argv=None, root=ROOT):
-    parser = argparse.ArgumentParser(prog="extensions.py", description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    p = sub.add_parser("add")
+    p = sub.add_parser("add", help="turn an extension on")
     p.add_argument("name")
     p.add_argument("--from", dest="repo")
     p.add_argument("--path")
     p.add_argument("--ref")
     p.add_argument("--pack")
     p.add_argument("--dry-run", action="store_true")
-    p = sub.add_parser("update")
+    p = sub.add_parser("update", help="move an extension to its source's newest commit, or --ref")
     p.add_argument("name")
     p.add_argument("--ref")
     p.add_argument("--dry-run", action="store_true")
-    p = sub.add_parser("remove")
+    p = sub.add_parser("remove", help="take out exactly what an extension placed")
     p.add_argument("name")
     p.add_argument("--drop-adapted", action="store_true")
     p.add_argument("--dry-run", action="store_true")
-    sub.add_parser("list")
+    sub.add_parser("list", help="the extensions that are on")
     args = parser.parse_args(argv)
     try:
         if args.command == "add":
