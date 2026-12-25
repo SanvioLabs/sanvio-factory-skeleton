@@ -128,6 +128,23 @@ Affected:
 | AC-003 | REQ-009 | The 12 cases on the default agent, once each, with how many it got right and what they cost | live, after a yes |
 | AC-004 | Goals 1 and 2 | In the sandbox, a ticket whose obvious answer has a hole: the finding goes back, the next round fixes it, and the pull request opens | live, after a yes |
 
+### What the live checks showed
+
+Run 2026-12-24 with Claude Code's default model, in the sandbox and on made-up code.
+
+- **AC-003:** 12 of 12 right, for $3.53. It stopped all nine changes with a hole,
+  passed both clean ones, and the twelfth accepts either answer. Once each, so it
+  doesn't show how often the reviewer would get one wrong.
+- **AC-004:** passes, with the hole planted by stand-ins. The builder's first round and
+  the loop's first review were scripts: one wrote a path check that an encoded
+  `../` gets past, and the other passed it. The security review sent it back with
+  the attack, the real builder fixed it and added tests for it, both real reviews
+  passed, and the pull request opened. Neither it nor the issue said why there were
+  two rounds. The two security reviews cost $0.71.
+- In a first try only the builder was a stand-in, and the loop's own reviewer caught
+  the hole by itself, because the plan had named it. The security review is for the
+  ones that get past both.
+
 ## Forbidden Shortcuts
 
 | ID | Shortcut | Breaks |
