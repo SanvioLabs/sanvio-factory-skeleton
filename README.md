@@ -694,7 +694,8 @@ factory instead (*No factory yet?*, below). `staging` passes CI on Linux, macOS 
 release notes and no support, and what's on it can still change before the
 release. Don't merge `try/next` into your `main`: take the release when it's
 tagged, as above. That merge brings the whole release, so a conflict you
-settled here comes up again there. Found a problem? Open an issue, and say it's on `staging`.
+settled here comes up again there. Extensions that aren't released yet need their
+branch named: `./factory add discovery --ref staging`. Found a problem? Open an issue, and say it's on `staging`.
 When you're done, `git worktree remove ../my-factory-next` and
 `git branch -D try/next`.
 
