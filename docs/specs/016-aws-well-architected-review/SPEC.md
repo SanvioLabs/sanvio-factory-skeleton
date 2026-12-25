@@ -1,6 +1,6 @@
 ---
 id: SPEC-016
-status: ready
+status: in-progress
 created: 2026-12-24
 updated: 2026-12-24
 owner: Pat
