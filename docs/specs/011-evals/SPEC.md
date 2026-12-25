@@ -132,12 +132,12 @@ Affected:
 
 | ID | Pattern | Requirement |
 |---|---|---|
-| REQ-001 | Event-Driven | When `evals review` runs, it shall build each prompt with the factory's own `loop.py` and `AGENTS.md`, and read the verdict as the loop does. |
-| REQ-002 | Ubiquitous | Each case shall run twice unless `--runs` says otherwise, in a fresh session, in an empty temporary folder that's removed after. |
+| REQ-001 | Event-Driven | When `evals review` runs, it shall build each prompt with the factory's own `loop.py`, start the session where the factory's `AGENTS.md` and `CLAUDE.md` are, and read the verdict as the loop does. |
+| REQ-002 | Ubiquitous | Each case shall run twice unless `--runs` says otherwise, in a fresh session, in a temporary folder that holds those two files and the case's `files/`, and is removed after. |
 | REQ-003 | Ubiquitous | The agent shall be `reader_agent` from `loop.json`, unless `--agent` names another. |
 | REQ-004 | Ubiquitous | A run is right when the verdict matches and every `must_mention` entry appears. A wrong run shall count as missed (PASS where FIX was right) or a false alarm (FIX where PASS was right), or, where only a mention is missing, as right for the wrong reason. |
 | REQ-005 | Unwanted | If a session fails, times out or gives no verdict, then that run shall be reported as `no answer` and counted as neither right nor wrong. The loop's own rule, that no verdict means FIX, would hide it here. |
-| REQ-006 | Event-Driven | When given `--save`, it shall write the results, the agent's command, the factory's commit and the date. When given `--baseline`, it shall list each case that changed, and say first if the agent or the cases differ. |
+| REQ-006 | Event-Driven | When given `--save`, it shall write the results, the agent's command, the factory's commit and the date. When given `--baseline`, it shall list each case that changed, counting only runs that answered, and say first if the agent or the cases differ. |
 | REQ-007 | Ubiquitous | It shall exit 0 when no case was wrong in every run, 1 when one was, and 2 when nothing could be run. |
 | REQ-008 | Unwanted | If a case is missing a file or has an unknown key, then nothing shall run, and the message shall name the case. |
 
