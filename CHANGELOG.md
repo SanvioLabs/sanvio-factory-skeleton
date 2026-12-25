@@ -12,8 +12,8 @@ someone has to act on.
 `./factory mode <extension> <mode>` sets one of five: `report`, `strict`, `ask`,
 `warn` or `auto`. `ask` is the default: the work is done here, and nothing is
 pushed or posted until you say yes. `review-replies` is the first to have them.
-Changes to secrets, sign-in code, deploy files and the factory's own settings
-never go out unseen, except where you send them yourself.
+With a mode set, a change to secrets, sign-in code, deploy files or the
+factory's own settings never goes out without you.
 
 Files: `scripts/modes.py`, `scripts/extensions.py`, `scripts/extension_hooks.py`,
 `scripts/cli.py`, `scripts/check_setup.py`, `tests/test_modes.py`, `README.md`,
