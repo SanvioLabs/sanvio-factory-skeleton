@@ -169,6 +169,10 @@ hook is told, so it would need a change before it could offer one.
 | AC-005 | REQ-009 | A `{python}` hook runs on Linux, macOS and Windows, from a Python whose path has a space | CI |
 | AC-006 | Goals 1 to 3 | In a sandbox: `add review-replies`, merge, `hooks on`, one round of the loop, `remove` with the hook still on | live |
 
+AC-006, 2026-12-24, on a trial branch of the private sandbox: all of it, with the
+loop running the hook from `{python}` and nothing waiting to be answered. No
+agent session ran. AC-005 is CI's.
+
 ## Forbidden Shortcuts
 
 | ID | Shortcut | Breaks |
