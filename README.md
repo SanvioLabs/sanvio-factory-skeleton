@@ -514,6 +514,14 @@ reply is what it prints on stdout; Codex prints its whole session on stderr,
 and the loop keeps that in `.loop/issue-N/<agent>.stderr.txt`. Codex reports
 no cost, so `max_issue_cost_usd` can't see what it spends.
 
+### Using another tool
+
+The `agents` extension runs other coding agents, and models on your own machine, with
+their limits set. To write your own script for one, start the command with `{python}`:
+`"agent": "{python} scripts/my_agent.py"` runs this factory's own copy of the script, in
+the issue's checkout, on any machine. A copy inside the checkout never runs, since the
+agent could have changed it.
+
 ### Set a budget
 
 `max_issue_cost_usd` is the most one issue may spend, added

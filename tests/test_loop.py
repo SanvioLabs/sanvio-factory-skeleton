@@ -1292,9 +1292,11 @@ class TestPlatform(unittest.TestCase):
             self.assertEqual(loop.split_command('"C:\\Program Files\\Claude\\claude.exe" -p --model x'),
                              ["C:\\Program Files\\Claude\\claude.exe", "-p", "--model", "x"])
             self.assertEqual(loop.split_command("C:\\tools\\agent.exe -p"), ["C:\\tools\\agent.exe", "-p"])
+            self.assertEqual(loop.split_command("{python} scripts/x.py a"), [sys.executable, str(loop.ROOT / "scripts/x.py"), "a"])
 
     def test_on_posix_a_command_splits_as_a_shell_would(self):
         with mock.patch.object(loop, "on_windows", return_value=False):
+            self.assertEqual(loop.split_command("{python} scripts/x.py a"), [sys.executable, str(loop.ROOT / "scripts/x.py"), "a"])
             self.assertEqual(loop.split_command("claude -p --allowedTools 'Bash(git diff:*)'"),
                              ["claude", "-p", "--allowedTools", "Bash(git diff:*)"])
 
