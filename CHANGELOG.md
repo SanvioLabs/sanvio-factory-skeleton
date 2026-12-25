@@ -11,8 +11,8 @@ someone has to act on.
 
 A `post:validate` hook with `"on_fail": "fix"` that exits 3 fails the round, and
 what it printed goes to the builder in the next one. Until now a check there
-could only block the issue. The `security-review` extension uses it, and
-`./factory add security-review` finds it by name.
+could only block the issue. The `security-review` extension uses it. That one and
+`aws-well-architected-review` can now be added by name.
 
 Files: `scripts/hooks.py`, `scripts/loop.py`, `scripts/extension_hooks.py`,
 `tests/test_hooks.py`, `tests/test_loop.py`, `tests/test_extension_hooks.py`,

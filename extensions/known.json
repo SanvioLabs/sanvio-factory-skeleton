@@ -1,4 +1,12 @@
 {
+  "aws-well-architected-review": {
+    "commands": [
+      "well-architected"
+    ],
+    "path": "extensions/aws-well-architected-review",
+    "ref": "main",
+    "repo": "https://github.com/SanvioLabs/sanvio-factory-extensions"
+  },
   "azure-devops": {
     "path": "extensions/azure-devops",
     "ref": "main",
