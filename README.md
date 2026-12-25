@@ -607,6 +607,10 @@ loop never reads `factory.json` and works the same with no extensions on.
 An extension can bring a command of its own, such as `./factory voice`. It
 works once the extension's pull request is merged, and `./factory` then lists it.
 
+To write your own, `./factory new <name>` makes the starter files and
+`./factory try <name>` runs it before you push it.
+[`extensions/README.md`](extensions/README.md) has the steps.
+
 Seven extensions are listed so far. `workflows` runs and builds workflows, from
 [Sanvio Factory](https://github.com/SanvioLabs/sanvio-factory). The other six are from
 [Sanvio Factory extensions](https://github.com/SanvioLabs/sanvio-factory-extensions). `projects` runs the loop on your other

@@ -27,6 +27,8 @@ CORE = {
     "update": ("extensions.py", True, "Update an extension, as a pull request"),
     "remove": ("extensions.py", True, "Take an extension out, as a pull request"),
     "list": ("extensions.py", True, "The extensions that are on"),
+    "new": ("make_extension.py", True, "Start an extension of your own: its starter files"),
+    "try": ("make_extension.py", True, "Run your extension from a folder here, before you push it"),
     "sessions": ("sessions.py", False, "Log the sessions you hold with the agent yourself: on, off or show"),
 }
 # No extension may take these: help is the list, and the others are kept for later.

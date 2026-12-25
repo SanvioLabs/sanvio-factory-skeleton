@@ -13,6 +13,30 @@ turned on with one command and taken out with another, each as a pull request.
 To use a source that isn't listed here, name it: `add <name> --from <repo>
 --path <folder>`.
 
+## Making your own
+
+```bash
+./factory new hello --about "Say hello to someone"   # the starter files, in projects/my-extensions/hello
+./factory try hello                                  # check it, and run its tests
+./factory try hello hello Pat                        # run its hello command, giving it Pat
+```
+
+`new` makes an `extension.json`, a script and a test. Extensions live in a git
+repo of their own, so a bare name goes in `projects/my-extensions/`, which `new`
+makes a repo the first time. To put it elsewhere, give a folder:
+`./factory new ../our-extensions/hello`.
+
+`try` runs what's on your disk now, committed or not. It checks everything `add`
+would refuse, then works in a throwaway copy of your factory, so nothing in the
+factory changes. The copy has your factory's files and `loop.json`, but no git
+history, `.loop/` or `projects/`. The script is still your code, running as you,
+in the folder you're in, so it can change files it's told to.
+
+When it works, push its repo and turn it on like any other. `try` prints the
+line: `./factory add hello --from https://github.com/you/my-extensions --path hello`.
+`add` takes only `https` repos, so everyone with your factory gets the same files.
+After that, `./factory update hello` brings each change you push.
+
 ## Bringing a command
 
 An extension's `extension.json` can name commands, each run as
