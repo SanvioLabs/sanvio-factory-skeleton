@@ -696,6 +696,31 @@ If your factory started from a copy of the files rather than a clone, git sees
 no shared history. Add `--allow-unrelated-histories` to the first merge, and
 expect a conflict in every file you changed; merges after that are ordinary.
 
+### Trying the next version early
+
+Everything merged since the last release waits on `staging` until the next
+one, and the top of its [`CHANGELOG.md`](https://github.com/SanvioLabs/sanvio-factory-skeleton/blob/staging/CHANGELOG.md)
+says what's coming. To try it before it reaches `main`, merge it into a branch
+of your own in a second working copy, so your factory's `main` and the loop
+running on it stay as they are:
+
+```bash
+git fetch upstream staging
+git worktree add -b try/next ../my-factory-next origin/main
+cd ../my-factory-next
+git merge upstream/staging
+./factory check && python3 -m unittest discover -s tests
+```
+
+Run the loop there on a test issue, or read the changes against your own rules
+and gates. `staging` passes CI on Linux, macOS and Windows, but it has no
+release notes and no support, and what's on it can still change before the
+release. Don't merge `try/next` into your `main`: take the release when it's
+tagged, as above. Git already has what you tried, so that merge only brings
+what changed since. Found a problem? Open an issue, and say it's on `staging`.
+When you're done, `git worktree remove ../my-factory-next` and
+`git branch -D try/next`.
+
 ## Support
 
 Best effort, with no service level. A new version reaches `main` on the last
