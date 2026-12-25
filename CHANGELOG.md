@@ -7,6 +7,16 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-24 · Try the next version before it's released
+
+README.md, *Updates*, now has *Trying the next version early*: merge `staging`
+into a branch in a second working copy to run what the next release holds,
+without touching your factory's `main`.
+
+Files: `README.md`.
+
+**Do:** nothing, or try it: the commands are in *Updates*.
+
 ## 2026-12-24 · One more extension by name: evals
 
 `./factory add evals` brings a test for the loop's reviewer: it runs it on
