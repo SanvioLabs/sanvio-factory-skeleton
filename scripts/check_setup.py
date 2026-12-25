@@ -9,15 +9,18 @@ isn't PASS. Exits 1 if anything fails. Standard library only.
 """
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
+PUBLIC = ("sanviolabs/sanvio-factory-skeleton", "sanviolabs/sanvio-factory")  # what a factory starts as a copy of
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import logs  # noqa: E402
+import loop  # noqa: E402 (its defaults, and how it splits a command)
 import sessions  # noqa: E402
 import extensions  # noqa: E402 (its own folder, put on the path above)
 import adapters  # noqa: E402 (the tracker and code host loop.json names, SPEC-008)
@@ -69,6 +72,96 @@ def check_tools(which=shutil.which, tools=("gh",), sign_in="gh auth login"):
                                                            else ", ".join(needed)), None)
     return ("FAIL", "tools: {} not found".format(", ".join(missing)),
             "Install it" + (", then sign in with: " + sign_in if sign_in else ""))
+
+
+def check_agents(root, which=shutil.which, cfg=None):
+    """Whether the program each agent command starts with is installed here."""
+    cfg, missing, unnamed = cfg or {}, {}, []
+    for setting in ("agent", "reader_agent"):
+        try:
+            name = loop.split_command(cfg.get(setting, loop.DEFAULTS[setting]))[0]
+        except (AttributeError, IndexError, ValueError, TypeError):
+            unnamed.append(setting)
+            continue
+        found = which(name) or (name if "/" in name.replace("\\", "/") and (Path(root) / name).is_file() else None)
+        if not found:
+            missing.setdefault(name, []).append(setting)
+        elif loop.on_windows() and not Path(name).suffix and Path(found).suffix.lower() in (".cmd", ".bat"):
+            return ("FAIL", "agents: {} here is a {} file, which Windows only starts by its whole name".format(
+                name, Path(found).suffix.lower()), "In loop.json, start {} with {}{}".format(
+                    setting, name, Path(found).suffix.lower()))
+    if unnamed:
+        return ("FAIL", "agents: loop.json's {} isn't a command the loop can run".format(" and ".join(unnamed)),
+                "Set it to a command, or take it out for the default, " + loop.DEFAULTS[unnamed[0]])
+    if missing:
+        return ("FAIL", "agents: " + "; ".join("{} isn't installed here, and loop.json's {} start{} with it".format(
+            name, " and ".join(settings), "" if len(settings) > 1 else "s") for name, settings in missing.items()),
+                "Install it and sign in, or set another command (README.md, Using Codex)")
+    return ("PASS", "agents: the commands loop.json starts are installed", None)
+
+
+def check_sign_in(cfg, run=None):
+    """Whether the tracker's and code host's sign-in works, for an adapter that can say. None otherwise."""
+    try:
+        found = {one.SIGN_IN: one for one in loaded(cfg, run or gh_api)}  # one ask for two that share a sign-in
+    except adapters.AdapterError:
+        return None  # check_adapters says so
+    said = {sign_in: one.signed_in() for sign_in, one in found.items()}
+    for sign_in, answer in said.items():
+        if answer not in (True, None):
+            return ("FAIL", "sign-in: " + answer, sign_in)
+    return ("PASS", "sign-in: works", None) if True in said.values() else None
+
+
+def check_labels(cfg, run=None):
+    """Whether the two markers the loop reads and writes exist, on a tracker where each has to be made first."""
+    names = [cfg.get(key) or loop.DEFAULTS[key] for key in ("ready_label", "blocked_label")]
+    try:
+        tracker = adapters.load("tracker", cfg.get("tracker", "github"), run or gh_api, cfg)
+    except adapters.AdapterError:
+        return None  # check_adapters says so
+
+    def fix(missing):
+        return " && ".join(tracker.NEW_MARKER.format('"{}"'.format(n) if " " in n else n) for n in missing)
+    try:
+        found = tracker.markers()
+    except adapters.AdapterError as err:
+        return ("WARN", "labels: {}, so it isn't known whether {} exist".format(err, " and ".join(names)), fix(names))
+    if found is None:
+        return None
+    have = {name.lower() for name in found}
+    missing = [name for name in names if name.lower() not in have]
+    if not missing:
+        return ("PASS", "labels: {} exist".format(" and ".join(names)), None)
+    if names[0] in missing:
+        return ("FAIL", "labels: {} missing, so no issue can be put on the loop".format(
+            missing[0] + " is" if len(missing) == 1 else " and ".join(missing) + " are"), fix(missing))
+    return ("WARN", "labels: {} is missing, so an issue the loop gives up on isn't marked".format(names[1]),
+            fix(missing))
+
+
+def check_origin(root, base):
+    """Whether origin answers and has the base branch, which every round is built from. Asked with git alone, so
+    it's the same for any code host. Its URL is never said, since one can carry a token."""
+    if not git(root, "remote", "get-url", "origin"):
+        return ("FAIL", "origin: there's no remote called origin, so the loop has nowhere to push",
+                "git remote add origin <your factory's repo>")
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")
+    if "GIT_SSH_COMMAND" not in env and not git(root, "config", "core.sshCommand"):
+        env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes -o ConnectTimeout=10"
+    try:
+        code = subprocess.run(["git", "-C", str(root), "ls-remote", "--exit-code", "origin", "refs/heads/" + base],
+                              env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                              timeout=20).returncode
+    except (OSError, subprocess.TimeoutExpired):
+        code = 1
+    if code == 0:
+        return ("PASS", "origin: answers, and has {}".format(base), None)
+    if code == 2:  # --exit-code's own: it answered, with no such branch
+        return ("FAIL", "origin: has no {} branch, and every round is built from it".format(base),
+                "git push -u origin " + base)
+    return ("FAIL", "origin: couldn't reach origin: it doesn't exist, you have no access, or the network is down",
+            "Run git ls-remote origin to see why. To change it: git remote set-url origin <your factory's repo>")
 
 
 def loop_settings(root):
@@ -183,7 +276,7 @@ def check_protection(base, run=gh_api, cfg=None):
         needs_pr, named = host.protection(base)
     except adapters.AdapterError as err:
         return ("WARN", "protection: couldn't read {}'s protection: {}, so it isn't known whether CI blocks a "
-                        "merge".format(base, err.why or err), fix)
+                        "merge".format(base, err.why or err), err.fix or fix)
     if not needs_pr and not named:
         return ("FAIL", "protection: {} isn't protected, so a change can merge without CI".format(base), fix)
     if not needs_pr:
@@ -208,15 +301,23 @@ def check_repo(root, run=None, cfg=None):
     if (cfg or {}).get("code_host", "github") != "github":
         return None
     run = run or (lambda cmd: gh_api(cmd, cwd=str(root)))
-    origin = github_name(git(root, "remote", "get-url", "origin"))
+    url = git(root, "remote", "get-url", "origin")
+    if not url:
+        return None  # check_origin says so
+    origin = github_name(url)
     if not origin:
         return ("WARN", "repo: origin isn't a GitHub repo, so the loop has nowhere to open pull requests",
                 "git remote add origin https://github.com/<you>/<your-factory>.git")
-    code, out = run(["gh", "repo", "view", "--json", "nameWithOwner,hasIssuesEnabled"])
+    code, out = run(["gh", "repo", "view", "--json", "nameWithOwner,hasIssuesEnabled,viewerPermission"])
     try:
         found = json.loads(out) if code == 0 else None
     except ValueError:
         found = None
+    if origin.lower() in PUBLIC:
+        yours = isinstance(found, dict) and found.get("viewerPermission") in ("ADMIN", "MAINTAIN", "WRITE")
+        return ("WARN" if yours else "FAIL", "repo: origin is still {}, Sanvio Labs' public repo, so the loop would "
+                "push its branches and open its pull requests there".format(origin),
+                "git remote set-url origin https://github.com/<you>/<your-factory>.git && git push -u origin main")
     if not isinstance(found, dict) or not found.get("nameWithOwner"):
         return ("WARN", "repo: couldn't ask gh which repo it works on, so it isn't known whether that's "
                         "{}".format(origin), "gh repo set-default " + origin)
@@ -230,12 +331,19 @@ def check_repo(root, run=None, cfg=None):
     return ("PASS", "repo: gh works on {}, with issues on".format(origin), None)
 
 
-def run(root=ROOT, which=shutil.which, protection=None, repo=None):
-    cfg = loop_settings(root)
-    protection = protection or (lambda base: check_protection(base, cfg=cfg))
+def run(root=ROOT, which=shutil.which, protection=None, repo=None, sign_in=None, origin=None, labels=None):
+    cfg, base = loop_settings(root), base_branch(root)
+    ask = lambda cmd: gh_api(cmd, cwd=str(root))  # noqa: E731 (gh picks its repo from the folder it runs in)
+    protection = protection or (lambda base: check_protection(base, ask, cfg))
     repo = repo or (lambda: check_repo(root, cfg=cfg))
-    results = [check_python(), check_adapters(cfg), check_tools(which, *adapter_tools(cfg)), repo(), check_hooks(root),
-               check_entry(root), check_tests(root), check_sessions(root), check_extensions(root), protection(base_branch(root))]
+    tools, signed, marked = check_tools(which, *adapter_tools(cfg)), None, None
+    if tools[0] == "PASS":
+        signed = (sign_in or (lambda: check_sign_in(cfg, ask)))()
+        if signed is None or signed[0] == "PASS":  # signed out, the labels can't be read, and that line says why
+            marked = (labels or (lambda: check_labels(cfg, ask)))()
+    results = [check_python(), check_adapters(cfg), tools, check_agents(root, which, cfg), signed,
+               (origin or (lambda: check_origin(root, base)))(), repo(), marked, check_hooks(root),
+               check_entry(root), check_tests(root), check_sessions(root), check_extensions(root), protection(base)]
     results = [result for result in results if result]
     for status, line, fix in results:
         print("{:4}  {}".format(status, line))

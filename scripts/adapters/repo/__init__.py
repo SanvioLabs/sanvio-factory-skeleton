@@ -19,6 +19,12 @@ class Tracker(Adapter):
 
     METHODS = ("me", "ready", "blocked", "children", "state", "mark", "comment", "fields")
     has_fields = True  # False for a tracker with no custom fields, where loop.json's "fields" is refused
+    NEW_MARKER = ""  # the command that makes a marker, with {} for its name, for a tracker where each has to exist first
+
+    def markers(self):
+        """Every marker the tracker has, by name, for scripts/check_setup.py. None where one needs no making, as a
+        tag doesn't, or the adapter can't say."""
+        return None
 
     def me(self):
         """Who the loop acts as."""

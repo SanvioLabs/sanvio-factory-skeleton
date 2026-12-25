@@ -7,6 +7,49 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-25 · The setup check finds more, and stop stops at the next step
+
+`./factory check` used to pass on a factory that couldn't run. It now fails when
+`gh` is signed out, when the command `agent` or `reader_agent` starts with isn't
+installed, when `origin` can't be reached, has no base branch or is still Sanvio
+Labs' public repo, and when `loop-ready` is missing. It warns when only
+`loop-blocked` is missing, and tells a GitHub plan that doesn't offer branch
+protection apart from having no access to it. An adapter for another tracker or
+code host is asked nothing about GitHub, and can answer for itself with
+`signed_in()` and `markers()`.
+
+`./factory stop` was only noticed between rounds, so a stop during a build still
+ended in a pull request. The step under way now finishes and nothing after it
+starts. The issue keeps its label, and the next run goes on from what was
+committed.
+
+The tests no longer fail now and then with `Directory not empty: 'objects'`: git
+was repacking in the background while a test removed its repo.
+
+Files: `scripts/check_setup.py`, `scripts/loop.py`, `scripts/extensions.py`,
+`scripts/adapters/__init__.py`, `scripts/adapters/repo/__init__.py`,
+`scripts/adapters/repo/github.py`, `README.md`, `skills/loop-control/SKILL.md`,
+`scripts/README.md`, `tests/README.md`, `tests/quiet_git.py` and the tests.
+
+**Do:** run `./factory check` once after you take this. It may name something it
+used to miss.
+
+## 2026-12-25 · Start here, and a guide your agent can follow
+
+A first page for someone new, with a route for people who write code and one for
+people who don't. `INSTALL.md` is the whole setup as steps a coding agent
+follows: it asks what to call the factory and which repo to start with, checks
+the tools, sets a spending limit, turns on the `projects` extension so the loop
+works your own code, and runs one issue. It asks before it creates anything. The
+README's Set up points to both, and its two references to sections elsewhere are
+links now.
+
+Files: `INSTALL.md`, `docs/start-here.md`, `docs/README.md`, `README.md`,
+`.github/release.py`, `.github/workflows/ci.yml`, `tests/test_release.py`.
+
+**Do:** nothing if your factory already runs. To work issues in a code repo of
+yours, start at step 6 of `INSTALL.md`.
+
 ## 2026-12-24 · README corrections
 
 `./factory run` waits for more issues rather than stopping when none are

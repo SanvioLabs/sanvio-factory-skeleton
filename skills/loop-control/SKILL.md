@@ -81,8 +81,8 @@ The order matters. Stopping alone lets the loop take the issue straight back.
 
 1. Take the label off first: `gh issue edit <N> --remove-label loop-ready`, or
    remove the `loop-ready` tag on Azure Boards.
-2. Then `python3 scripts/loop.py stop`. The loop ends at its next step, not
-   mid-step.
+2. Then `python3 scripts/loop.py stop`. The step under way finishes and
+   nothing after it starts, so no pull request opens.
 3. Say what it was doing when it stopped, from `.loop/status.json`.
 
 ## Rules
