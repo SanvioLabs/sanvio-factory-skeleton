@@ -89,6 +89,7 @@ DEFAULTS = {
 
 VERDICT = re.compile(r"^\s*VERDICT:\s*(PASS|FIX)\s*$", re.I | re.M)
 OUTPUT_CAP = 100_000
+STATE_WAITS = (5, 30)  # seconds before each new try at reading the issue's state, once its work has passed
 # Where a hook can go: before, beside or after each of these, and post:pr, once a pull request is merged or closed.
 HOOK_STEPS = ("loop", "discover", "issue", "shape", "build", "validate", "scale")
 HOOK_POINTS = [when + ":" + step for step in HOOK_STEPS for when in ("pre", "during", "post")] + ["post:pr"]
@@ -1039,11 +1040,15 @@ class Loop:
         if self.halt(number, "before its pull request"):
             return
         self.mark(number, step="SCALE")
-        try:
-            state = self.tracker.state(number)
-        except adapters.AdapterError as err:
-            self.log("ERROR", str(err), number)
-            state = None
+        for wait in STATE_WAITS + (None,):  # the work is done and paid for, so a brief failure shouldn't lose it
+            try:
+                state = self.tracker.state(number)
+                break
+            except adapters.AdapterError as err:
+                self.log("ERROR", str(err), number)
+                state = None
+            if wait is not None:
+                time.sleep(wait)
         if state == "closed":
             self.mark(number, state="skipped", note="issue is closed")
             return self.log("SCALE", "skipped: issue is closed, no pull request opened", number)

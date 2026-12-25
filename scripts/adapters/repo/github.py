@@ -93,7 +93,13 @@ class Tracker(GitHubSide, repo.Tracker):
 
     def children(self, number):
         action = "read #{}'s sub-issues".format(number)
-        found = self.json(action, "api", "repos/{owner}/{repo}/issues/" + str(number) + "/sub_issues?per_page=100")
+        try:
+            found = self.json(action, "api", "repos/{owner}/{repo}/issues/" + str(number) + "/sub_issues?per_page=100")
+        except AdapterError as err:
+            # A GitHub Enterprise Server from before sub-issues has none to list. The status can be cut off the end.
+            if '"message":"Not Found"' in err.why or "(HTTP 404)" in err.why:
+                return []
+            raise
         if not isinstance(found, list):
             raise AdapterError(action, self.NAME, "gh's answer wasn't a list")
         if not all(valid_child(issue) for issue in found):

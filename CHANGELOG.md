@@ -145,7 +145,8 @@ and review the proposed files.
 If the lookup fails or GitHub returns an unreadable sub-issue, the loop logs
 the error and leaves the issue ready. It skips that issue for the rest of the
 pass, even as another epic's first child, and checks the next eligible issue.
-A dry run makes the same choice.
+A dry run makes the same choice. On a GitHub Enterprise Server from before
+sub-issues, every issue is worked as itself.
 
 Files: `scripts/loop.py`, `scripts/adapters/repo/github.py`, `tests/test_loop.py`,
 `tests/test_adapters.py`.
@@ -154,8 +155,8 @@ Files: `scripts/loop.py`, `scripts/adapters/repo/github.py`, `tests/test_loop.py
 tracker can list sub-issues again. A running loop retries on its next poll.
 ## 2026-12-25 · The loop checks that the issue is open before pushing
 
-If the final tracker check fails or returns an unknown state, the loop blocks
-the issue and keeps the commit and worktree locally. If the tracker can't
+The loop tries the final tracker check three times over about half a minute. If it
+still fails, or returns an unknown state, the loop blocks the issue and keeps the commit and worktree locally. If the tracker can't
 confirm the label changes, the loop exits with code 1 before polling again.
 It skips closed issues. Only a confirmed open issue gets a push and a pull request.
 

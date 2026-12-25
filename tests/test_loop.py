@@ -257,6 +257,9 @@ class TestAPass(unittest.TestCase):
         agent = '"{}" "{}"'.format(sys.executable, bin_dir / "agent")
         self.cfg = dict(loop.DEFAULTS, agent=agent, reader_agent=agent, test_command=exists_command("feature.txt"),
                         max_rounds=2, poll_seconds=0, worktree_dir=str(tmp / "trees"))
+        waits = mock.patch.object(loop, "STATE_WAITS", (0, 0))
+        waits.start()
+        self.addCleanup(waits.stop)
         (self.state / "issues.json").write_text(json.dumps([issue(12)]))
         (self.state / "verdict").write_text("PASS")
         os.environ["LOOP_TEST_STATE"] = str(self.state)
@@ -1037,6 +1040,13 @@ if event["round"] == 1:
         comment = self.comments()[0]
         self.assertIn("restore tracker access and confirm the issue is still open", comment)
         self.assertIn("take loop-blocked off and put loop-ready back", comment)
+
+    def test_a_brief_failure_of_the_final_check_doesnt_lose_the_work(self):
+        errors = [loop.adapters.AdapterError("HTTP 503"), loop.adapters.AdapterError("HTTP 503"), "open"]
+        with mock.patch.object(github.Tracker, "state", side_effect=errors) as state:
+            self.go()
+        self.assertEqual(state.call_count, 3)
+        self.assertEqual(self.status()["issues"][0]["state"], "pr")
 
     def test_a_failed_final_check_stops_polling_if_the_tracker_cant_block_the_issue(self):
         (self.state / "issue-view-fails").touch()
