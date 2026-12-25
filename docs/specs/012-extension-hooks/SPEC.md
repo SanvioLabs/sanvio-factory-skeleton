@@ -1,6 +1,6 @@
 ---
 id: SPEC-012
-status: draft
+status: ready
 created: 2026-12-24
 updated: 2026-12-24
 owner: Pat
@@ -149,7 +149,8 @@ hook is told, so it would need a change before it could offer one.
 
 | ID | Pattern | Requirement |
 |---|---|---|
-| REQ-010 | Unwanted | If a hook of the extension is in `loop.json`, then `remove` shall refuse and print the `./factory hooks off` line. |
+| REQ-010 | Event-Driven | When `remove` runs and the extension's hooks are on, it shall take them out of `loop.json` as `hooks off` does, say which, then open the pull request. If the pull request can't be opened, or is closed without merging, the hooks stay off and `hooks on` brings them back. |
+| REQ-013 | Unwanted | If an entry edited by hand runs the extension's script, then `remove` shall refuse, show it, and change nothing: `off` leaves such an entry for the person, and removing the script would break it. |
 | REQ-011 | Unwanted | If an update changes a hook that's on, then the entry in `loop.json` shall stay as the person approved it, the pull request shall show the old and the new, and `hooks on` shall offer the change as a new question. |
 | REQ-012 | Event-Driven | When `check` runs, it shall report as FAIL a hook whose script is missing, and as WARN one that differs from what its extension offers now. |
 
@@ -160,9 +161,9 @@ hook is told, so it would need a change before it could offer one.
 | AC-001 | REQ-001, REQ-002 | Each refusal changes nothing; a sound hook is recorded, listed, and not in `loop.json` | unit tests |
 | AC-002 | REQ-003, REQ-004 | The text for a hook that may block and for one that can't; no, no terminal, and `--yes` | unit tests |
 | AC-003 | REQ-005 to REQ-007 | `on` then `off` leaves the same settings and hooks, with a hand-written hook in the list; a hand-edited entry is left and named | unit tests |
-| AC-004 | REQ-008, REQ-010, REQ-011, REQ-012 | Each, with the extension updated, removed, and its script deleted by hand | unit tests |
+| AC-004 | REQ-008, REQ-010 to REQ-013 | Each, with the extension updated, removed, and its script deleted by hand | unit tests |
 | AC-005 | REQ-009 | A `{python}` hook runs on Linux, macOS and Windows, from a Python whose path has a space | CI |
-| AC-006 | Goals 1 to 3 | In a sandbox: `add review-replies`, merge, `hooks on`, one round of the loop, `hooks off`, `remove` | live |
+| AC-006 | Goals 1 to 3 | In a sandbox: `add review-replies`, merge, `hooks on`, one round of the loop, `remove` with the hook still on | live |
 
 ## Forbidden Shortcuts
 
@@ -176,7 +177,7 @@ hook is told, so it would need a change before it could offer one.
 
 | ID | Requirement |
 |---|---|
-| SEC-001 | SPEC-006 SEC-002 stands. No `add`, `update`, `try` or loop run changes the hooks in `loop.json`. |
+| SEC-001 | SPEC-006 SEC-002 stands. No `add`, `update`, `try` or loop run changes the hooks in `loop.json`. `remove` only takes out. |
 | SEC-002 | An extension offers a script it placed, which was in the pull request a person read, and arguments with nothing a shell acts on. |
 | SEC-003 | The guides and skills tell an agent to show a person what `hooks on` prints and wait for their yes before using `--yes`. This is a rule and not a lock: an agent that can edit `loop.json` can already add a hook, and git shows it only where the file is committed. |
 
@@ -219,10 +220,8 @@ None identified for this spec. No model is called.
 
 ## Open Questions
 
-- [ ] Q1. Where `hooks on` makes its change:
-  a) straight into `loop.json` on this machine, as `./factory sessions on` does
-  (recommended: it works at once, and a person who shares that file commits the
-  change). b) As a pull request, as `add` does.
-- [ ] Q2. Removing an extension whose hook is on:
-  a) refuse, and print the line that turns it off (recommended: the two changes
-  stay separate and visible). b) Turn the hook off as part of the removal.
+Both answered by Pat, 2026-12-24:
+
+- [x] Q1. `hooks on` changes `loop.json` on this machine, as `./factory sessions
+  on` does. A person who shares that file commits the change.
+- [x] Q2. Removing an extension turns its hooks off as part of the removal.

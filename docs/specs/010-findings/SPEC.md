@@ -1,6 +1,6 @@
 ---
 id: SPEC-010
-status: draft
+status: in-progress
 created: 2026-12-24
 updated: 2026-12-24
 owner: Pat
@@ -127,7 +127,9 @@ the hook names, `verify`:
 2. Runs the scan on a clean copy of the commit the branch started from, and
    again on the checkout.
 3. Counts how many of the ticket's IDs were there at the start.
-4. Passes if that rule's total in the whole repo fell by at least that many.
+4. Passes if that rule's total in the whole repo fell by at least that many. If
+   none of the ticket's findings were there at the start, it fails: the scan isn't
+   the one the report came from, so it proves nothing.
 
 An ID alone isn't enough: changing the name of a variable on the line changes
 the ID while the problem stays. A count for the whole repo also catches a
@@ -194,7 +196,7 @@ Affected:
 | AC-006 | REQ-013 | No scan named, a scan that crashes, and one that writes nothing, each fail | unit tests |
 | AC-007 | Goals 1 and 2 | In a sandbox: a Ruff report on a repo in `projects/`, two tickets, one fixed honestly and one with `noqa`. The first opens a pull request and the second is blocked | live |
 | AC-008 | NFR-001, NFR-002 | The tests pass on Linux, macOS and Windows, a report of 5,000 findings among them | the extensions repo's CI |
-| AC-009 | REQ-010, REQ-015, SEC-003, SEC-004 | A secret and a security finding in a public repo are refused, and one whose repo can't be looked up; another tracker gets files; `verify` by hand gives the hook's answer | unit tests |
+| AC-009 | REQ-010, REQ-015, SEC-003, SEC-004 | A secret is refused; a security finding in a public repo, or one that can't be looked up, waits for a yes; another tracker's tickets are never called checked; `verify` by hand gives the hook's answer | unit tests |
 
 ## Forbidden Shortcuts
 
@@ -208,10 +210,10 @@ Affected:
 
 | ID | Requirement |
 |---|---|
-| SEC-001 | A report is untrusted text, and a ticket becomes a prompt. `draft` copies only the tool, the rule's name, the path and the line number, each checked against a strict pattern. The scanner's message is shown to the person and never copied. |
+| SEC-001 | A report is untrusted text, and a ticket becomes a prompt. `read` keeps only the tool, the rule's name, the severity, the path and the line number, each checked against a strict pattern, and leaves out a finding that fails. The scanner's message is never saved, printed or copied. |
 | SEC-002 | The code snippet in a report is never saved, printed or put in a ticket. |
 | SEC-003 | A secret in the code never becomes a loop ticket, because a commit that removes it leaves it in the history. `findings` lists it apart, says to replace the secret first, and `draft` refuses it. |
-| SEC-004 | In a public repo, `draft` refuses a finding of kind `security`: the ticket would publish a hole before it's fixed. It points to GitHub's private vulnerability reporting instead. If it can't tell whether the repo is public, it treats it as public. |
+| SEC-004 | In a public repo, `draft` warns before it writes a ticket for a finding of kind `security`, because the ticket would publish a hole before it's fixed, and names GitHub's private vulnerability reporting. It goes on only after a person's yes. An agent passes that yes on with `--public-ok`, after asking. If it can't tell whether the repo is public, it treats it as public. |
 | SEC-005 | The scan commands come only from the factory's own `loop.json`, never from a report, a ticket or the repo being worked. |
 
 ## Privacy and Compliance Requirements
@@ -257,15 +259,14 @@ None identified for this spec. The check on a fix is a script's, not a model's.
 
 ## Open Questions
 
-- [ ] Q1. What happens when the finding is still there after the fix?
-  a) The issue is blocked and a person looks (recommended: it needs no change
-  to the loop, and a scanner in `test_command` already gives another try).
-  b) Change the loop so a failed check goes back to the builder as another round.
-- [ ] Q2. A security finding in a public repo:
-  a) refuse to draft the ticket (recommended). b) Warn, and allow it on a yes.
-- [ ] Q3. Factories on Azure DevOps:
-  a) draft files to paste, with no check in the loop (recommended for the first
-  version). b) Wait until the trackers can open and read a ticket, and cover both.
-- [ ] Q4. When SPEC-010, SPEC-011 and SPEC-012 ship:
-  a) from `2027.02` on, in that order (recommended: `2027.01` is cut on January
-  19 and already carries `./factory`). b) Try for `findings` in `2027.01`.
+All answered by Pat, 2026-12-24:
+
+- [x] Q1. What happens when the finding is still there after the fix?
+  The issue is blocked and a person looks. The loop doesn't change, and a
+  scanner in `test_command` gives the builder another try.
+- [x] Q2. A security finding in a public repo: warn, and allow it on a yes.
+- [x] Q3. Factories on Azure DevOps: draft files to paste, with no check in the
+  loop, for the first version.
+- [x] Q4. `findings` tries for `2027.01`, cut on January 19. It goes in if AC-007
+  and AC-008 have passed by January 12, as SPEC-009 asks of itself. SPEC-011 and
+  SPEC-012 follow from `2027.02`, in that order.

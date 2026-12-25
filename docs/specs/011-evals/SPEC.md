@@ -19,7 +19,9 @@ Question below is resolved. A person sets it.
 An extension, `evals`, that measures the factory. Its first part checks the
 loop's reviewer: it runs the reviewer on changes whose right answer is known and
 says which it got wrong. The second part measures the whole factory, from issues
-to merged pull requests, with the script Sanvio Factory already has.
+to merged pull requests, with the script Sanvio Factory already has. That script
+stays in one place: the extension installs from Sanvio Factory's repo, as
+`workflows` does.
 
 ## Problem
 
@@ -33,7 +35,7 @@ Sanvio Factory has evals. They can't be copied across as they are:
 | Script | Lines | What stops a straight copy |
 |---|---|---|
 | `eval_agents.py` | 563 | Tests review agents and a `review-pr` skill by the findings they report. The skeleton has no `review-pr`, and its loop's reviewer is a prompt inside `loop.py` that ends in PASS or FIX. A copy would miss the one review every pull request goes through |
-| `eval_factory.py`, `eval_report.py` | 1,740 | Uses five helpers the skeleton's loop doesn't have, and `names.py`, which the `workflows` extension already places. It can run any factory from outside, though |
+| `eval_factory.py`, `eval_report.py` | 1,740 | Uses five helpers the skeleton's loop doesn't have, and `names.py`, which the `workflows` extension already places. Two extensions can't place the same file |
 
 ## Goals
 
@@ -94,18 +96,32 @@ team's own cases, taken from reviews that went wrong, are worth more.
 
 ### Part 2: the whole factory
 
-`eval_factory.py` takes the factory to run as a folder (`--factory`) and the
-command that starts it on one issue (`--start`). So it can stay where it is. The
-extension brings what connects the two, and a guide:
+```bash
+./factory evals check ../suites/billing                 # is the suite fair? Spends nothing
+./factory evals run ../suites/billing --owner acme      # a private repo, after a yes
+./factory evals compare <run> <run>
+./factory evals report <run>
+```
 
-- the `--start` command, `python3 scripts/evals.py start {project} {issue} --repo
-  {repo}`: it makes the loop's two labels in the run's own repo, marks the issue
-  ready, waits until GitHub lists it, then runs the `projects` extension's loop
-  on that one issue
-- `./factory evals cost <clone>`, for its `--usage-command`: what the loop
-  recorded for that clone, in dollars
-- the guide: clone Sanvio Factory beside the factory, check a suite, run it,
-  compare two runs
+These hand over to `eval_factory.py`, Sanvio Factory's own, unchanged in what it
+does. It makes a private repo from the suite, files its issues, has the factory
+work each one, and scores the result with answers the factory never sees. Here it
+works them with the `projects` extension's loop, so that has to be on.
+
+### Where it lives
+
+One extension has one source, so all of `evals` lives in Sanvio Factory's repo:
+`extensions/evals/extension.json` there names the files, as `workflows` does, and
+`extensions/known.json` here points at it. There's one copy of each script.
+
+Two changes in Sanvio Factory make that work:
+
+1. The helpers the eval scripts take from its `loop.py` and `names.py` move to
+   `scripts/eval_support.py`, which the extension brings. From `names.py` it
+   needs only the two folders runs are kept in.
+2. `scripts/evals.py`, the command itself, is new there. It works on both
+   factories, because both have `review_prompt(plan, diff, tests, code)` and end
+   a review with the same verdict line.
 
 This hasn't been tried yet. AC-007 is the trial, and it comes before the guide.
 
@@ -113,10 +129,10 @@ This hasn't been tried yet. AC-007 is the trial, and it comes before the guide.
 
 ```
 Affected:
-- SanvioLabs/sanvio-factory-extensions: extensions/evals/ (new): the script, six
-  cases, a guide and tests
+- SanvioLabs/sanvio-factory: extensions/evals/, scripts/evals.py and
+  scripts/eval_support.py (new); eval_factory.py's imports; six cases, a guide
+  and tests; its own test of extension manifests
 - this repo: extensions/known.json. No change to the loop
-- SanvioLabs/sanvio-factory: none expected. A fix, if AC-007 finds one is needed
 ```
 
 ## User Stories
@@ -153,8 +169,10 @@ Affected:
 
 | ID | Pattern | Requirement |
 |---|---|---|
-| REQ-013 | Event-Driven | When `evals start` runs, it shall work the one issue named and exit with the loop's exit code. It shall refuse a repo whose clone isn't in this factory's `projects/`, or if the `projects` extension is off. |
-| REQ-011 | Event-Driven | When `evals cost <clone>` runs, it shall print the dollars the loop recorded for that repo's issues as one number, or nothing if any issue has no cost, so the scorecard reads `not reported` and not a figure that's too low. |
+| REQ-013 | Event-Driven | When `evals run` runs, it shall start each issue with the `projects` extension's loop, on that issue alone, after making the loop's two labels in the run's own repo and waiting until GitHub lists the issue as ready. |
+| REQ-014 | Unwanted | If the `projects` extension is off, then `evals run` shall refuse and print the `./factory add projects` line. The other commands shall work without it. |
+| REQ-015 | Ubiquitous | The extension shall place no file another known extension places. |
+| REQ-011 | Ubiquitous | The scorecard's cost shall be the dollars the loop recorded for the run's issues, or `not reported` if any issue has none, never a figure that's too low. Tokens and rounds, which this loop doesn't record, shall read `not reported`. |
 | REQ-012 | Ubiquitous | The guide shall say, before the first command, that a run creates a private repo, spends money, and leaves the repo for the person to delete. |
 
 ## Acceptance Criteria
@@ -166,8 +184,8 @@ Affected:
 | AC-003 | REQ-006 to REQ-008 | Save, compare, each exit code, and a broken case that stops everything before a session starts | unit tests |
 | AC-004 | REQ-009, REQ-010 | No session starts without a yes; a missing cost reads `not reported` | unit tests |
 | AC-005 | Goal 1 | The six cases on the default agent, once; and on a copy whose prompt says to pass everything, which must show as missed bad work | live, after a yes |
-| AC-006 | REQ-001 | The script's tests pass against the skeleton release it ships beside and its `staging` | the extensions repo's CI |
-| AC-008 | REQ-011, REQ-013 | A cost, a missing cost, each refusal, and an issue GitHub is slow to list | unit tests with a stand-in `gh` |
+| AC-006 | REQ-001 | The tests it places pass in Sanvio Factory and in the skeleton release it ships beside | Sanvio Factory's CI |
+| AC-008 | REQ-011, REQ-013 to REQ-015 | A cost, a missing cost, `projects` off, an issue GitHub is slow to list, and `evals` and `workflows` both on | unit tests with a stand-in `gh` |
 | AC-007 | Goal 3, REQ-011 to REQ-013 | Sanvio Factory's public example suite runs against a skeleton with `projects` on, from issue to scorecard, with a cost | live, after a yes |
 
 ## Forbidden Shortcuts
@@ -176,7 +194,7 @@ Affected:
 |---|---|---|
 | FS-001 | A copy of the reviewer's prompt inside the extension | REQ-001 |
 | FS-002 | A second agent judging whether the reviewer was right | REQ-004 |
-| FS-003 | Copying `eval_factory.py` into the extensions repo | Goal 3 |
+| FS-003 | A second copy of `eval_factory.py` in any repo | Goal 3 |
 
 ## Security Requirements
 
@@ -219,8 +237,10 @@ a broken one.
 ## Dependencies
 
 - SPEC-004, the `projects` extension, for part 2 only.
-- `loop.py` keeps `review_prompt` and `parse_verdict` under those names. The
-  extension's CI fails if they change.
+- `loop.py` keeps `review_prompt` and `parse_verdict` under those names, in both
+  factories. AC-006 fails if they change.
+- Sanvio Factory's release merges before this repo's, because `known.json` reads
+  its `main`.
 
 ## Out of Scope
 
@@ -230,13 +250,7 @@ a broken one.
 
 ## Open Questions
 
-- [ ] Q1. How the whole-factory part comes over:
-  a) leave `eval_factory.py` in Sanvio Factory and connect to it (recommended:
-  one copy to maintain, but a person needs a second clone).
-  b) Copy it into the extension: one install, and about 1,700 lines kept in step
-  in two repos.
-  c) Have the extension install it from Sanvio Factory, as `workflows` does. That
-  first needs its helpers split out, and `names.py` shared by two extensions.
-- [ ] Q2. Which part first:
-  a) the reviewer, then the whole factory (recommended: it's cheap to run and
-  covers what every pull request depends on). b) Both together.
+- [ ] Q1. Can the whole-factory part be an extension? (Pat, 2026-12-24.) Yes,
+  and *Design* now says how: installed from Sanvio Factory's repo, with one copy
+  of the code. This stays open until Pat confirms it.
+- [x] Q2. The reviewer first, then the whole factory (Pat, 2026-12-24).
