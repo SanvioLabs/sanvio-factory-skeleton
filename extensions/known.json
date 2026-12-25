@@ -1,4 +1,12 @@
 {
+  "aws-code-review": {
+    "commands": [
+      "aws-code-review"
+    ],
+    "path": "extensions/aws-code-review",
+    "ref": "main",
+    "repo": "https://github.com/SanvioLabs/sanvio-factory-extensions"
+  },
   "aws-well-architected-review": {
     "commands": [
       "well-architected"
