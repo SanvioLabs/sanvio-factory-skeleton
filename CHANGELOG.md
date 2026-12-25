@@ -7,6 +7,18 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-24 · Make an extension of your own: new and try
+
+`./factory new hello` makes an extension's starter files, and `./factory try
+hello` checks it and runs its tests in a throwaway copy of your factory, with
+nothing pushed. `./factory try hello hello Pat` runs its command there.
+[`extensions/README.md`](extensions/README.md) has the steps.
+
+Files: `scripts/make_extension.py`, `scripts/cli.py`, `scripts/extensions.py`,
+`tests/test_make_extension.py`, `extensions/README.md`, `README.md`.
+
+**Do:** nothing.
+
 ## 2026-12-24 · One command: ./factory
 
 `./factory run`, `./factory check` and `./factory add voice` replace typing

@@ -39,7 +39,8 @@ MANIFEST = "factory.json"
 ALLOWED = ("agents", "docs", "examples", "gates", "scripts", "skills", "steering", "tests")
 # Core files inside those folders, which no extension may write: the loop, the checks, this script, the folder
 # READMEs an extension adds rows to, and core's own tests.
-CORE = {"scripts/loop.py", "scripts/cli.py", "tests/test_cli.py", "scripts/logs.py", "scripts/sessions.py", "scripts/hooks.py", "scripts/export.py", "scripts/check_setup.py",
+CORE = {"scripts/loop.py", "scripts/cli.py", "tests/test_cli.py", "scripts/make_extension.py",
+        "tests/test_make_extension.py", "scripts/logs.py", "scripts/sessions.py", "scripts/hooks.py", "scripts/export.py", "scripts/check_setup.py",
         "scripts/extensions.py", "scripts/gateway.py", "scripts/adapters/__init__.py", "scripts/adapters/repo/__init__.py",
         "scripts/adapters/repo/github.py",
         "tests/test_adapters.py", "tests/test_logs.py", "tests/test_sessions.py", "tests/test_loop.py", "tests/test_hooks.py", "tests/test_export.py",

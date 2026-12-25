@@ -46,7 +46,8 @@ is often the wrong name for Python. Each extension adds another path to learn.
   apart from them could be newer or older than they are; one that lives in the
   repo always matches. A small installed command that finds the nearest factory
   and hands over to its `./factory` could follow.
-- New behaviour. Every command does what its script does today. A `status`
+- New behaviour, apart from `new` and `try` (added by Pat, 2026-12-24). Every
+  other command does what its script does today. A `status`
   command, shell completion and a `--version` are separate work.
 - Taking away the `scripts/*.py` paths, or warning people who use them.
 - Sanvio Factory, the full product. Its `bin/factory` runs a skill without
@@ -69,6 +70,8 @@ is often the wrong name for Python. Each extension adds another path to learn.
 | `./factory remove <extension>` | `scripts/extensions.py remove` |
 | `./factory list` | `scripts/extensions.py list` |
 | `./factory sessions on`, `off`, `show` | `scripts/sessions.py` |
+| `./factory new <name>` | nothing: it's new, and makes an extension's starter files |
+| `./factory try <name> [command]` | nothing: it's new, and runs an extension before it's pushed |
 
 Each extension names its own:
 
@@ -171,7 +174,7 @@ About 55 lines here and 80 in the extensions repo name a script a person runs.
 | ID | Pattern | Requirement |
 |---|---|---|
 | REQ-001 | Event-Driven | When `./factory <command> [arguments]` is run, the launcher shall run the command's script with the same arguments, current folder, environment, standard input and output, and exit with its exit code. Through `factory.cmd`, the characters *What a trial showed* lists are the one exception. |
-| REQ-002 | Ubiquitous | The core commands shall be `run`, `stop`, `check`, `add`, `update`, `remove`, `list` and `sessions`, as the table in *Design* maps them. |
+| REQ-002 | Ubiquitous | The core commands shall be `run`, `stop`, `check`, `add`, `update`, `remove`, `list`, `sessions`, `new` and `try`, as the table in *Design* maps them. |
 | REQ-003 | Event-Driven | When Ctrl-C is pressed, the script shall get it as it does when run by its path, and the launcher shall add no traceback of its own. |
 | REQ-004 | Ubiquitous | `factory` shall work from any folder, by its full path, through an alias or through a symlink. |
 | REQ-005 | Ubiquitous | `factory` and `factory.cmd` shall use the first Python on the machine that is 3.9 or newer, trying `python3`, `python` and, on Windows, `py -3`. If there is none, they shall say so in one line and exit 2. |
@@ -196,6 +199,19 @@ About 55 lines here and 80 in the extensions repo name a script a person runs.
 | REQ-013 | Unwanted | If a command's name isn't lowercase letters, digits and dashes, is a core command, is reserved (`help`, `skill`, `status`, `version`), or belongs to another extension that's on, or if its script isn't a `.py` file under `scripts/` that the same extension places, then `add` and `update` shall refuse and change nothing. |
 | REQ-014 | Ubiquitous | `extensions/known.json` shall list each extension's command names, so REQ-009 works offline, and they shall not be recorded as part of an extension's source. |
 | REQ-015 | Event-Driven | When `check_setup.py` runs, it shall report as FAIL a command in `factory.json` that breaks REQ-013. |
+
+### Making an extension
+
+Added by Pat, 2026-12-24, once `./factory` was built: `add` takes only a pushed
+`https` repo, so every change to a new extension meant a push and a merge.
+
+| ID | Pattern | Requirement |
+|---|---|---|
+| REQ-021 | Event-Driven | When `new <name>` is run, it shall make an `extension.json`, a script and a test that `try` passes as they are, in `projects/my-extensions/<name>`, making `projects/my-extensions` a git repo if it isn't one. Given a folder, it shall make them there. |
+| REQ-022 | Unwanted | If the name can't be a command, the folder holds anything, or it would be in the factory's own repo, then `new` shall refuse and change nothing. |
+| REQ-023 | Event-Driven | When `try <name>` is run, it shall refuse whatever `add` would refuse, run the extension's tests in a copy of the factory that holds it, and print the `./factory add` line to use once it's pushed. |
+| REQ-024 | Event-Driven | When `try <name> <command> [arguments]` is run, it shall run that command in such a copy, with the current folder, standard input, output and exit code REQ-001 gives. |
+| REQ-025 | Ubiquitous | `try` shall change nothing in the factory, and leave no copy behind, on an error and on Ctrl-C too. The copy shall hold no git history, `.loop/` or `projects/`, so a command that starts the loop can't start a second one on the factory's repo. |
 
 ### Keeping what works today
 
@@ -224,6 +240,8 @@ About 55 lines here and 80 in the extensions repo name a script a person runs.
 | AC-011 | REQ-017, REQ-018 | No guide or printed message tells a person to run a `scripts/*.py` that has a command | a test over both repos' text, apart from three named exceptions: the machine uses in REQ-018, the older form in REQ-019 and the Windows form in SEC-003 |
 | AC-012 | REQ-019 | Each extension's tests pass in the last released skeleton, 2026.12, and in the one with the launcher | the extensions repo's CI |
 | AC-013 | Goals 1 to 3 | In a sandbox: `./factory add voice`, merge, `./factory voice`, `./factory run --once`, `./factory remove voice` | live, on macOS and Windows |
+| AC-015 | REQ-021 to REQ-025 | A new extension passes `try` untouched; each refusal changes nothing; a command run by `try` gets its arguments and gives its exit code; the factory's files are the same after, and no copy is left | unit tests |
+| AC-016 | REQ-023 | `try` passes on each extension in the extensions repo | by hand, 2026-12-24 |
 
 ## Forbidden Shortcuts
 
