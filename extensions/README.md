@@ -50,3 +50,29 @@ The script is a `.py` file in `scripts/` that the extension places. It gets what
 the person typed after the name as its arguments, and its `--help` should say
 what it does. A name is lowercase letters, digits and dashes. It can't be one
 of the core's or another extension's, or `help`, `skill`, `status` or `version`.
+
+## Offering a hook
+
+An extension can also offer a hook for the loop (*Hooks* in the
+[README](../README.md)):
+
+```json
+"hooks": {
+  "check": {"at": "pre:scale", "script": "scripts/notes.py", "args": ["check"], "timeout": 300,
+            "on_fail": "block", "help": "Check the notes before each pull request opens"}
+}
+```
+
+It's off until a person runs `./factory hooks on <name>`, which shows them what
+you wrote here. Say in `help` what it does that they'd want to know, such as
+posting to GitHub. `every`, `timeout` and `on_fail` work as they do in
+`loop.json`. The script is one your extension places, and an argument can hold
+letters, digits and `. _ / = : -`.
+
+If it can't work without a setting, name that and say what goes there, and `on`
+refuses until `loop.json` has it:
+`"needs": {"notes.folder": "Name the folder your notes are in"}`.
+
+**An agent never turns a hook on by itself.** It shows the person what
+`./factory hooks on <name>` prints, waits for their yes, and only then adds
+`--yes`.

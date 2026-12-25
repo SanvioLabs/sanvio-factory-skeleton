@@ -11,8 +11,10 @@ From Sanvio Factory Skeleton by Sanvio Labs, MIT: https://github.com/SanvioLabs/
 """
 import math
 import os
+import shlex
 import signal
 import subprocess
+import sys
 import threading
 import time
 from contextlib import contextmanager
@@ -20,6 +22,7 @@ from datetime import datetime
 
 TIMEOUT = 60  # seconds one hook may take, unless its entry says; a during hook without every has no limit
 OUTPUT_CAP = 100_000
+PYTHON = "{python}"  # what a command starts with to be run by the Python that runs its caller (SPEC-012)
 
 
 def on_windows():
@@ -55,6 +58,14 @@ def end_group(pid):
         os.killpg(pid, signal.SIGKILL)
     except (ProcessLookupError, PermissionError):
         pass
+
+
+def command(run):
+    """An entry's command as the shell gets it. A settings file can be shared, and python3 isn't on every machine, so
+    {python} at its start stands for the Python running this."""
+    if not run.startswith(PYTHON + " "):
+        return run
+    return ('"{}"'.format(sys.executable) if on_windows() else shlex.quote(sys.executable)) + run[len(PYTHON):]
 
 
 def entry_problem(hook, points, may_block):
@@ -138,7 +149,7 @@ class Runner:
     def one(self, hook, name, text, subject):
         """Run one hook to its end or its timeout. Its exit code, or None when it timed out."""
         # nosec B602: a hook is a command the factory's owner wrote in loop.json, run through the shell on purpose
-        proc = subprocess.Popen(hook["run"], cwd=self.root, shell=True, stdin=subprocess.PIPE,  # nosec B602
+        proc = subprocess.Popen(command(hook["run"]), cwd=self.root, shell=True, stdin=subprocess.PIPE,  # nosec B602
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                                 errors="replace", **own_group())
         self.started(name, proc.pid, subject)
@@ -184,7 +195,7 @@ class Runner:
         limit = hook.get("timeout", TIMEOUT if every else None)
         while not over.is_set():
             with open(self.output(subject), "a", encoding="utf-8") as out:
-                proc = subprocess.Popen(hook["run"], cwd=self.root, shell=True,  # nosec B602, as in one()
+                proc = subprocess.Popen(command(hook["run"]), cwd=self.root, shell=True,  # nosec B602, as in one()
                                         stdin=subprocess.PIPE, stdout=out, stderr=out, text=True, encoding="utf-8",
                                         **own_group())
             self.started(name, proc.pid, subject)

@@ -391,6 +391,27 @@ with your files and sign-ins. The loop reads `hooks` once, when it starts, from
 the clone it runs in, so an agent's change to them does nothing until you merge
 it and start the loop again. `run --dry-run` lists them and runs none.
 
+### Hooks from an extension
+
+An extension can offer a hook. Adding the extension leaves it off, and you turn
+it on when you want it:
+
+```bash
+./factory hooks                      # every hook that's on, whose it is, and those on offer
+./factory hooks on review-replies    # shows what would run, when, and what a failure does, then asks
+./factory hooks off review-replies
+```
+
+`on` adds the entry to `loop.json` on this machine, so do it on the one that runs
+the loop, then stop the loop and start it again. It applies to every repo the
+loop works. If an update changes a hook, the one you approved keeps running until
+you say yes to the new one. `./factory remove` turns an extension's hooks off
+right away, before its pull request is merged. Hooks you wrote yourself are
+listed and never changed.
+
+`{python}` at the start of `run` stands for the Python that runs the loop, so the
+same `loop.json` works on every machine. You can use it in your own hooks too.
+
 ### Metrics
 
 [`scripts/export.py`](scripts/export.py) is a hook that sends the event on: `--file`

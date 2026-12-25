@@ -1,6 +1,6 @@
 ---
 id: SPEC-012
-status: draft
+status: in-progress
 created: 2026-12-24
 updated: 2026-12-24
 owner: Pat
@@ -62,7 +62,9 @@ In `extension.json`:
 }
 ```
 
-It names a script and its arguments, not a shell line. `add` and `update` record
+It names a script and its arguments, not a shell line. `needs` can name settings
+`loop.json` has to hold first, each with a line on what goes there:
+`"needs": {"findings.scans": "..."}`. `add` and `update` record
 it in `factory.json`, in the pull request a person reviews. An older factory
 ignores the field.
 
@@ -150,6 +152,7 @@ hook is told, so it would need a change before it could offer one.
 | ID | Pattern | Requirement |
 |---|---|---|
 | REQ-010 | Event-Driven | When `remove` runs and the extension's hooks are on, it shall take them out of `loop.json` as `hooks off` does, say which, then open the pull request. If the pull request can't be opened, or is closed without merging, the hooks stay off and `hooks on` brings them back. |
+| REQ-014 | Unwanted | If a hook `needs` a setting `loop.json` doesn't hold, then `on` shall change nothing, name the setting and give the extension's line on it. |
 | REQ-013 | Unwanted | If an entry edited by hand runs the extension's script, then `remove` shall refuse, show it, and change nothing: `off` leaves such an entry for the person, and removing the script would break it. |
 | REQ-011 | Unwanted | If an update changes a hook that's on, then the entry in `loop.json` shall stay as the person approved it, the pull request shall show the old and the new, and `hooks on` shall offer the change as a new question. |
 | REQ-012 | Event-Driven | When `check` runs, it shall report as FAIL a hook whose script is missing, and as WARN one that differs from what its extension offers now. |
@@ -160,6 +163,7 @@ hook is told, so it would need a change before it could offer one.
 |---|---|---|---|
 | AC-001 | REQ-001, REQ-002 | Each refusal changes nothing; a sound hook is recorded, listed, and not in `loop.json` | unit tests |
 | AC-002 | REQ-003, REQ-004 | The text for a hook that may block and for one that can't; no, no terminal, and `--yes` | unit tests |
+| AC-007 | REQ-014 | Missing, empty and present, by a dotted name | unit tests |
 | AC-003 | REQ-005 to REQ-007 | `on` then `off` leaves the same settings and hooks, with a hand-written hook in the list; a hand-edited entry is left and named | unit tests |
 | AC-004 | REQ-008, REQ-010 to REQ-013 | Each, with the extension updated, removed, and its script deleted by hand | unit tests |
 | AC-005 | REQ-009 | A `{python}` hook runs on Linux, macOS and Windows, from a Python whose path has a space | CI |
@@ -210,8 +214,7 @@ None identified for this spec. No model is called.
 ## Dependencies
 
 - SPEC-006, for the runner and its rules. SPEC-009, for the command.
-- SPEC-010 is the second extension with a hook to offer. `review-replies` is the
-  only one today, so this is worth more once `findings` is built.
+- SPEC-010. `review-replies` and `findings` are the first two with a hook to offer.
 
 ## Out of Scope
 
@@ -220,8 +223,14 @@ None identified for this spec. No model is called.
 
 ## Open Questions
 
-Both answered by Pat, 2026-12-24:
+All answered by Pat, 2026-12-24:
 
 - [x] Q1. `hooks on` changes `loop.json` on this machine, as `./factory sessions
   on` does. A person who shares that file commits the change.
 - [x] Q2. Removing an extension turns its hooks off as part of the removal.
+- [x] Q3. `findings` can't check a fix without its scan command, and its hook
+  would block every ticket made from a finding. So `on` refuses until the setting
+  is there (REQ-014).
+- [x] Q4. An agent may turn a hook on with `--yes`, once the person has seen what
+  `on` prints and said yes (SEC-003).
+- [x] Q5. Built for `2027.02`. Nothing merges before the January 19 cut.
