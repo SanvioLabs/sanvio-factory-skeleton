@@ -736,6 +736,38 @@ class CodeHost(CodeHost):
         self.go()
         self.assertTrue(self.prompts()[0].startswith("You are planning"))
 
+    def test_a_requeued_issue_only_retries_with_feedback_from_this_run(self):
+        (self.state / "record-prompts").write_text("")
+        (self.state / "verdict").write_text("FIX")
+        self.cfg.update(max_rounds=1, test_command="echo old output")
+        self.go()
+        self.assertEqual(self.status()["issues"][0]["state"], "blocked")
+
+        # The stand-in tracker still lists the issue as ready. Save what a person
+        # can read just before the new run replaces the previous run's evidence.
+        self.hook("pre:validate", """
+from pathlib import Path
+if event["round"] == 1:
+    for name in ("review.md", "test-output.txt"):
+        Path(os.environ["LOOP_TEST_STATE"], name).write_bytes(Path(event["folder"], name).read_bytes())
+""")
+        (self.state / "verdict").write_text("PASS")
+        self.cfg.update(max_rounds=2, test_command="echo new output && " + exists_command("missing.txt"))
+        self.go()
+        self.assertIn("feature.txt is wrong.", (self.state / "review.md").read_text())
+        self.assertIn("old output", (self.state / "test-output.txt").read_text())
+
+        first, requeued, retry = [p for p in self.prompts() if p.startswith("Make the change")]
+        for prompt in (first, requeued, retry):
+            self.assertNotIn("feature.txt is wrong.", prompt)
+            self.assertNotIn("old output", prompt)
+        for prompt in (first, requeued):
+            self.assertNotIn("An earlier round failed", prompt)
+            self.assertNotIn("Looks right.", prompt)
+            self.assertNotIn("new output", prompt)
+        for part in ("An earlier round failed", "Looks right.", "new output"):
+            self.assertIn(part, retry)
+
     def test_a_good_change_opens_a_pull_request_in_five_steps(self):
         self.assertEqual(self.go(), 0)
         steps = [step_of(l) for l in self.lines()]

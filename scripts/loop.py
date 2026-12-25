@@ -892,6 +892,7 @@ class Loop:
             return self.block(number, str(err), fix=FIX_MACHINE)
 
         problems = []
+        last_review = last_tests = ""
         for round_no in range(1, self.cfg["max_rounds"] + 1):
             if self.halt(number, "before round {}".format(round_no)):
                 return
@@ -900,9 +901,6 @@ class Loop:
             if over:
                 return self.block(number, over, rounds=round_no - 1, fix=FIX_BUDGET)
 
-            last_review = (folder / "review.md").read_text(encoding="utf-8") if (folder / "review.md").exists() else ""
-            last_tests = ((folder / "test-output.txt").read_text(encoding="utf-8")
-                          if (folder / "test-output.txt").exists() else "")
             why = self.hooks("pre:build", number)
             if why:
                 return self.block(number, why, rounds=round_no - 1, fix=FIX_MACHINE)
@@ -960,6 +958,7 @@ class Loop:
                 return self.block(number, why, rounds=round_no, fix=FIX_MACHINE)
             if passed:
                 return self.scale(issue, branch, round_no, problems)
+            last_review, last_tests = review, tout
             problems.append("round {}: {}".format(
                 round_no, findings(review) if rcode == 0 else "review did not run"))
 

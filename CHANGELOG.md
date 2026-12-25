@@ -25,6 +25,15 @@ and uncommitted edits alone. The next real run still handles recovery.
 Files: `scripts/loop.py`, `tests/test_loop.py`.
 
 **Do:** nothing. Use `--dry-run` to see which issue the loop would take.
+## 2026-12-25 · A requeued issue starts with a fresh build prompt
+
+The first build of each run now gets the new plan alone. The previous run's
+review and test output stay on disk until validation replaces them. Each retry
+gets feedback from the round that just failed.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** nothing.
 
 ## 2026-12-25 · Get me started, whether or not you write code
 
