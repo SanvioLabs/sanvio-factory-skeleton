@@ -48,19 +48,21 @@ one?" Don't guess it from what you can see.
 | Their account | What you may work with |
 |---|---|
 | Business, with terms that rule out training on their data | Customers' names, contact details and what they ordered |
-| Personal, or they aren't sure | Made-up examples only. Help them make one that looks like the real thing |
+| Personal, or they aren't sure | Made-up customers and orders only. Help them make one that looks like the real thing. Their own price list and rules are theirs to share |
 
 On any account, leave out health details, which includes allergies, and payment
 cards, government IDs, anything about children, and staff records. Those need
 written permission first. If the work can't do without one, such as an allergy on
-a catering order, the draft leaves it out, and your notes to them list it as a line to add
-by hand before it goes. If they paste one anyway, say so and don't write it down.
+a catering order, the draft leaves it out, and your notes to them say only that
+there's something to add by hand, never what it is. If they paste one anyway, say
+so, and save what they pasted without it.
 
 Write the answer, and the date, at the top of `rules.md`.
 
 ### 2. Hear about the last time
 
-Ask about the last time someone really did this, never how it usually goes:
+Ask what the business is called, unless `company/COMPANY.md` says. Then ask about
+the last time someone really did this, never how it usually goes:
 
 1. What came in, and from where?
 2. What went out, and to whom?
@@ -78,6 +80,15 @@ allows.
 The rules are usually in someone's head. That's normal, and it isn't a reason to
 stop. Say: "Tell me the rules the way you'd tell a new person on their first day.
 I'll write them down."
+
+If they say "just ask me", do. Whatever they've said, ask about each of these that
+fits the work, because people forget to mention them:
+
+- What gets added to the price: delivery, staff, tax, a minimum?
+- Is this price list the current one, and what happens with something that isn't on it?
+- Is there a deposit, and how long is the offer good for?
+- What can't you promise until you've checked something else?
+- When do you make an exception, and who decides?
 
 Write `rules.md`: numbered, one rule to a line, each one something a stranger could
 check by reading the result. Use their words. When a rule is vague ("a fair
@@ -102,6 +113,11 @@ number and what it found, or `PASS`.
 
 - It reads prices from their list and does the sums itself. It never trusts a
   total in the draft. Use `decimal` for money, never `float`.
+- It compares names, amounts and dates with the copy of the request in `inbox/`. A
+  wrong customer's name is an easy mistake and an embarrassing one.
+- It takes a [person] answer, such as a discount they've agreed, only when
+  `notes.md` records it in a line of its own: what, who said so and the date.
+  Write that line only when they've told you.
 - It fails on an empty value, `TBD`, `TODO` or a `{{placeholder}}`.
 - If it can't read a file, that's a failure and never a `PASS`.
 
@@ -111,7 +127,9 @@ The good one passes, and each broken one fails on its own rule. Keep them in
 
 ### 5. Do the first one
 
-1. They paste or attach what came in. Save it in `inbox/` yourself.
+1. Read the account line at the top of `rules.md`, every time. If it says made-up
+   examples only, say so before they paste anything. Then they paste or attach what
+   came in, and you save it in `inbox/`, without the details step 1 leaves out.
 2. Draft into `out/<date>-<short-name>/`:
    - `customer.txt`, exactly what the customer gets, ready to paste into an email.
      Plain text, no Markdown, no file names, no notes.
@@ -121,6 +139,7 @@ The good one passes, and each broken one fails on its own rule. Keep them in
    rule to make a draft pass.
 4. Give the draft and `rules.md` to [`agents/reviewer.md`](../../agents/reviewer.md) in a session of its
    own, reading as the person who'll receive it. Fix what it finds and check again.
+   When only the owner knows the answer, put the question in the notes instead.
 5. Show them `customer.txt` in full, then the notes. Ask what they'd change.
 
 They send it. You never do.
@@ -130,8 +149,8 @@ They send it. You never do.
 When they change something, ask if it's always true. If it is, it becomes a rule, and
 a check if a script can decide it. If it was just this once, leave the rules alone.
 
-Tell them how to do the next one: open this folder and say "do the next
-<name>". When you hear that, read `rules.md` and start at step 5.
+Tell them how to do the next one: open the factory's folder, the one they opened
+today and not the one inside it, and say "do the next <name>". When you hear that, read `rules.md` and start at step 5.
 
 End by saying where the files are, what the check catches, what it can't, and that
 they still read every one before it goes.
