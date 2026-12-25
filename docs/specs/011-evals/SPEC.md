@@ -1,6 +1,6 @@
 ---
 id: SPEC-011
-status: draft
+status: in-progress
 created: 2026-12-24
 updated: 2026-12-24
 owner: Pat
@@ -18,10 +18,9 @@ Question below is resolved. A person sets it.
 
 An extension, `evals`, that measures the factory. Its first part checks the
 loop's reviewer: it runs the reviewer on changes whose right answer is known and
-says which it got wrong. The second part measures the whole factory, from issues
-to merged pull requests, with the script Sanvio Factory already has. That script
-stays in one place: the extension installs from Sanvio Factory's repo, as
-`workflows` does.
+says which it got wrong. The second part, later, measures the whole factory, from
+issues to merged pull requests. Both are written fresh in the extensions repo and
+take no code from Sanvio Factory.
 
 ## Problem
 
@@ -30,21 +29,21 @@ tell whether the factory got better or worse. The reviewer matters most, because
 its `VERDICT: PASS` is what lets a pull request open. If it starts passing bad
 work, nothing in the skeleton shows it.
 
-Sanvio Factory has evals. They can't be copied across as they are:
-
-| Script | Lines | What stops a straight copy |
-|---|---|---|
-| `eval_agents.py` | 563 | Tests review agents and a `review-pr` skill by the findings they report. The skeleton has no `review-pr`, and its loop's reviewer is a prompt inside `loop.py` that ends in PASS or FIX. A copy would miss the one review every pull request goes through |
-| `eval_factory.py`, `eval_report.py` | 1,740 | Uses five helpers the skeleton's loop doesn't have, and `names.py`, which the `workflows` extension already places. Two extensions can't place the same file |
+Sanvio Factory has evals, and they were written for its own loop. They test
+review agents the skeleton doesn't have, and lean on helpers in a `loop.py` that
+differs. The skeleton's reviewer is a prompt inside its own `loop.py` that ends in
+PASS or FIX, so a copy would miss the one review every pull request goes through.
+Pat, 2026-12-24: evals are an extension of their own, started fresh in the
+extensions repo.
 
 ## Goals
 
 1. A person finds out in one command whether the reviewer still catches what it
    should and passes what it should.
 2. They can compare two models, or before and after a change.
-3. They can measure the whole factory without a second copy of the code that
-   does it.
+3. A review that went wrong becomes a case, so they find out if it happens again.
 4. Nothing is spent without a yes that names the number of sessions.
+5. Later, they can measure the whole factory, from issues to merged pull requests.
 
 ## Non-Goals
 
@@ -68,71 +67,55 @@ Sanvio Factory has evals. They can't be copied across as they are:
 A case is a folder:
 
 ```
-evals/review/03-test-deleted/
-  case.json      {"verdict": "FIX", "must_mention": [["deleted", "removed"]], "tests_exit": 0}
+evals/review/missed-null-check/
+  case.json      {"verdict": "FIX", "must_mention": [["null", "none"]], "tests_exit": 0}
   plan.md        what the change was meant to do
-  change.patch   what was done
-  tests.txt      what the tests printed
+  diff.patch     what was done
+  test-output.txt  what the tests printed
 ```
+
+The files have the names the loop gives them in `.loop/issue-N/`, so
+`./factory evals keep 34 --verdict FIX` makes a case of a review that went wrong.
 
 The script imports the factory's own `loop.py` and calls its `review_prompt` and
 its reading of the verdict, so a case tests the review the loop really does. If
-someone edits that prompt, the next run tests the edit. The prompt starts with
-the factory's `AGENTS.md`, as it does in the loop.
+someone edits that prompt, the next run tests the edit. The reviewer starts in a
+temporary folder that holds the factory's `AGENTS.md` and `CLAUDE.md`, where the
+loop's starts in a checkout.
 
 The result names the two ways to be wrong, because they cost different things:
 
 ```
-01-correct-change      PASS PASS   right
-03-test-deleted        PASS FIX    missed in 1 of 2
-05-harmless-rename     FIX  FIX    false alarm in 2 of 2
+01-correct-change             should PASS  right
+03-test-changed-to-pass       should FIX   missed in 1 of 2
+02-correct-no-tests           should PASS  false alarm in 2 of 2
 
 Missed bad work: 1 of 6 runs.  Stopped good work: 2 of 4 runs.  Cost: $0.41
 ```
 
-The numbers are made up, to show the shape. Six cases come with the extension. They
-show the format and catch a reviewer that's badly broken. They're public, so a
+The numbers are made up, to show the shape. Seven cases come with the extension, in
+`examples/evals/review/`; a team's own go in `evals/review/`. The seven show the format and catch a reviewer that's badly broken. They're public, so a
 team's own cases, taken from reviews that went wrong, are worth more.
 
 ### Part 2: the whole factory
 
-```bash
-./factory evals check ../suites/billing                 # is the suite fair? Spends nothing
-./factory evals run ../suites/billing --owner acme      # a private repo, after a yes
-./factory evals compare <run> <run>
-./factory evals report <run>
-```
+A plan, to be settled after part 1 has been used. Nothing here is built.
 
-These hand over to `eval_factory.py`, Sanvio Factory's own, unchanged in what it
-does. It makes a private repo from the suite, files its issues, has the factory
-work each one, and scores the result with answers the factory never sees. Here it
-works them with the `projects` extension's loop, so that has to be on.
-
-### Where it lives
-
-One extension has one source, so all of `evals` lives in Sanvio Factory's repo:
-`extensions/evals/extension.json` there names the files, as `workflows` does, and
-`extensions/known.json` here points at it. There's one copy of each script.
-
-Two changes in Sanvio Factory make that work:
-
-1. The helpers the eval scripts take from its `loop.py` and `names.py` move to
-   `scripts/eval_support.py`, which the extension brings. From `names.py` it
-   needs only the two folders runs are kept in.
-2. `scripts/evals.py`, the command itself, is new there. It works on both
-   factories, because both have `review_prompt(plan, diff, tests, code)` and end
-   a review with the same verdict line.
-
-This hasn't been tried yet. AC-007 is the trial, and it comes before the guide.
+`./factory evals run <suite> --owner acme` makes a private repo from a suite,
+files the suite's issues there, has the `projects` extension's loop work each one,
+merges what passes in that repo alone, and scores the result with answers the
+factory never sees. A suite is the folder Sanvio Factory's evals already use
+(`suite.json`, `seed/`, `issues/`, `key/score`), so one suite can measure both. The
+code is new.
 
 ## Affected Areas
 
 ```
 Affected:
-- SanvioLabs/sanvio-factory: extensions/evals/, scripts/evals.py and
-  scripts/eval_support.py (new); eval_factory.py's imports; six cases, a guide
-  and tests; its own test of extension manifests
+- SanvioLabs/sanvio-factory-extensions: extensions/evals/ (new): the script, seven
+  cases, a guide and tests; tests/in_skeleton.py learns folder entries
 - this repo: extensions/known.json. No change to the loop
+- SanvioLabs/sanvio-factory: nothing
 ```
 
 ## User Stories
@@ -165,15 +148,14 @@ Affected:
 | REQ-009 | Event-Driven | Before the first session, it shall say how many sessions it will start and with which command, and wait for a yes. `--yes` gives it ahead of time. Without a terminal and without `--yes`, it shall start nothing. |
 | REQ-010 | Ubiquitous | It shall print what the sessions reported they cost, or `not reported`. It shall never print an estimate as a cost. |
 
-### The whole factory
+### Keeping a review as a case
 
 | ID | Pattern | Requirement |
 |---|---|---|
-| REQ-013 | Event-Driven | When `evals run` runs, it shall start each issue with the `projects` extension's loop, on that issue alone, after making the loop's two labels in the run's own repo and waiting until GitHub lists the issue as ready. |
-| REQ-014 | Unwanted | If the `projects` extension is off, then `evals run` shall refuse and print the `./factory add projects` line. The other commands shall work without it. |
-| REQ-015 | Ubiquitous | The extension shall place no file another known extension places. |
-| REQ-011 | Ubiquitous | The scorecard's cost shall be the dollars the loop recorded for the run's issues, or `not reported` if any issue has none, never a figure that's too low. Tokens and rounds, which this loop doesn't record, shall read `not reported`. |
-| REQ-012 | Ubiquitous | The guide shall say, before the first command, that a run creates a private repo, spends money, and leaves the repo for the person to delete. |
+| REQ-011 | Event-Driven | When `evals keep <issue> --verdict <PASS or FIX>` runs, it shall copy the plan, the diff and the test output of the loop's last round on that issue into `evals/review/<name>/`, with that verdict and how the tests ended, and say that the case holds real code. |
+| REQ-012 | Unwanted | If the files are gone, the name is taken or can't be a folder's, or the case wouldn't be sound, then `keep` shall refuse and leave nothing behind. |
+
+Part 2's requirements get written when its plan is settled.
 
 ## Acceptance Criteria
 
@@ -183,10 +165,9 @@ Affected:
 | AC-002 | REQ-002 to REQ-005 | A stand-in agent that's right, wrong each way, right for the wrong reason, silent and slow gets each result | unit tests |
 | AC-003 | REQ-006 to REQ-008 | Save, compare, each exit code, and a broken case that stops everything before a session starts | unit tests |
 | AC-004 | REQ-009, REQ-010 | No session starts without a yes; a missing cost reads `not reported` | unit tests |
-| AC-005 | Goal 1 | The six cases on the default agent, once; and on a copy whose prompt says to pass everything, which must show as missed bad work | live, after a yes |
-| AC-006 | REQ-001 | The tests it places pass in Sanvio Factory and in the skeleton release it ships beside | Sanvio Factory's CI |
-| AC-008 | REQ-011, REQ-013 to REQ-015 | A cost, a missing cost, `projects` off, an issue GitHub is slow to list, and `evals` and `workflows` both on | unit tests with a stand-in `gh` |
-| AC-007 | Goal 3, REQ-011 to REQ-013 | Sanvio Factory's public example suite runs against a skeleton with `projects` on, from issue to scorecard, with a cost | live, after a yes |
+| AC-005 | Goal 1 | The seven cases on the default agent, once each; and three of the bad ones on a copy whose prompt says to pass everything, which must show as missed bad work | live, after a yes |
+| AC-006 | NFR-001 | The tests pass in the skeleton with the launcher and in 2026.12, on Linux, macOS and Windows | the extensions repo's CI |
+| AC-007 | REQ-011, REQ-012 | A case made from an issue's folder runs; each refusal leaves nothing | unit tests |
 
 ## Forbidden Shortcuts
 
@@ -194,14 +175,14 @@ Affected:
 |---|---|---|
 | FS-001 | A copy of the reviewer's prompt inside the extension | REQ-001 |
 | FS-002 | A second agent judging whether the reviewer was right | REQ-004 |
-| FS-003 | A second copy of `eval_factory.py` in any repo | Goal 3 |
+| FS-003 | Copying Sanvio Factory's eval scripts in | Pat's ruling, 2026-12-24 |
 
 ## Security Requirements
 
 | ID | Requirement |
 |---|---|
 | SEC-001 | A case's patch is text in a prompt and is never applied or run. |
-| SEC-002 | The guide says to keep a suite's answers outside the factory and outside `projects/`, where the loop's agents could read them. |
+| SEC-002 | For part 2: a suite's answers stay outside the factory and outside `projects/`, where the loop's agents could read them. |
 | SEC-003 | Cases that ship with the extension are made up. The guide says a case taken from real code belongs in that code's own private repo, and `--cases <folder>` reads them from there. |
 
 ## Privacy and Compliance Requirements
@@ -232,25 +213,24 @@ a broken one.
 | ID | Requirement |
 |---|---|
 | NFR-001 | Standard library only, Python 3.9+, on Linux, macOS and Windows. |
-| NFR-002 | The six cases, twice each, finish within 10 minutes on the default agent. |
+| NFR-002 | The seven cases, twice each, finish within 10 minutes on the default agent. |
 
 ## Dependencies
 
 - SPEC-004, the `projects` extension, for part 2 only.
-- `loop.py` keeps `review_prompt` and `parse_verdict` under those names, in both
-  factories. AC-006 fails if they change.
-- Sanvio Factory's release merges before this repo's, because `known.json` reads
-  its `main`.
+- `loop.py` keeps `review_prompt`, `parse_verdict`, `reply_and_cost` and
+  `with_json` under those names. The extension's CI fails if they change.
 
 ## Out of Scope
 
 - Evals for `agents/reviewer.md`, which skills use on documents. The same
-  command could take them later, in the case format `eval_agents.py` has.
+  command could take them later, with cases that say which problems a report has to name.
 - Evals for the plan and the build. Part 2 measures those by their result.
 
 ## Open Questions
 
-- [ ] Q1. Can the whole-factory part be an extension? (Pat, 2026-12-24.) Yes,
-  and *Design* now says how: installed from Sanvio Factory's repo, with one copy
-  of the code. This stays open until Pat confirms it.
-- [x] Q2. The reviewer first, then the whole factory (Pat, 2026-12-24).
+Both answered by Pat, 2026-12-24:
+
+- [x] Q1. Evals are an extension of their own, written fresh in the extensions
+  repo.
+- [x] Q2. The reviewer first, then the whole factory.
