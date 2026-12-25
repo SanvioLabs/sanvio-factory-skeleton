@@ -201,6 +201,9 @@ elif args[:2] == ["pr", "list"]:
     heads = open(path).read().split() if os.path.exists(path) else []
     print("https://example.test/pull/2" if head in heads else "")
 elif args[:2] == ["issue", "view"]:
+    if os.path.exists(os.path.join(state, "issue-view-fails")):
+        print("HTTP 503: tracker unavailable", file=sys.stderr)
+        sys.exit(1)
     path = os.path.join(state, "issue-state")
     print(open(path).read().strip() if os.path.exists(path) else "OPEN")
 elif args[:2] == ["pr", "create"]:
@@ -869,7 +872,8 @@ if event["round"] == 1:
         self.assertFalse((self.work / ".loop" / "lessons.md").exists())
         self.assertFalse((self.work / ".loop" / "lock").exists())
         remote = git(self.work, "ls-remote", "origin", "loop/issue-12").stdout
-        self.assertIn("refs/heads/loop/issue-12", remote)
+        tested = git(self.work, "rev-parse", "loop/issue-12").stdout.strip()
+        self.assertEqual(remote.split(), [tested, "refs/heads/loop/issue-12"])
 
     def test_switched_issue_checkout_is_left_alone_even_after_an_interruption(self):
         runner = loop.Loop(self.work, self.cfg)
@@ -1015,6 +1019,73 @@ if event["round"] == 1:
         self.assertIn("**What went wrong:**", lesson)
         self.assertIn("feature.txt is wrong.", lesson)
         self.assertIn("**What should have happened:** unknown", lesson)
+
+    def test_a_failed_final_issue_check_keeps_the_tested_change_local(self):
+        (self.state / "issue-view-fails").touch()
+        self.assertEqual(self.go(), 0)
+        row = self.status()["issues"][0]
+        self.assertEqual((row["state"], row["step"], row["tests"], row["review"]), ("blocked", "SCALE", "passed", "PASS"))
+        self.assertIn("final check could not confirm the issue was open", row["note"])
+        log = "\n".join(self.lines())
+        self.assertIn("HTTP 503", log)
+        self.assertIn("BLOCKED " + row["note"], log)
+        self.assertEqual(git(self.work, "show", "loop/issue-12:feature.txt").stdout, "done")
+        tree = Path(self.cfg["worktree_dir"]) / "issue-12"
+        self.assertEqual((tree / "feature.txt").read_text(), "done")
+        self.assertEqual(git(self.work, "ls-remote", "origin", "loop/issue-12").stdout, "")
+        self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
+        comment = self.comments()[0]
+        self.assertIn("restore tracker access and confirm the issue is still open", comment)
+        self.assertIn("take loop-blocked off and put loop-ready back", comment)
+
+    def test_a_failed_final_check_stops_polling_if_the_tracker_cant_block_the_issue(self):
+        (self.state / "issue-view-fails").touch()
+        (self.state / "comment-fails").touch()
+        runner = loop.Loop(self.work, self.cfg)
+        # The tracker can still list the issue as ready. Fail fast if the loop polls it again.
+        polls = [[github.as_item(issue(12))], AssertionError("polled again after failing to block")]
+        with mock.patch.object(runner.tracker, "ready", side_effect=polls), \
+                mock.patch.object(runner.tracker, "mark", side_effect=loop.adapters.AdapterError("labels unavailable")), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(runner.run(), 1)
+        row = self.status()["issues"][0]
+        self.assertEqual((row["state"], row["step"]), ("blocked", "SCALE"))
+        self.assertFalse(self.status()["running"])
+        self.assertEqual([step_of(line) for line in self.lines()].count("BUILD"), 1)
+        for text in ("final check", "could not confirm the label changes", "restore tracker access",
+                     "loop-blocked", "loop-ready", "restart the loop"):
+            self.assertIn(text, row["note"])
+            self.assertIn(text, "\n".join(self.lines()))
+        self.assertFalse((runner.dir / "STOP").exists())
+        self.assertEqual(git(self.work, "ls-remote", "origin", "loop/issue-12").stdout, "")
+        self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
+
+        (self.state / "issue-view-fails").unlink()
+        (self.state / "comment-fails").unlink()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(runner.run(once=True), 0)
+        self.assertEqual(self.status()["issues"][0]["state"], "pr")
+
+    def test_a_failed_final_check_reports_how_to_restart_when_only_comments_work(self):
+        (self.state / "issue-view-fails").touch()
+        with mock.patch.object(github.Tracker, "mark", side_effect=loop.adapters.AdapterError("labels unavailable")):
+            self.assertEqual(self.go(), 1)
+        comment, = self.comments()
+        advice = ("The tracker could not confirm the label changes, so polling stopped. To retry, "
+                  "restore tracker access and confirm the issue is still open, check that loop-blocked is off "
+                  "and loop-ready is on, then restart the loop")
+        self.assertIn(advice, comment)
+        self.assertIn(advice, self.status()["issues"][0]["note"])
+        self.assertIn(advice, "\n".join(self.lines()))
+        self.assertEqual(comment.count("restore tracker access"), 1)
+        self.assertNotIn("take loop-blocked off and put loop-ready back", comment)
+
+    def test_an_unrecognized_issue_state_blocks_publication(self):
+        (self.state / "issue-state").write_text("UNKNOWN")
+        self.go()
+        self.assertEqual(self.status()["issues"][0]["state"], "blocked")
+        self.assertEqual(git(self.work, "ls-remote", "origin", "loop/issue-12").stdout, "")
+        self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
 
     def test_a_change_for_an_issue_closed_meanwhile_opens_no_pull_request(self):
         (self.state / "issue-state").write_text("CLOSED")

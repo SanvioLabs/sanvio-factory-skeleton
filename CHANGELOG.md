@@ -152,6 +152,18 @@ Files: `scripts/loop.py`, `scripts/adapters/repo/github.py`, `tests/test_loop.py
 
 **Do:** If a run with `--issue` exited after this error, rerun it once the
 tracker can list sub-issues again. A running loop retries on its next poll.
+## 2026-12-25 · The loop checks that the issue is open before pushing
+
+If the final tracker check fails or returns an unknown state, the loop blocks
+the issue and keeps the commit and worktree locally. If the tracker can't
+confirm the label changes, the loop exits with code 1 before polling again.
+It skips closed issues. Only a confirmed open issue gets a push and a pull request.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** If this check blocks an issue, restore tracker access and confirm the
+issue is still open. Check that `loop-blocked` is off and `loop-ready` is on.
+Restart the loop if it stopped.
 
 ## 2026-12-25 · Get me started, whether or not you write code
 
