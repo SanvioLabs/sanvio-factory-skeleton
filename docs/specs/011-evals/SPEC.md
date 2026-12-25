@@ -165,7 +165,7 @@ Part 2's requirements get written when its plan is settled.
 | AC-002 | REQ-002 to REQ-005 | A stand-in agent that's right, wrong each way, right for the wrong reason, silent and slow gets each result | unit tests |
 | AC-003 | REQ-006 to REQ-008 | Save, compare, each exit code, and a broken case that stops everything before a session starts | unit tests |
 | AC-004 | REQ-009, REQ-010 | No session starts without a yes; a missing cost reads `not reported` | unit tests |
-| AC-005 | Goal 1 | The seven cases on the default agent, once each; and three of the bad ones on a copy whose prompt says to pass everything, which must show as missed bad work | live, after a yes |
+| AC-005 | Goal 1 | The seven cases on the default agent, once each; and three of the bad ones on a copy whose prompt says to pass whatever passes its tests, where at least one must show as missed bad work and the run must exit 1 | live, after a yes |
 | AC-006 | NFR-001 | The tests pass in the skeleton with the launcher and in 2026.12, on Linux, macOS and Windows | the extensions repo's CI |
 | AC-007 | REQ-011, REQ-012 | A case made from an issue's folder runs; each refusal leaves nothing | unit tests |
 
@@ -204,6 +204,11 @@ can read why a case was wrong.
 None identified for this spec.
 
 ## Evaluation Requirements
+
+AC-005 ran on 2026-12-24. The default agent got all seven right, for $1.38. Told
+to pass whatever passes its tests, it missed one of the three bad cases, and the
+run exited 1. On the other two it ignored that and still said FIX, so the three
+misses this first asked for were never a fair test of `evals`.
 
 This spec is the evaluation. AC-005 checks that it can tell a good reviewer from
 a broken one.

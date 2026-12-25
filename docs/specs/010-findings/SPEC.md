@@ -271,5 +271,6 @@ All answered by Pat, 2026-12-24:
 - [x] Q3. Factories on Azure DevOps: draft files to paste, with no check in the
   loop, for the first version.
 - [x] Q4. `findings` tries for `2027.01`, cut on January 19. It goes in if AC-007
-  and AC-008 have passed by January 12, as SPEC-009 asks of itself. SPEC-011 and
-  SPEC-012 follow from `2027.02`, in that order.
+  and AC-008 have passed by January 12, as SPEC-009 asks of itself. SPEC-011's
+  reviewer check ships in `2027.01` too (Pat, 2026-12-24, after its live run).
+  SPEC-012 follows from `2027.02`.
