@@ -30,7 +30,29 @@ New here? [Start here](docs/start-here.md) has the line to give your coding agen
 for people who don't write code. The steps by hand are below.
 
 The loop pushes branches and opens pull requests on `origin`, so your factory
-needs a GitHub repo of its own that you can push to. Fork this one:
+needs a GitHub repo of its own that you can push to. Copy this one into a private
+repo you own:
+
+```bash
+git clone https://github.com/SanvioLabs/sanvio-factory-skeleton.git my-factory && cd my-factory
+gh repo create <you>/my-factory --private
+git remote rename origin upstream
+git remote add origin https://github.com/<you>/my-factory.git
+git push -u origin main
+gh repo set-default <you>/my-factory
+gh label create loop-ready && gh label create loop-blocked
+./factory check
+```
+
+**Keep it private.** Your company notes and settings end up in it. That's why
+this is a clone and not a fork: on GitHub, a fork of a public repo stays public.
+
+This repo stays on as `upstream`, so a new version is a `git fetch upstream`
+away. `set-default` matters: without it `gh` could read this repo's issues, and
+open pull requests here, instead of in yours.
+
+Fork it instead if you're happy for your factory to be public, or want to send
+changes back here:
 
 ```bash
 gh repo fork SanvioLabs/sanvio-factory-skeleton --clone --fork-name my-factory && cd my-factory
@@ -40,26 +62,9 @@ gh label create loop-ready && gh label create loop-blocked
 ./factory check
 ```
 
-`gh repo fork` keeps this repo as the `upstream` remote, so each release is a
-`git fetch upstream` away, and it points `gh` at `upstream` too.
-`set-default` points it back at your fork: without it the loop would read this
-repo's issues and open its pull requests here. A fork starts with issues off,
-and GitHub runs none of its workflows until you open its **Actions** tab once
-and turn them on. The setup check fails on the first two and asks for CI on
-`main`, which needs the third.
-
-**A fork of a public repo stays public.** If your factory will hold anything
-private, such as your company record in [`company/`](company/), create an empty private
-repo instead and push a copy to it:
-
-```bash
-git clone https://github.com/SanvioLabs/sanvio-factory-skeleton.git my-factory && cd my-factory
-git remote rename origin upstream
-git remote add origin https://github.com/<you>/<your-factory>.git && git push -u origin main
-gh repo set-default <you>/<your-factory>
-gh label create loop-ready && gh label create loop-blocked
-./factory check
-```
+A fork starts with issues off, and GitHub runs none of its workflows until you
+open its **Actions** tab once and turn them on. The setup check fails on the first
+and asks for CI on `main`, which needs the second.
 
 `./factory` on its own lists everything you can run, and
 `./factory <command> --help` says more about one. It's a thin launcher for the
@@ -711,9 +716,9 @@ factory instead (*No factory yet?*, below). `staging` passes CI on Linux, macOS 
 release notes and no support, and what's on it can still change before the
 release. Don't merge `try/next` into your `main`: take the release when it's
 tagged, as above. That merge brings the whole release, so a conflict you
-settled here comes up again there. Extensions that aren't released yet need their
-branch named: `./factory add discovery --ref staging`. Found a problem? Open an issue, and say it's on `staging`.
-When you're done, `git worktree remove ../my-factory-next` and
+settled here comes up again there. Until the release, name the branch for every
+extension too, `projects` included: `./factory add projects --ref staging`. Found a problem? Open an
+issue, and say it's on `staging`. When you're done, `git worktree remove ../my-factory-next` and
 `git branch -D try/next`.
 
 No factory yet, or want to watch the loop on what's coming? Start a throwaway one from `staging` instead of `main`, in a
