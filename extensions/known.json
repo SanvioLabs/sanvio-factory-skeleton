@@ -1,4 +1,12 @@
 {
+  "agents": {
+    "commands": [
+      "agents"
+    ],
+    "path": "extensions/agents",
+    "ref": "main",
+    "repo": "https://github.com/SanvioLabs/sanvio-factory-extensions"
+  },
   "aws-code-review": {
     "commands": [
       "aws-code-review"

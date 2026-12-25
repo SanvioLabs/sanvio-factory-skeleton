@@ -98,11 +98,17 @@ STATUS_KEEP = 20  # issues kept in status.json, newest first
 
 def split_command(text):
     """A command line from loop.json as a list. On Windows a backslash is part of a path, not an escape, so
-    the line splits without POSIX rules and each word loses the quotes around it."""
+    the line splits without POSIX rules and each word loses the quotes around it.
+
+    One that starts with {python} runs with the Python running this, and the script after it is this factory's own:
+    an agent works in a checkout, whose copy it could have changed, or which is another repo and has none."""
     if not on_windows():
-        return shlex.split(text)
-    words = shlex.split(text, posix=False)
-    return [w[1:-1] if len(w) > 1 and w[0] == w[-1] and w[0] in "\"'" else w for w in words]
+        words = shlex.split(text)
+    else:
+        words = [w[1:-1] if len(w) > 1 and w[0] == w[-1] and w[0] in "\"'" else w for w in shlex.split(text, posix=False)]
+    if words[:1] == [hook_runner.PYTHON]:
+        words[:2] = [sys.executable] + [str(ROOT / script) for script in words[1:2]]
+    return words
 
 
 def kernel32():
