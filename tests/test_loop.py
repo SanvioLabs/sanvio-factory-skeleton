@@ -379,6 +379,48 @@ class TestAPass(unittest.TestCase):
         self.go()
         self.assertTrue(any(l.startswith("pr create") and "loop/issue-13" in l for l in self.calls()), self.calls())
 
+    def go_with_failed_sub_issue_lookup(self, **kwargs):
+        (self.state / "issues.json").write_text(json.dumps([issue(12), issue(13)]))
+        (self.state / "sub-12.json").write_text("{}")
+        self.assertEqual(self.go(**kwargs), 0)
+        self.assertTrue(any("ERROR #12" in l and "gh's answer wasn't a list" in l for l in self.lines()), self.lines())
+        self.assertFalse(self.branches())
+        self.assertFalse(any(c.startswith(("issue edit 12", "issue comment 12")) for c in self.calls()))
+
+    def test_preview_skips_an_issue_when_its_sub_issue_lookup_fails(self):
+        self.go_with_failed_sub_issue_lookup(dry_run=True)
+        picks = [l for l in self.lines() if "would pick" in l]
+        self.assertEqual(len(picks), 1)
+        self.assertIn("#13 DISCOVER", picks[0])
+
+    def test_failed_sub_issue_lookup_lets_the_next_ready_issue_go(self):
+        self.go_with_failed_sub_issue_lookup()
+        self.assertTrue(any(c.startswith("pr create") and "loop/issue-13" in c for c in self.calls()), self.calls())
+
+    def test_a_failed_lookup_also_holds_the_issue_as_an_epics_first_child(self):
+        (self.state / "issues.json").write_text(json.dumps([issue(12), issue(13), issue(14)]))
+        (self.state / "sub-12.json").write_text("{}")
+        (self.state / "sub-13.json").write_text(json.dumps([self.sub(12, labels=("loop-ready",)), self.sub(15)]))
+        with self.subTest(run="preview"):
+            self.assertEqual(self.go(dry_run=True), 0)
+            self.assertIn("#14 DISCOVER would pick", self.lines()[-1])
+        with self.subTest(run="normal"):
+            self.assertEqual(self.go(), 0)
+            self.assertEqual(self.status()["issues"][0]["number"], 14)
+            self.assertFalse(self.branches())
+            self.assertFalse(any(c.startswith(("issue edit 12", "issue comment 12")) for c in self.calls()))
+
+    def test_targeted_issue_waits_until_its_sub_issue_lookup_succeeds(self):
+        (self.state / "record-prompts").touch()
+        self.go_with_failed_sub_issue_lookup(only=12)
+        self.assertFalse(any(c.startswith(("issue edit", "issue comment", "pr create")) for c in self.calls()))
+        self.assertFalse(git(self.work, "branch", "--list", "loop/*").stdout)
+        self.assertFalse((self.state / "prompts").exists())
+
+        (self.state / "sub-12.json").write_text("[]")
+        self.assertEqual(self.go(only=12), 0)
+        self.assertTrue(any(c.startswith("pr create") and "loop/issue-12" in c for c in self.calls()), self.calls())
+
     def test_an_epic_with_every_sub_issue_closed_loses_its_label_and_says_so(self):
         (self.state / "issues.json").write_text(json.dumps([issue(12, title="The epic")]))
         (self.state / "sub-12.json").write_text(json.dumps([self.sub(20, "closed"), self.sub(21, "closed")]))

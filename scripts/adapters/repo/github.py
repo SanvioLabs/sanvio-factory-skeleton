@@ -48,6 +48,21 @@ def as_item(issue, state="open"):
                          [person["login"] for person in issue.get("assignees") or []], issue.get("state") or state)
 
 
+def valid_child(issue):
+    """Can the loop tell which child this is and whether it may work it?"""
+    if not isinstance(issue, dict) or type(issue.get("number")) is not int or issue["number"] <= 0:
+        return False
+    state = str(issue.get("state")).lower()
+    if state not in ("open", "closed"):
+        return False
+    for field, key in (("labels", "name"), ("assignees", "login")):
+        entries = issue.get(field, [] if state == "closed" else None)
+        if not isinstance(entries, list) or not all(
+                isinstance(entry, dict) and isinstance(entry.get(key), str) for entry in entries):
+            return False
+    return True
+
+
 class Tracker(GitHubSide, repo.Tracker):
     """GitHub Issues: labels are the markers, sub-issues an epic's children."""
 
@@ -77,10 +92,12 @@ class Tracker(GitHubSide, repo.Tracker):
         return self.listed("list blocked issues", self.cfg["blocked_label"], 1, "number")
 
     def children(self, number):
-        found = self.json("read #{}'s sub-issues".format(number),
-                          "api", "repos/{owner}/{repo}/issues/" + str(number) + "/sub_issues?per_page=100")
+        action = "read #{}'s sub-issues".format(number)
+        found = self.json(action, "api", "repos/{owner}/{repo}/issues/" + str(number) + "/sub_issues?per_page=100")
         if not isinstance(found, list):
-            raise AdapterError("read #{}'s sub-issues".format(number), self.NAME, "gh's answer wasn't a list")
+            raise AdapterError(action, self.NAME, "gh's answer wasn't a list")
+        if not all(valid_child(issue) for issue in found):
+            raise AdapterError(action, self.NAME, "gh returned an unreadable sub-issue")
         return [as_item(issue) for issue in found]
 
     def state(self, number):

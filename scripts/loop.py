@@ -722,10 +722,17 @@ class Loop:
                 self.once("-", "WAIT", why + ", and stop_on_block is on, so no other issue is taken until it's "
                                         "unblocked")
                 return None
+        failed_lookups = set()
         for issue in waiting:
             if only is None or issue["number"] == only:
-                work = self.epic_step(issue, dry_run=dry_run)
-                if work is not None:
+                try:
+                    work = self.epic_step(issue, dry_run=dry_run)
+                except adapters.AdapterError as err:
+                    self.once(issue["number"], "ERROR", str(err))
+                    failed_lookups.add(issue["number"])
+                    continue
+                # A later epic may name the same issue as its first open child.
+                if work is not None and work["number"] not in failed_lookups:
                     return work
         return None
 
@@ -750,13 +757,10 @@ class Loop:
     def epic_step(self, issue, dry_run=False):
         """The issue to work for a ready issue: itself, or, for an epic, its first open sub-issue, in the epic's
         order. None while that one is blocked, someone else's or has a pull request open, and once every one is
-        closed, when a real run takes the epic's ready label off."""
+        closed, when a real run takes the epic's ready label off. A failed lookup goes to discover() to hold this
+        issue."""
         number = issue["number"]
-        try:
-            subs = self.tracker.children(number)
-        except adapters.AdapterError as err:
-            self.once(number, "ERROR", str(err))
-            subs = []  # as with none: the issue is worked as itself
+        subs = self.tracker.children(number)
         if not subs:
             # Publishing may have succeeded even if removing the ready label failed.
             try:

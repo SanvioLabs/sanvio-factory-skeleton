@@ -140,6 +140,18 @@ Files: `scripts/extensions.py`, `tests/test_extensions.py`.
 
 **Do:** If a folder install missed files, run `./factory update <name>`
 and review the proposed files.
+## 2026-12-25 · Skip an issue when its sub-issues can't be read
+
+If the lookup fails or GitHub returns an unreadable sub-issue, the loop logs
+the error and leaves the issue ready. It skips that issue for the rest of the
+pass, even as another epic's first child, and checks the next eligible issue.
+A dry run makes the same choice.
+
+Files: `scripts/loop.py`, `scripts/adapters/repo/github.py`, `tests/test_loop.py`,
+`tests/test_adapters.py`.
+
+**Do:** If a run with `--issue` exited after this error, rerun it once the
+tracker can list sub-issues again. A running loop retries on its next poll.
 
 ## 2026-12-25 · Get me started, whether or not you write code
 
