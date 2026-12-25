@@ -1,6 +1,6 @@
 ---
 id: SPEC-018
-status: draft
+status: ready
 created: 2026-12-25
 updated: 2026-12-25
 owner: Pat
