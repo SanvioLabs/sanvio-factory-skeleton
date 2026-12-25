@@ -54,8 +54,11 @@ unlike the names of AWS's agents. The command is `well-architected`.
 
 ```bash
 ./factory well-architected start acme --project projects/app   # a new review
+./factory well-architected questions acme security             # the questions, with links to AWS's pages
+./factory well-architected answer acme SEC08 partly --risk high --at infra/db.tf:12 --note "..."
 ./factory well-architected status acme                         # by pillar: what's answered, and what to ask next
-./factory well-architected check acme                          # exit 1 until the report holds up
+./factory well-architected report acme                         # write the report from the answers
+./factory well-architected check acme                          # exit 1 until it all holds up
 ```
 
 A skill, `well-architected-review`, runs the conversation:
@@ -79,9 +82,13 @@ its record the same way, and this follows its shape.
 
 The extension names each question and best practice by AWS's own ID, such as
 `SEC02-BP02`, with a link to AWS's page and one line in our words. It doesn't
-copy AWS's text: the licence it's under hasn't been checked.
+copy AWS's text. AWS's site terms, read 2026-12-24, put its documentation under
+CC BY-SA 4.0, which would ask the same of anything built from it, and this repo is
+MIT.
 
-The IDs change when AWS revises the framework, so the list carries the date it was
+AWS rewrote most of the framework on November 16, 2026, so an ID a model remembers
+can mean something else now. The skill has the agent open AWS's page before it
+answers. The IDs can change again, so the list carries the date it was
 taken, and the report prints it.
 
 ### AWS's own review
@@ -140,7 +147,7 @@ Affected:
 | ID | Shortcut | Breaks |
 |---|---|---|
 | FS-001 | A score out of 100. It would hide the unknowns | REQ-002 |
-| FS-002 | Copying the framework's text into the extension | the licence, until it's known |
+| FS-002 | Copying the framework's text into the extension | the licence |
 
 ## Security Requirements
 
@@ -203,5 +210,5 @@ Answered by Pat, 2026-12-24:
 
 Taken as recommended, and Pat can change it:
 
-- [x] Q2. The extension quotes none of AWS's text until someone has read the
-  licence. IDs, links and our own words do the job.
+- [x] Q2. The extension quotes none of AWS's text, because of its licence (*The
+  questions*). IDs, links and our own words do the job.
