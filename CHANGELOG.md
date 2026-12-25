@@ -7,14 +7,34 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-24 · One command: ./factory
+
+`./factory run`, `./factory check` and `./factory add voice` replace typing
+`python3 scripts/loop.py run` and the rest. `./factory` on its own lists what
+you can run. An extension can bring a command of its own, named in its
+`extension.json`, such as `./factory voice`. On Windows, type `factory` in
+Command Prompt and `./factory` in PowerShell; README.md says which characters
+PowerShell can't pass. The scripts keep their paths, so hooks, schedules and
+permission rules that name them still work.
+
+`update` also follows an extension that moved to another folder in its repo.
+You no longer edit `factory.json` first.
+
+Files: `factory`, `factory.cmd`, `scripts/cli.py`, `scripts/extensions.py`,
+`scripts/check_setup.py`, `scripts/sessions.py`, `extensions/known.json`,
+`.gitattributes`, `tests/test_cli.py`, and the guides.
+
+**Do:** if you added extensions before this, run `./factory update <name>` for
+each one whose command you want.
+
 ## 2026-12-24 · Four more extensions to add by name
 
-`python3 scripts/extensions.py add` now finds `discovery`, `review-replies`,
+`./factory add` now finds `discovery`, `review-replies`,
 `pqc` and `voice` by name. README.md, *Extensions*, says what each one does.
 
 Files: `extensions/known.json`, `README.md`, `tests/test_extensions.py`.
 
-**Do:** nothing, or add one: `python3 scripts/extensions.py add discovery`.
+**Do:** nothing, or add one: `./factory add discovery`.
 
 ## 2026-12-24 · projects and azure-devops are found in their new folders
 
@@ -23,8 +43,7 @@ Both extensions moved into `extensions/` in their repo, and
 
 Files: `extensions/known.json`.
 
-**Do:** if `projects` or `azure-devops` is on in your factory, put `extensions/`
-in front of its `path` in `factory.json` before you next update it.
+**Do:** nothing. `./factory update` finds the new folder (the entry above).
 
 ## 2026-12-24 · Ordinary sessions can be logged too
 

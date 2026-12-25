@@ -2,11 +2,12 @@
 """Setup check: is this clone wired up the way the factory assumes?
 
 Usage:
-    python3 scripts/check_setup.py
+    ./factory check
 
 Prints one PASS, WARN or FAIL line per check, with the fix under each one that
 isn't PASS. Exits 1 if anything fails. Standard library only.
 """
+import argparse
 import json
 import re
 import shutil
@@ -119,10 +120,10 @@ def check_sessions(root):
     wanted, ready = sessions.is_on(root)
     if not wanted:
         return ("PASS", "logging: ordinary sessions aren't logged, the default. To log them, run: "
-                        "python3 scripts/sessions.py on", None)
+                        "./factory sessions on", None)
     if not ready:
         return ("FAIL", "logging: log_sessions is true in loop.json, but this clone has no working hooks for it, so its "
-                        "sessions aren't logged", "python3 scripts/sessions.py on")
+                        "sessions aren't logged", "./factory sessions on")
     return ("PASS", "logging: ordinary sessions go to .loop/sessions.log", None)
 
 
@@ -146,7 +147,7 @@ def check_extensions(root):
         changed += extensions.adapted(placed, tree)
     if missing:
         return ("FAIL", "extensions: files factory.json lists are missing: {}".format(", ".join(missing[:10])),
-                "Put them back from git, or run python3 scripts/extensions.py remove <name> to take it out.")
+                "Put them back from git, or run ./factory remove <name> to take it out.")
     if changed:
         return ("WARN", "extensions: changed here, so update and remove will keep them: {}".format(
             ", ".join(changed[:10])), None)
@@ -246,4 +247,6 @@ def run(root=ROOT, which=shutil.which, protection=None, repo=None):
 if __name__ == "__main__":
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
+    argparse.ArgumentParser(description="Say whether this clone is wired up the way the factory assumes, with the "
+                                        "fix for anything that isn't.").parse_known_args()
     sys.exit(run())

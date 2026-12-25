@@ -34,7 +34,7 @@ gh repo fork SanvioLabs/sanvio-factory-skeleton --clone --fork-name my-factory &
 gh repo set-default <you>/my-factory
 gh repo edit --enable-issues
 gh label create loop-ready && gh label create loop-blocked
-python3 scripts/check_setup.py
+./factory check
 ```
 
 `gh repo fork` keeps this repo as the `upstream` remote, so each release is a
@@ -55,8 +55,12 @@ git remote rename origin upstream
 git remote add origin https://github.com/<you>/<your-factory>.git && git push -u origin main
 gh repo set-default <you>/<your-factory>
 gh label create loop-ready && gh label create loop-blocked
-python3 scripts/check_setup.py
+./factory check
 ```
+
+`./factory` on its own lists everything you can run, and
+`./factory <command> --help` says more about one. It's a thin launcher for the
+Python files in [`scripts/`](scripts/), which you can still run by their paths.
 
 The labels are the ones the loop reads and writes. The setup check also asks
 for `main` to require CI before a merge; it names the setting when it's off.
@@ -67,7 +71,7 @@ each pull request either way. To check commits on your machine too, see
 *Turning on the pre-commit hook*, below.
 
 To keep a log of the sessions you hold with the agent yourself, not only the
-loop's, run `python3 scripts/sessions.py on` (*Logging*, below).
+loop's, run `./factory sessions on` (*Logging*, below).
 
 You need Python 3.9 or newer, `git`, the GitHub CLI signed in
 (`gh auth login`), and an agent to do the work: Claude Code's `claude` CLI,
@@ -78,6 +82,12 @@ On Windows, a command installed as a `.cmd` file, such as `claude` installed
 with npm, has to be named with its extension in `loop.json`
 (`"agent": "claude.cmd -p --permission-mode acceptEdits"`): Windows only
 finds a bare name when it's an `.exe`.
+
+In PowerShell and Git Bash, type `./factory`. In Command Prompt, type `factory`.
+PowerShell can't pass every character through it: a link or text holding `&`,
+`|`, `^`, `%` or a double quote can arrive cut short or changed, and Windows may
+try to run what follows an `&` or a `|`. Give that text to the script itself,
+such as `py -3 scripts\voice.py --ask 'your text'`.
 
 ## Where things live
 
@@ -187,11 +197,11 @@ the work.
 ## The loop
 
 ```bash
-python3 scripts/loop.py run --dry-run    # which issue it would take, and nothing else
-python3 scripts/loop.py run --once       # take one issue
-python3 scripts/loop.py run              # keep taking issues until none are ready
-python3 scripts/loop.py stop             # end at the next step
-tail -f .loop/loop.log                   # watch it
+./factory run --dry-run    # which issue it would take, and nothing else
+./factory run --once       # take one issue
+./factory run              # keep taking issues until none are ready
+./factory stop             # end at the next step
+tail -f .loop/loop.log     # watch it
 ```
 
 One issue is one turn of five steps:
@@ -253,7 +263,7 @@ Settings go in a `loop.json` at the root. Every key is optional:
 | `pre_commit` | `false`. `true` makes the setup check require the pre-commit hook |
 | `stop_on_block` | `false`. `true` takes no issue while any open issue is blocked |
 | `log_level` | `info`. The lowest level logged: `debug`, `info`, `warn` or `error` (*Logging*, below) |
-| `log_sessions` | `false`. `true` logs ordinary sessions too. Set it with `scripts/sessions.py on` (*Logging*, below) |
+| `log_sessions` | `false`. `true` logs ordinary sessions too. Set it with `./factory sessions on` (*Logging*, below) |
 | `hooks` | none. Your own commands before, beside and after the loop's steps (*Hooks*, below) |
 
 ### Skipping the tests
@@ -302,7 +312,7 @@ Set the lowest level you want with `"log_level"` in `loop.json`:
 | `info` | Each step as it finishes. The default |
 | `debug` | Each step as it starts, and each command it runs, with its exit code and time |
 
-For one run, use `python3 scripts/loop.py run --log-level debug`, or set
+For one run, use `./factory run --log-level debug`, or set
 `SANVIO_LOG_LEVEL`. The flag wins over the variable, and the variable over
 `loop.json`. `debug` never adds a prompt, an agent's output or a command's
 arguments. A hook that fails is logged with its command, so keep keys out of
@@ -313,9 +323,9 @@ arguments. A hook that fails is logged with its command, so keep keys out of
 you talk to the agent yourself, turn it on once in each clone:
 
 ```bash
-python3 scripts/sessions.py on     # from the next session you start
-python3 scripts/sessions.py show   # the last ten: how long, messages, files changed, failures
-python3 scripts/sessions.py off
+./factory sessions on     # from the next session you start
+./factory sessions show   # the last ten: how long, messages, files changed, failures
+./factory sessions off
 ```
 
 They go to `.loop/sessions.log`, at the same `log_level`, with the start of the
@@ -577,11 +587,11 @@ ready-made items. One command turns it on and one takes it out, and each opens
 a pull request you read and merge, so nothing reaches your factory unreviewed.
 
 ```bash
-python3 scripts/extensions.py add workflows --dry-run   # what it would write
-python3 scripts/extensions.py add workflows             # opens the pull request; on Azure Repos, links to where you open it
-python3 scripts/extensions.py list
-python3 scripts/extensions.py update workflows          # moves the pin, as a pull request
-python3 scripts/extensions.py remove workflows          # takes out exactly what it placed
+./factory add workflows --dry-run   # what it would write
+./factory add workflows             # opens the pull request; on Azure Repos, links to where you open it
+./factory list
+./factory update workflows          # moves the pin, as a pull request
+./factory remove workflows          # takes out exactly what it placed
 ```
 
 ![Two paths, both ending in a pull request you merge. add or update: you name the extension, scripts/extensions.py fetches it and its pack from any git repo at a full commit into a temporary repo that nothing runs from, and checks the pin, the paths and any overwrite. A bad pin, path or overwrite is refused with nothing changed; otherwise it opens a pull request that copies the files in. remove: it reads factory.json, downloads nothing, and opens a pull request that deletes only what the extension placed. You read and merge either pull request, and only then is factory.json updated with the pin and each file's hash.](docs/extensions.png)
@@ -593,6 +603,9 @@ since is yours: `update` and `remove` leave it and say so, and `remove
 --drop-adapted` takes it too. `remove` never touches a file the extension
 didn't place, and it's refused while another extension needs this one. The
 loop never reads `factory.json` and works the same with no extensions on.
+
+An extension can bring a command of its own, such as `./factory voice`. It
+works once the extension's pull request is merged, and `./factory` then lists it.
 
 Seven extensions are listed so far. `workflows` runs and builds workflows, from
 [Sanvio Factory](https://github.com/SanvioLabs/sanvio-factory). The other six are from
@@ -646,7 +659,7 @@ skeleton's entries above yours. Each entry's **Do:** line says what a version
 asks of you, so read them before you merge the pull request. A version holds
 every one before it, so you can skip a month but not part of one. The loop
 never takes an update by itself, and extensions update on their own, with
-`scripts/extensions.py update`.
+`./factory update <name>`.
 
 If your factory started from a copy of the files rather than a clone, git sees
 no shared history. Add `--allow-unrelated-histories` to the first merge, and

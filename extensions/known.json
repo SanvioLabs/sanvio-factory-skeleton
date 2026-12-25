@@ -5,26 +5,41 @@
     "repo": "https://github.com/SanvioLabs/sanvio-factory-extensions"
   },
   "discovery": {
+    "commands": [
+      "discovery"
+    ],
     "path": "extensions/discovery",
     "ref": "main",
     "repo": "https://github.com/SanvioLabs/sanvio-factory-extensions"
   },
   "pqc": {
+    "commands": [
+      "pqc"
+    ],
     "path": "extensions/pqc",
     "ref": "main",
     "repo": "https://github.com/SanvioLabs/sanvio-factory-extensions"
   },
   "projects": {
+    "commands": [
+      "projects"
+    ],
     "path": "extensions/projects",
     "ref": "main",
     "repo": "https://github.com/SanvioLabs/sanvio-factory-extensions"
   },
   "review-replies": {
+    "commands": [
+      "replies"
+    ],
     "path": "extensions/review-replies",
     "ref": "main",
     "repo": "https://github.com/SanvioLabs/sanvio-factory-extensions"
   },
   "voice": {
+    "commands": [
+      "voice"
+    ],
     "path": "extensions/voice",
     "ref": "main",
     "repo": "https://github.com/SanvioLabs/sanvio-factory-extensions"

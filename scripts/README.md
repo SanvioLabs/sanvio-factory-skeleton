@@ -1,9 +1,11 @@
 # Scripts
 
-Standard library Python, 3.9 or newer. Each one runs on its own.
+Standard library Python, 3.9 or newer. Each one runs on its own. A person types
+[`./factory`](../factory) instead, which lists the ones meant for them.
 
 | Script | Does |
 |---|---|
+| [`cli.py`](cli.py) | What [`../factory`](../factory) and [`../factory.cmd`](../factory.cmd) start: it finds a command's script, the core's or an extension's, and runs it. [SPEC-009](../docs/specs/009-factory-command/SPEC.md) has the design |
 | [`loop.py`](loop.py) | The loop: takes a `loop-ready` issue to a pull request. [`README.md`](../README.md) (*The loop*) has how |
 | [`logs.py`](logs.py) | The log's levels: debug, info, warn and error, and where the one to use comes from. `loop.py` imports it. Not run by itself. [`README.md`](../README.md) (*Logging*) has how |
 | [`sessions.py`](sessions.py) | Logs ordinary sessions, the ones you hold with the agent yourself, at the loop's log levels: `on`, `off`, `show`. Off by default. [`README.md`](../README.md) (*Logging*) has how |

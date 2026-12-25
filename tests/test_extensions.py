@@ -409,7 +409,85 @@ class Repos(unittest.TestCase):
                                   check=True).stdout for p in out.split()}
 
 
+class Commands(unittest.TestCase):
+    """The commands an extension brings to ./factory (SPEC-009)."""
+    NOTES = {"notes": {"script": "scripts/notes.py", "help": "Take notes"}}
+
+    def test_add_records_them_says_so_and_remove_leaves_nothing(self):
+        plan = ext.plan_add(empty(), extension(commands=self.NOTES), SOURCE, FILES, dict(CORE))
+        self.assertEqual(plan.manifest["extensions"]["notes"]["commands"], self.NOTES)
+        self.assertIn("`./factory notes`: Take notes (`scripts/notes.py`)", ext.pr_body("add", "notes", plan, SOURCE))
+        after = applied(dict(CORE), plan)
+        gone = ext.plan_remove(plan.manifest, "notes", after)
+        self.assertEqual(ext.write_manifest(gone.manifest), CORE["factory.json"].decode())
+        self.assertNotIn("Commands", ext.pr_body("remove", "notes", gone))
+
+    def test_an_extension_without_one_is_recorded_as_before(self):
+        self.assertNotIn("commands", added()[0]["extensions"]["notes"])
+
+    def test_update_brings_changes_and_drops_them_at_the_same_pin(self):
+        manifest, tree = added()
+        plan = ext.plan_update(manifest, extension(commands=self.NOTES), SOURCE, FILES, tree)
+        self.assertEqual((plan.writes, plan.deletes), ({}, []))
+        self.assertEqual(plan.manifest["extensions"]["notes"]["commands"], self.NOTES)
+        plan = ext.plan_update(plan.manifest, extension(), SOURCE, FILES, tree)
+        self.assertNotIn("commands", plan.manifest["extensions"]["notes"])
+
+    def test_a_bad_command_is_refused_by_add_update_and_the_manifest(self):
+        manifest, tree = added()
+        for commands in ({"run": self.NOTES["notes"]}, {"skill": self.NOTES["notes"]}, {"Notes": self.NOTES["notes"]},
+                         {"--x": self.NOTES["notes"]}, {"notes": "scripts/notes.py"},
+                         {"notes": {"script": "scripts/notes.py"}}, {"notes": {"script": "scripts/notes.py", "help": "a\nb"}},
+                         {"notes": {"script": "scripts/loop.py", "help": "x"}}, {"notes": {"script": "scripts/other.py", "help": "x"}},
+                         {"notes": {"script": "skills/notes/SKILL.md", "help": "x"}},
+                         {"notes": {"script": "scripts/../x.py", "help": "x"}}, {"notes": {"script": 3, "help": "x"}}, ["notes"]):
+            with self.subTest(commands=commands):
+                with self.assertRaises(ext.Refused):
+                    ext.plan_add(empty(), ext.read_extension(json.dumps(extension(commands=commands))), SOURCE, FILES, dict(CORE))
+                with self.assertRaises(ext.Refused):
+                    ext.plan_update(manifest, ext.read_extension(json.dumps(extension(commands=commands))), SOURCE, FILES, tree)
+                edited = json.loads(json.dumps(manifest))
+                edited["extensions"]["notes"]["commands"] = commands
+                with self.assertRaises(ext.Refused):  # check_setup.py reads it this way, and FAILs
+                    ext.read_manifest(json.dumps(edited))
+
+    def test_two_extensions_cannot_share_one(self):
+        manifest = ext.plan_add(empty(), extension(commands=self.NOTES), SOURCE, FILES, dict(CORE)).manifest
+        other = extension(name="jots", files=[{"from": "scripts/notes.py", "to": "scripts/jots.py"}], rows={},
+                          commands={"notes": {"script": "scripts/jots.py", "help": "x"}})
+        with self.assertRaises(ext.Refused) as caught:
+            ext.plan_add(manifest, other, SOURCE, FILES, dict(CORE))
+        self.assertIn("notes extension", str(caught.exception))
+
+    def test_known_commands_stay_out_of_a_source(self):
+        known = json.loads((ROOT / "extensions" / "known.json").read_text(encoding="utf-8"))
+        self.assertEqual(known["review-replies"]["commands"], ["replies"])
+        self.assertEqual(sorted(ext.known_source("review-replies")), ["path", "ref", "repo"])
+        named = [command for source in known.values() for command in source.get("commands", [])]
+        self.assertEqual(len(named), len(set(named)))
+
+
 class Fetch(Repos):
+    def test_update_follows_an_extension_that_moved_in_its_repo(self):
+        self.add()
+        self.merge("extension/add-notes")
+        run_git(self.source, "mv", "extensions", "moved")
+        commit_all(self.source, "moved")
+        with self.assertRaises(ext.Refused):  # nothing says where it went
+            ext.update(self.work, "notes", allow_file=True, out=self.said.append)
+        known = self.work / "extensions" / "known.json"
+        known.parent.mkdir(exist_ok=True)
+        for repo, works in (("https://github.com/example/other", False), (self.source.as_uri(), True)):
+            known.write_text(json.dumps({"notes": {"repo": repo, "path": "moved/notes", "ref": "main"}}), encoding="utf-8")
+            if not works:  # another repo's folder is no answer
+                with self.assertRaises(ext.Refused):
+                    ext.update(self.work, "notes", allow_file=True, out=self.said.append)
+        ext.update(self.work, "notes", allow_file=True, out=self.said.append)
+        self.merge("extension/update-notes")
+        entry = ext.read_manifest(self.main_files()["factory.json"].decode(), )["extensions"]["notes"]
+        self.assertEqual(entry["source"]["path"], "moved/notes")
+        self.assertIn("It moved in its repo, from `extensions/notes`", self.calls.read_text(encoding="utf-8"))
+
     def test_files_are_read_as_blobs_at_the_pin(self):
         commit = run_git(self.source, "rev-parse", "HEAD").strip()
         with tempfile.TemporaryDirectory() as where:

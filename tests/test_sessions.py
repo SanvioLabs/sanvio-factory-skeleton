@@ -163,7 +163,7 @@ class Switching(Case):
         self.assertIn("aren't logged", check_setup.check_sessions(self.root)[1])
         self.configure(log_sessions=True)  # a teammate turned it on, and this clone has no hooks
         found = check_setup.check_sessions(self.root)
-        self.assertEqual((found[0], found[2]), ("FAIL", "python3 scripts/sessions.py on"))
+        self.assertEqual((found[0], found[2]), ("FAIL", "./factory sessions on"))
         sessions.turn_on(self.root)
         self.assertEqual(check_setup.check_sessions(self.root)[0], "PASS")
 

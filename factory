@@ -1,0 +1,23 @@
+#!/bin/sh
+# One command for the factory: ./factory lists what it can run. scripts/cli.py does the work.
+# This finds a Python 3.9 or newer and hands over. factory.cmd is the same for PowerShell and Command Prompt.
+self=$0
+while [ -L "$self" ]; do  # reached through a link, such as one in ~/bin
+  to=$(readlink "$self") || exit 2
+  case $to in
+    /*) self=$to ;;
+    *) self=$(dirname "$self")/$to ;;
+  esac
+done
+here=$(CDPATH='' cd -- "$(dirname "$self")" && pwd) || exit 2
+new_enough='import sys; sys.exit(sys.version_info < (3, 9))'
+for python in python3 python; do
+  if "$python" -c "$new_enough" >/dev/null 2>&1; then
+    exec "$python" "$here/scripts/cli.py" "$@"
+  fi
+done
+if py -3 -c "$new_enough" >/dev/null 2>&1; then  # Git Bash, with Python from python.org
+  exec py -3 "$here/scripts/cli.py" "$@"
+fi
+echo "factory: needs Python 3.9 or newer, and found none on PATH" >&2
+exit 2

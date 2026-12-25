@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Log ordinary sessions, the ones where you talk to the agent yourself, with the loop's log levels.
 
-    python3 scripts/sessions.py on      # start logging sessions in this clone
-    python3 scripts/sessions.py off     # stop, and take the hooks out
-    python3 scripts/sessions.py show    # the last sessions: how long, how many questions, what failed
+    ./factory sessions on      # start logging sessions in this clone
+    ./factory sessions off     # stop, and take the hooks out
+    ./factory sessions show    # the last sessions: how long, how many questions, what failed
 
 It's off until you turn it on. `on` sets "log_sessions": true in loop.json, which says the factory wants it, and puts
 hooks in .claude/settings.local.json, which is this clone's own and never committed. Claude Code then runs this script
@@ -267,7 +267,7 @@ def main(argv=None):
         else:
             path = ROOT / ".loop" / "sessions.log"
             print((summary(path.read_text(encoding="utf-8")) if path.exists() else "") or
-                  "No sessions logged yet. Turn it on: python3 scripts/sessions.py on")
+                  "No sessions logged yet. Turn it on: ./factory sessions on")
     except Refused as err:
         print("ERROR {}".format(err), file=sys.stderr)
         return 1
