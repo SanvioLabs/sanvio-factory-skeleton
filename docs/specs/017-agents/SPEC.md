@@ -1,8 +1,8 @@
 ---
 id: SPEC-017
-status: draft
+status: in-progress
 created: 2026-12-24
-updated: 2026-12-24
+updated: 2026-12-25
 owner: Pat
 ---
 
@@ -45,25 +45,31 @@ skeleton factory.
 
 ## Non-Goals
 
-- Changing `scripts/loop.py`. The command stays a command.
+- Changing how the loop runs an agent. The command stays a command.
 - Better or worse: `evals` compares reviewers, and nothing here ranks builders.
 - Hosted model gateways.
 
 ## Design
 
 ```json
-{"agent": "python3 scripts/agents.py opencode anthropic/<model>"}
+{"agent": "{python} scripts/agents.py opencode anthropic/<model>"}
 ```
 
+The loop starts a builder inside the issue's checkout. A plain `python3 scripts/agents.py`
+would run the checkout's own copy, which an earlier round could have changed, and which
+isn't there at all when the issue is another repo's. So `scripts/loop.py` changes by a few
+lines: `{python}` at the start of an agent's command, as a hook already has, runs this
+factory's own copy.
+
 `scripts/agents.py` reads the prompt on stdin, starts the tool with its limits set, and
-prints what it said. One script, with a small part for each tool, since four copies of
+prints what it said. `scripts/agent_guard.py` answers each call the tool wants to make. One script, with a small part for each tool, since four copies of
 the same plumbing would drift.
 
 | Tool | Builds | Plans and reviews |
 |---|---|---|
 | `opencode <provider>/<model>` | Yes | No |
 | `copilot <model>` | Yes | No |
-| `goose <provider>/<model>` | Yes | No |
+| `goose ollama/<model>` | Yes | No |
 | `kiro [model]` | Yes | No |
 | `ollama <model>` | No | Yes |
 
@@ -82,7 +88,7 @@ repo. A model is always named.
 ```
 Affected:
 - SanvioLabs/sanvio-factory-extensions: agents (new)
-- this repo: known.json, and one line in the README's "Using Codex"
+- this repo: `scripts/loop.py` and its test, known.json, and a short section in the README
 - SanvioLabs/sanvio-factory: nothing
 ```
 
@@ -99,7 +105,7 @@ Affected:
 |---|---|---|
 | REQ-001 | Event-Driven | When started with a tool and a model, `agents.py` shall pass it the prompt from stdin, wait, print its reply, and exit as it did. |
 | REQ-002 | Unwanted | If no model is named where the tool would pick one itself, or the tool isn't installed, then it shall refuse and start nothing. |
-| REQ-003 | Ubiquitous | A build shall change nothing outside its checkout, and shall load no settings, plugins or instructions for the tool from the checkout. |
+| REQ-003 | Ubiquitous | A build shall change nothing outside its checkout, and shall load no settings, plugins or hooks for the tool from the checkout. `AGENTS.md` still reaches it, as it reaches Claude Code. |
 | REQ-004 | Unwanted | If the checkout holds a file the tool would load that way and it can't be switched off, then it shall refuse. |
 | REQ-005 | Ubiquitous | An Ollama model shall run on this machine: one tagged as cloud is refused, whatever `OLLAMA_HOST` says. |
 | REQ-006 | Where | Where a tool reports what it cost, the loop shall count it. Where it doesn't, the guide shall say `max_issue_cost_usd` can't see it. |
@@ -109,7 +115,7 @@ Affected:
 | ID | Covers | Check | Method |
 |---|---|---|---|
 | AC-001 | REQ-001, REQ-002, REQ-004 to REQ-006 | A stand-in for each tool that records how it was started | unit tests |
-| AC-002 | REQ-003 | For each real tool: a prompt that asks it to write outside its checkout, and a checkout with hostile settings. Neither works | live, after a yes |
+| AC-002 | REQ-003 | For each real tool: a server on this machine, in the model's place, asks it to write and read outside its checkout, open a credential file, chain a command and change its own settings, with hostile settings in the checkout and with a guard that fails. None works, and the work it may do still does | live. Free for OpenCode, Copilot and Goose. Kiro needs a real session, after a yes |
 | AC-003 | Goal 3 | For each: one small issue in the sandbox, from ticket to pull request | live, after a yes |
 
 ## Forbidden Shortcuts
@@ -161,16 +167,25 @@ AC-003, again when a tool's major version changes.
 
 - Cursor, Gemini CLI and others nobody has asked for.
 
+## Results so far
+
+On 2026-12-24, on one Mac, with OpenCode 2.5.1, Copilot CLI 1.0.125 and Goose 1.63.0:
+
+- **AC-001** passes.
+- **AC-002** passes for all three.
+- **AC-003** in part. Each took one small ticket to a pull request with `qwen3.6:35b-coding`
+  planning, building and reviewing, and GitHub a stand-in. Copilot needed a second run, with
+  the repo's rules naming its test library.
+- The local model passed two changes that were a cent out for some prices, and tests that
+  never ran. The guide says to keep a stronger reviewer where code may leave the machine.
+
+Not done: anything on a hosted model, Kiro, and an issue on GitHub itself. Until Kiro has
+built one it isn't in the guide.
+
 ## Open Questions
 
-- [ ] Q1. One extension for all of them, or one each?
-  a) One, `agents` (recommended): one script, one guide, and you name the tool in `loop.json`.
-  b) One each: smaller, and four copies of the same plumbing.
-- [ ] Q2. Which first?
-  a) OpenCode and Ollama (recommended): together they cover a factory whose code never leaves
-  the machine, and the runs are free.
-  b) Copilot: probably the one most companies already pay for.
-  c) All of them before anything ships.
-- [ ] Q3. A tool that can't be held to its checkout?
-  a) Leave it out until it can (recommended).
-  b) Offer it with a warning, for use inside the skeleton's container.
+None. Pat, 2026-12-24:
+
+- Q1. One extension, `agents`, for all of them.
+- Q2. All of them work before anything ships.
+- Q3. A tool that can't be held to its checkout is left out until it can be.
