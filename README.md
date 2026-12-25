@@ -571,6 +571,11 @@ sbx exec -u root my-factory sh -c "cp root-ca.crt /usr/local/share/ca-certificat
 
 ### Where to run it
 
+Run one loop for each repo. The loop's lock covers its own clone, so a second
+loop on another machine can build the same issue, and its push is then refused:
+you pay for the run, and an issue that has a good pull request gets labelled
+`loop-blocked`.
+
 The loop runs your tests, on code an agent just wrote,
 as the user you start it as, with that user's `gh` login, SSH keys and any
 cloud credentials. A hostile issue can get code onto that path. Run the loop
