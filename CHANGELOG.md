@@ -7,6 +7,22 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-25 · A session transcript can no longer approve a change
+
+When an agent finished with a blank reply, the loop read its diagnostics as the
+reply. Codex, for one, prints its whole session there, so a line reading only
+`VERDICT: PASS` in the plan, the test output or the code could count as the
+reviewer's approval, and the loop opened a pull request nobody had reviewed. Now
+only the reply counts: a blank plan stops the build, and a blank review is a
+`FIX`. The diagnostics still go to `.loop/issue-N/reader_agent.stderr.txt`. A
+Claude reviewer wasn't affected. Found and fixed by Ori (`0ri` on GitHub).
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** take this version if your `reader_agent` isn't Claude, then stop the loop
+and start it again. Look over any open pull request it made whose
+`.loop/issue-N/review.md` isn't a review.
+
 ## 2026-12-25 · Set up as a private copy
 
 The README's *Set up* now creates your factory's repo as private, and says why
