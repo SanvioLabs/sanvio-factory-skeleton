@@ -7,6 +7,22 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-24 · Turn an extension's hooks on with one command
+
+`./factory hooks on <extension>` shows what the extension would run in your loop,
+when, and what a failure does, then adds it to `loop.json` once you say yes.
+Until now you copied that in by hand. `./factory hooks` lists every hook, and
+`./factory remove` turns an extension's hooks off first, so none is left pointing
+at a missing script. `./factory check` now fails when a hook's script is gone.
+A hook's command can start with `{python}`, the Python that runs the loop.
+
+Files: `scripts/extension_hooks.py`, `scripts/extensions.py`, `scripts/hooks.py`,
+`scripts/cli.py`, `scripts/check_setup.py`, `tests/test_extension_hooks.py`,
+`README.md`, `extensions/README.md`, `scripts/README.md`,
+`docs/specs/012-extension-hooks/SPEC.md`.
+
+**Do:** nothing. Hooks you already have go on working.
+
 ## 2026-12-24 · Try the next version before it's released
 
 README.md, *Updates*, now has *Trying the next version early*: merge `staging`
