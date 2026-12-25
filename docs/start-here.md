@@ -95,7 +95,7 @@ Get Sanvio Factory onto this computer for me, without GitHub. I don't write code
 ```
 
 When it's done, open the folder it made in the Code tab and say **get me started**.
-It asks the six questions above, writes your rules down as you say them, and makes
+It asks about 25 short questions, starting with the six above, writes your rules down as you say them, and makes
 a check from them. Then it drafts your first real one, for you to read and send
 yourself. Everything stays in a folder on your computer, apart from what the AI
 model reads to do the work.

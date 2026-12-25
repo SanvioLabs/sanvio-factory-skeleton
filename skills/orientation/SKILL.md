@@ -62,7 +62,8 @@ Write the answer, and the date, at the top of `rules.md`.
 ### 2. Hear about the last time
 
 Ask what the business is called, unless `company/COMPANY.md` says. Then ask about
-the last time someone really did this, never how it usually goes:
+the last time someone really did this, never how it usually goes. Where step 1 says
+made-up only, ask them to leave out who it was for:
 
 1. What came in, and from where?
 2. What went out, and to whom?
@@ -82,11 +83,14 @@ stop. Say: "Tell me the rules the way you'd tell a new person on their first day
 I'll write them down."
 
 If they say "just ask me", do. Whatever they've said, ask about each of these that
-fits the work, because people forget to mention them:
+fits the work, one at a time, because people forget to mention them:
 
-- What gets added to the price: delivery, staff, tax, a minimum?
-- Is this price list the current one, and what happens with something that isn't on it?
-- Is there a deposit, and how long is the offer good for?
+- What makes a job cost more than the list says?
+- What gets added: delivery, staff, tax, a minimum?
+- Is this price list the current one?
+- What happens with something that isn't on it?
+- Is there a deposit?
+- How long is the offer good for?
 - What can't you promise until you've checked something else?
 - When do you make an exception, and who decides?
 
@@ -113,9 +117,11 @@ number and what it found, or `PASS`.
 
 - It reads prices from their list and does the sums itself. It never trusts a
   total in the draft. Use `decimal` for money, never `float`.
-- It compares names, amounts and dates with the copy of the request in `inbox/`. A
-  wrong customer's name is an easy mistake and an embarrassing one.
-- It takes a [person] answer, such as a discount they've agreed, only when
+- It looks for each name, amount and date in the copy of the request in `inbox/`,
+  anywhere in the text, since the next request won't be laid out like this one. One
+  that isn't there is a failure: a wrong customer's name is an easy mistake.
+- It takes a [person] answer, such as a discount they've agreed or a distance only
+  they know, only when
   `notes.md` records it in a line of its own: what, who said so and the date.
   Write that line only when they've told you.
 - It fails on an empty value, `TBD`, `TODO` or a `{{placeholder}}`.
@@ -147,10 +153,13 @@ They send it. You never do.
 ### 6. Keep what they change
 
 When they change something, ask if it's always true. If it is, it becomes a rule, and
-a check if a script can decide it. If it was just this once, leave the rules alone.
+a check if a script can decide it. If it was just this once, leave the rules alone. If
+they aren't sure, list it at the end of `rules.md` as not settled, and ask next time.
 
 Tell them how to do the next one: open the factory's folder, the one they opened
-today and not the one inside it, and say "do the next <name>". When you hear that, read `rules.md` and start at step 5.
+today and not the one inside it, and say "do the next <name>". On a personal account,
+add that the next one is made-up too, until they have a business plan. When you hear
+that, read `rules.md` and start at step 5.
 
 End by saying where the files are, what the check catches, what it can't, and that
 they still read every one before it goes.
