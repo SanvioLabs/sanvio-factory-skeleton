@@ -7,6 +7,16 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-25 · A release no longer conflicts in the changelog
+
+Your entries, such as the one each extension adds, and a release's both go at the
+top of this file, so taking a version stopped on a conflict here. Git now keeps
+both sides. It works from the merge after the one that brings it.
+
+Files: `.gitattributes`, `README.md`, `tests/test_release.py`.
+
+**Do:** nothing. If this merge stops on `CHANGELOG.md`, keep both sides once more.
+
 ## 2026-12-25 · Get me started, whether or not you write code
 
 Say "get me started" and the new `orientation` skill asks what you'd like to hand
