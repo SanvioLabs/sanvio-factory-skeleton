@@ -697,6 +697,24 @@ what changed since. Found a problem? Open an issue, and say it's on `staging`.
 When you're done, `git worktree remove ../my-factory-next` and
 `git branch -D try/next`.
 
+No factory yet? Start a throwaway one from `staging` instead of `main`, in a
+private repo of its own:
+
+```bash
+gh repo create my-factory-next --private
+git clone -b staging https://github.com/SanvioLabs/sanvio-factory-skeleton.git my-factory-next && cd my-factory-next
+git switch -c main
+git remote rename origin upstream
+git remote add origin https://github.com/<you>/my-factory-next.git && git push -u origin main
+gh repo set-default <you>/my-factory-next
+gh label create loop-ready && gh label create loop-blocked
+./factory check
+```
+
+Open an issue there with a small change, label it `loop-ready`, and run
+`./factory run --once`. To pick up what lands on `staging` later, merge
+`upstream/staging` again. Delete the repo when you're done.
+
 ## Support
 
 Best effort, with no service level. A new version reaches `main` on the last

@@ -11,7 +11,8 @@ someone has to act on.
 
 README.md, *Updates*, now has *Trying the next version early*: merge `staging`
 into a branch in a second working copy to run what the next release holds,
-without touching your factory's `main`.
+without touching your factory's `main`. With no factory yet, start a throwaway
+one from `staging` in a private repo of its own.
 
 Files: `README.md`.
 
