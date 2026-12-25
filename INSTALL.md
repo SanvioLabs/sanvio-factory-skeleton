@@ -270,7 +270,7 @@ published, and there's no loop. Use everyday words, and run every command yourse
    doesn't, stop and help them install it from https://www.python.org/downloads/. On a Mac,
    a window may offer to install Apple's developer tools: that includes Python, and
    it's fine to accept.
-3. Say you'll download the factory from Sanvio Labs' public page, about 10 MB. On
+3. Say you'll download the factory from Sanvio Labs' public page, about 5 MB. On
    a yes, download
    `https://github.com/SanvioLabs/sanvio-factory-skeleton/archive/refs/heads/main.zip`, unpack it,
    move what's inside into the folder from step 1, and delete the zip.
