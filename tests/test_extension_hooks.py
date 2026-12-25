@@ -71,7 +71,7 @@ class Offering(unittest.TestCase):
         tree, was = te.applied(dict(te.CORE), plan), plan.manifest["extensions"]["notes"]["hooks"]
         now = ext.plan_update(plan.manifest, te.extension(hooks={"answer": dict(ANSWER, timeout=60)}), te.SOURCE,
                               te.FILES, tree)
-        body = ext.pr_body("update", "notes", now, te.SOURCE, before=was)
+        body = ext.pr_body("update", "notes", now, te.SOURCE, before={"hooks": was})
         self.assertIn("It was: `{}`".format(json.dumps(ON)), body)
         self.assertIn("`check` is no longer offered", body)
         self.assertIn("until you say yes to the change", body)
@@ -332,7 +332,7 @@ class RoundTrip(te.Repos):
         self.assertEqual(self.loop_json(), {"hooks": [ON]})
         ext.remove(self.work, "notes", out=self.said.append)
         self.assertIsNone(self.loop_json())
-        self.assertIn("./factory hooks on notes brings them back", self.said[-1])
+        self.assertIn("put it back with ./factory hooks on notes", self.said[-1])
 
     def test_an_update_that_drops_a_script_a_hook_runs_is_refused(self):
         self.offered(answer=ANSWER)
@@ -365,7 +365,7 @@ class RoundTrip(te.Repos):
         with mock.patch.object(ext, "land", side_effect=ext.Refused("the network is down")), contextlib.redirect_stderr(err), \
                 contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(ext.main(["remove", "notes"], self.work), 1)
-        self.assertIn("STOPPED: the network is down. Its hooks are off.", err.getvalue())
+        self.assertIn("STOPPED: the network is down. Its hooks are off. To have that back: ./factory hooks on notes", err.getvalue())
         self.assertNotIn("Nothing was changed", err.getvalue())
 
     def test_a_removal_that_would_break_your_own_hook_or_is_refused_changes_nothing(self):

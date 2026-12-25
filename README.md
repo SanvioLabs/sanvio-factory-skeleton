@@ -415,6 +415,35 @@ extension's script is one `./factory hooks` looks after, even if you've edited
 it: `off` and `remove` take it out, and print it as they do. To keep one of your
 own out of that, start it with `python3`.
 
+### How much an extension does alone
+
+An extension that acts by itself, such as `review-replies`, has a mode:
+
+| Mode | What it does |
+|---|---|
+| `report` | Reads, and tells you what it would work on |
+| `strict` | Waits for your yes, typed at a terminal, before each step. A second model has to pass the work too |
+| `ask` | Does the work here, then waits for your yes before anything is pushed or posted. The default |
+| `warn` | Goes on alone, and waits when one of its rules says you should look |
+| `auto` | Never waits. What it can't finish it drops, and logs why |
+
+```bash
+./factory mode                         # each extension that has modes, and the one it's in
+./factory mode review-replies          # what each does there
+./factory mode review-replies warn     # moving toward auto asks first
+```
+
+The extension's script keeps to the mode. None of the five merges. The mode is in
+`loop.json`, on this machine, and counts from the extension's next run.
+
+`auto` and `strict` never send a change to a **guarded file**, and `warn` leaves it
+for you: secrets, sign-in code, whatever builds or deploys, and the factory's own
+settings, all told by their path. Add yours in `loop.json`:
+`"guarded": ["billing/**"]`.
+
+**`strict` isolates nothing.** It adds your yes and a second review. An extension
+still runs as you.
+
 ### Metrics
 
 [`scripts/export.py`](scripts/export.py) is a hook that sends the event on: `--file`
