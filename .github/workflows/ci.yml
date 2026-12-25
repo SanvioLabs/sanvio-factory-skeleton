@@ -24,6 +24,20 @@ jobs:
           echo "::error::Work goes to staging. Only a release/ or hotfix/ branch of this repo merges to main."
           exit 1
 
+  # A release names its extensions by their place on their own repo's main, so that repo releases first. This stays red
+  # until it has: run it again then.
+  sources:
+    name: the extensions this release names are out
+    if: >-
+      github.repository == 'SanvioLabs/sanvio-factory-skeleton'
+      && (github.base_ref == 'main' || startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/hotfix/'))
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 .github/release.py sources extensions/known.json
+
   tests:
     name: tests (${{ matrix.os }}, ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
