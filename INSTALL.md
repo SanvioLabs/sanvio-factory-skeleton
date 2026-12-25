@@ -25,7 +25,8 @@ becomes a pull request for them to review.
 - When a step says stop, stop, and say what the person needs to do.
 
 On Windows the Python command may be `py` or `python`. Use the first that
-reports 3.9 or newer wherever a command below says `python3`.
+reports 3.9 or newer wherever a command below says `python3`. In Command Prompt,
+type `factory` for `./factory`.
 
 ## 1. Ask six things
 
@@ -87,13 +88,17 @@ Show them these, and run them on a yes:
 git clone https://github.com/SanvioLabs/sanvio-factory-skeleton.git <path>
 cd <path>
 gh repo create <owner>/<factory> --private
-git remote set-url origin https://github.com/<owner>/<factory>.git
+git remote rename origin upstream
+git remote add origin https://github.com/<owner>/<factory>.git
 git push -u origin main
+gh repo set-default <owner>/<factory>
 gh label create loop-ready
 gh label create loop-blocked
 ```
 
-Keep it private. Company notes and settings end up in this repo.
+Sanvio Labs' repo stays on as `upstream`, so a new version is a `git fetch` away.
+`set-default` matters: without it `gh` could read `upstream`'s issues instead of
+theirs. Keep the factory private. Company notes and settings end up in it.
 
 If the push is refused because of how `git` signs in, `gh auth setup-git` lets
 it use the GitHub CLI's sign-in. Ask first, since it changes their git settings.
@@ -129,7 +134,7 @@ On Windows, if `claude` was installed with npm, name it with its extension:
 ## 5. Check the setup
 
 ```bash
-python3 scripts/check_setup.py
+./factory check
 git remote get-url origin
 gh label list
 ```
@@ -150,8 +155,8 @@ Out of the box the loop works the factory's own issues. The `projects`
 extension lets it work another repo's.
 
 ```bash
-python3 scripts/extensions.py add projects --dry-run
-python3 scripts/extensions.py add projects
+./factory add projects --dry-run
+./factory add projects
 ```
 
 The first shows what it would write. The second opens a pull request in the
@@ -220,8 +225,8 @@ Then label it and run it:
 
 ```bash
 gh issue edit <number> --repo <app-owner>/<app> --add-label loop-ready
-python3 scripts/projects.py run <app> --dry-run --issue <number>
-python3 scripts/projects.py run <app> --once --issue <number>
+./factory projects run <app> --dry-run --issue <number>
+./factory projects run <app> --once --issue <number>
 ```
 
 The second line only says what it would take. If it says nothing is ready just
@@ -246,7 +251,7 @@ Tell them:
 - Next time, start their agent in `<path>`, the factory's root, not in the code
   repo. The rules and skills load from there.
 - To run the next one, label an issue in the code repo `loop-ready`, then
-  `python3 scripts/projects.py run <app> --once`. `python3 scripts/projects.py list`
+  `./factory projects run <app> --once`. `./factory projects list`
   shows each project and what its loop is doing. The `loop-control` skill covers the
   factory's own issues only.
 - When the agent gets something wrong, "learn from that" turns the correction
