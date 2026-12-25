@@ -16,6 +16,130 @@ both sides. It works from the merge after the one that brings it.
 Files: `.gitattributes`, `README.md`, `tests/test_release.py`.
 
 **Do:** nothing. If this merge stops on `CHANGELOG.md`, keep both sides once more.
+## 2026-12-25 · Preview the queue without losing unfinished work
+
+`./factory run --dry-run` now skips completed epics without changing labels
+or posting comments. It leaves the last run's status, stop request, processes
+and uncommitted edits alone. The next real run still handles recovery.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** nothing. Use `--dry-run` to see which issue the loop would take.
+## 2026-12-25 · A requeued issue starts with a fresh build prompt
+
+The first build of each run now gets the new plan alone. The previous run's
+review and test output stay on disk until validation replaces them. Each retry
+gets feedback from the round that just failed.
+## 2026-12-25 · Publish the exact commit that passed validation
+
+The loop checks that a saved checkout belongs to this repo and the issue's
+branch before using it. If the branch moves during validation or before
+publication, the loop blocks the issue. A push names the validated commit
+directly, so a last-second branch change cannot substitute a different one.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** If a checkout changed, save any local work, restore the issue's
+checkout on `loop/issue-N` in this repo and requeue the issue.
+
+## 2026-12-25 · Extension commands preserve existing branches
+
+Extension previews and installs now work in a detached checkout. Local
+branches stay in place. The factory reuses a branch on GitHub only if its
+tip still matches the latest merged pull request when the push happens.
+
+Files: `scripts/extensions.py`, `tests/test_extensions.py`.
+
+**Do:** If a push is refused, check the branch on origin for newer work
+before trying again.
+
+## 2026-12-25 · Keep unpublished commits when a checkout disappears
+
+The loop checks a local branch against its pull request even if the
+checkout is gone. If it cannot verify or remove the branch, it logs
+`KEPT` and checks again on the next pass.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** Check the `KEPT` line before removing a branch by hand.
+
+## 2026-12-25 · Only one loop starts in the same state folder
+
+The loop takes an operating system lock before checking or replacing
+the PID in `.loop/lock`. A competing start exits with code 1,
+even during the first process's startup or recovery of a stale PID.
+When a process dies the operating system releases its lock.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** Leave `.loop/lock.guard` in place between runs. Its presence
+alone does not indicate a running loop.
+
+## 2026-12-25 · Skip a ready issue whose pull request is already open
+
+If an issue keeps its ready label after the loop opens a pull request, the
+loop now skips it and checks the next issue. If the code host cannot list
+the branch's open pull requests, the loop waits for a later poll before
+taking that issue. A closed pull request still allows a retry.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** nothing.
+
+## 2026-12-25 · Match GitHub labels regardless of case
+
+The loop reads GitHub ready and blocked labels the way the setup check
+does. For example, Loop-Blocked now holds an issue or the first open step
+of an epic. Label edits keep the configured spelling. Other trackers
+still use exact matches.
+
+Files: `scripts/adapters/repo/__init__.py`, `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** nothing.
+
+## 2026-12-25 · Stop a late hook from starting an abandoned run
+
+If another call takes over a job while a `pre:invoke` hook runs, the gateway
+now tells the first caller its run has closed. The call log keeps just the
+one `abandoned` entry for that request, even if the hook blocks it.
+
+Files: `scripts/gateway.py`, `tests/test_gateway.py`.
+
+**Do:** nothing.
+
+## 2026-12-25 · Retry a failed sign-in lookup on the next poll
+
+If the tracker cannot say who is signed in, the loop skips assigned work
+for that poll, including assigned sub-issues. It tries again on the next
+poll and remembers a successful answer for the rest of the run.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** nothing.
+
+## 2026-12-25 · Check dependencies before updating an extension
+
+An update now names missing requirements or extensions in a dependency
+cycle and stops before changing the manifest. This keeps an update from
+leaving two extensions that each prevent the other from being removed.
+
+Files: `scripts/extensions.py`, `tests/test_extensions.py`.
+
+**Do:** If an update stops, install the missing extension first or resolve
+the circular requirements in the source before retrying.
+
+## 2026-12-25 · Extension folders include translated filenames
+
+The installer now reads literal UTF-8 paths from Git. It includes files
+such as `日本語.md` even when Git usually quotes their names. If the
+source listing fails, the installer stops before proposing a partial change.
+If two new names refer to one file on disk, installation stops before
+the second file can overwrite the first.
+
+Files: `scripts/extensions.py`, `tests/test_extensions.py`.
+
+**Do:** If a folder install missed files, run `./factory update <name>`
+and review the proposed files.
 
 ## 2026-12-25 · Get me started, whether or not you write code
 
