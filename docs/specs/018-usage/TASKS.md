@@ -1,0 +1,91 @@
+---
+spec: SPEC-018
+status: ready
+created: 2026-12-25
+updated: 2026-12-25
+---
+
+# Tasks: SPEC-018
+
+Execution state for this spec. A fresh session resumes from the checkboxes. Each
+task: the spec IDs it serves, what it depends on, and the command that proves it.
+Test first in every task.
+
+## Phase 1: The record (this repo)
+
+- [ ] T001 `usage_records.py` reads Claude's result into a record for each model, with nulls for a truncated, empty or unknown result
+  - Requirements: REQ-001, REQ-003, SEC-001, AC-001
+  - Depends on: None
+  - Verification: `python3 -m unittest tests.test_usage_records -k claude`
+- [ ] T002 The same for Codex: `--json`, its reply, and the model and totals from its session file, with cached tokens taken out of `input`
+  - Requirements: REQ-001, REQ-002, SEC-003, AC-001, AC-002
+  - Depends on: T001
+  - Verification: `python3 -m unittest tests.test_usage_records -k codex`
+- [ ] T003 The loop appends a record for every plan, build and review, a failed or timed-out one included
+  - Requirements: REQ-001, REQ-003
+  - Depends on: T002
+  - Verification: `python3 -m unittest tests.test_loop -k usage`
+- [ ] T004 A project's records name its repo and are found from the factory; records are pruned after 90 days unless held
+  - Requirements: REQ-007, REQ-008
+  - Depends on: T003
+  - Verification: `python3 -m unittest tests.test_usage_records -k keep`
+
+## Phase 2: Prices and the report (extensions repo)
+
+- [ ] T005 The price list from LiteLLM's JSON at a fixed commit, each rate checked against models.dev, with its date, source and licence
+  - Requirements: REQ-005, SEC-002
+  - Depends on: None
+  - Verification: `python3 -m unittest tests.test_usage -k prices`
+- [ ] T006 `./factory usage` with `--issue`, `--by`, `--csv` and `prices`: reported, estimated and unknown each shown as what they are
+  - Requirements: REQ-004, REQ-005, AC-003
+  - Depends on: T003, T005
+  - Verification: `python3 -m unittest tests.test_usage -k report`
+- [ ] T007 `--compare`, with its caution
+  - Requirements: Goal 2
+  - Depends on: T006
+  - Verification: `python3 -m unittest tests.test_usage -k compare`
+
+## Phase 3: The limit (both repos)
+
+- [ ] T008 The `cost` seam, and `max_issue_cost_usd` counting an estimate where no dollars were reported
+  - Requirements: REQ-006, AC-004
+  - Depends on: T003, T005
+  - Verification: `python3 -m unittest tests.test_loop -k budget`
+- [ ] T009 `stop_on_unknown_cost`, and the setup check's warning
+  - Requirements: REQ-006, Q3
+  - Depends on: T008
+  - Verification: `python3 -m unittest tests.test_loop tests.test_check_setup -k cost`
+
+## Phase 4: Your own sessions (extensions repo)
+
+- [ ] T010 Claude Code's files: each message ID once, subagents included, only this factory's folder and its projects, only since it was turned on
+  - Requirements: REQ-009, SEC-003, AC-006
+  - Depends on: T006
+  - Verification: `python3 -m unittest tests.test_usage_sessions -k claude`
+- [ ] T011 Codex's files, the same way; sessions the loop recorded are left out; unread files are counted
+  - Requirements: REQ-009, REQ-010, AC-006
+  - Depends on: T010
+  - Verification: `python3 -m unittest tests.test_usage_sessions`
+- [ ] T012 `sessions on` and `off`, kept in this clone and never in a tracked file
+  - Requirements: REQ-009
+  - Depends on: T010
+  - Verification: `python3 -m unittest tests.test_usage_sessions -k turned`
+
+## Phase 5: The other agents, the guide and the live check
+
+- [ ] T013 The `agents` extension's result line carries tokens, model and, for Copilot and Kiro, credits where it can read them
+  - Requirements: REQ-001, REQ-002
+  - Depends on: T003, SPEC-017 merged
+  - Verification: `python3 -m unittest tests.test_agents -k usage`
+- [ ] T014 The guide, the README and `known.json`
+  - Requirements: Goals 2 and 4
+  - Depends on: T009, T012
+  - Verification: `python3 -m unittest tests.test_cli tests.test_extensions`
+- [ ] T015 An independent review of the diff, its findings fixed
+  - Requirements: SEC-001 to SEC-003
+  - Depends on: T014
+  - Verification: the review's report
+- [ ] T016 One small paid issue each with Claude Code and Codex in the sandbox, on Pat's yes
+  - Requirements: AC-004, AC-005
+  - Depends on: T015
+  - Verification: `./factory usage --issue <n>` beside each agent's own figures
