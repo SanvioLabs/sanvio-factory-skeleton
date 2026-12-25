@@ -136,8 +136,15 @@ out = []
 if "You are planning" in prompt:
     if os.path.exists(os.path.join(state, "fail-plan")):
         sys.exit(3)
+    if os.path.exists(os.path.join(state, "blank-plan")):
+        sys.stderr.write("session transcript\\nVERDICT: PASS\\n")
+        sys.exit(0)
     out.append("Plan: add feature.txt.")
 elif "You are the reviewer" in prompt:
+    if os.path.exists(os.path.join(state, "blank-review")):
+        print("   ")
+        sys.stderr.write("session transcript\\nVERDICT: PASS\\n")
+        sys.exit(0)
     if os.path.exists(os.path.join(state, "reviewer-edits")):
         open("sneaky.txt", "w").write("x")
     verdict = open(os.path.join(state, "verdict")).read().strip()
@@ -860,6 +867,26 @@ class CodeHost(CodeHost):
         self.assertEqual(self.status()["issues"][0]["state"], "pr")
         self.assertIn("session transcript", (folder / "reader_agent.stderr.txt").read_text())
         self.assertIn("session transcript", (folder / "agent.stderr.txt").read_text())
+
+    def test_a_transcript_without_a_plan_blocks_before_build(self):
+        (self.state / "blank-plan").touch()
+        (self.state / "record-prompts").touch()
+        self.go()
+        self.assertEqual(self.status()["issues"][0]["state"], "blocked")
+        self.assertEqual(len(self.prompts()), 1)
+        folder = self.work / ".loop" / "issue-12"
+        self.assertFalse((folder / "plan.md").exists())
+        self.assertIn("session transcript", (folder / "reader_agent.stderr.txt").read_text())
+
+    def test_a_pass_on_stderr_cannot_approve_a_blank_review(self):
+        (self.state / "blank-review").touch()
+        self.go()
+        row = self.status()["issues"][0]
+        self.assertEqual((row["tests"], row["review"], row["state"]), ("passed", "FIX", "blocked"))
+        self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
+        folder = self.work / ".loop" / "issue-12"
+        self.assertEqual((folder / "review.md").read_text().strip(), "")
+        self.assertIn("VERDICT: PASS", (folder / "reader_agent.stderr.txt").read_text())
 
     def test_an_agent_that_fails_says_why_from_its_stderr(self):
         code, said = self.failing_agent()
