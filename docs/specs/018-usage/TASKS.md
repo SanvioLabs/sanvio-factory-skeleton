@@ -36,18 +36,21 @@ Test first in every task.
 
 ## Phase 2: Prices and the report (extensions repo)
 
-- [ ] T005 The price list from LiteLLM's JSON at a fixed commit, each rate checked against models.dev, with its date, source and licence
+- [x] T005 The price list from LiteLLM's JSON at a fixed commit, each rate checked against models.dev, with its date, source and licence
   - Requirements: REQ-005, SEC-002
   - Depends on: None
   - Verification: `python3 -m unittest tests.test_usage -k prices`
-- [ ] T006 `./factory usage` with `--issue`, `--by`, `--csv` and `prices`: reported, estimated and unknown each shown as what they are
+  - Evidence: 2026-12-25, extensions #40: 44 models kept, 33 left out and named, among them five Gemini models whose prices disagree. 4 tests OK. The list also holds Claude's price for a cache kept an hour
+- [x] T006 `./factory usage` with `--issue`, `--by`, `--csv` and `prices`: reported, estimated and unknown each shown as what they are
   - Requirements: REQ-004, REQ-005, AC-003
   - Depends on: T003, T005
-  - Verification: `python3 -m unittest tests.test_usage -k report`
-- [ ] T007 `--compare`, with its caution
+  - Verification: `python3 -m unittest tests.test_usage.Report`
+  - Evidence: 2026-12-25, extensions #40: 17 tests OK, fifteen deliberate breaks caught. Run end to end in a rehearsal factory with a stand-in agent. Against the one real Claude result on this machine, the estimate matched the reported dollars at the hour price and was 36% low at the five-minute price
+- [x] T007 `--compare`, with its caution
   - Requirements: Goal 2
   - Depends on: T006
-  - Verification: `python3 -m unittest tests.test_usage -k compare`
+  - Verification: `python3 -m unittest tests.test_usage.Compare`
+  - Evidence: 2026-12-25, extensions #40: 2 tests OK
 
 ## Phase 3: The limit (both repos)
 
@@ -62,7 +65,7 @@ Test first in every task.
 
 ## Phase 4: Your own sessions (extensions repo)
 
-- [ ] T010 Claude Code's files: each message ID once, subagents included, only this factory's folder and its projects, only since it was turned on
+- [ ] T010 Claude Code's files: each message ID once, subagents included, the cache's hour and five-minute tokens apart, only this factory's folder and its projects, only since it was turned on
   - Requirements: REQ-009, SEC-003, AC-006
   - Depends on: T006
   - Verification: `python3 -m unittest tests.test_usage_sessions -k claude`
