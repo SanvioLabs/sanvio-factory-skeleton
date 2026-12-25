@@ -1,6 +1,6 @@
 ---
 id: SPEC-009
-status: draft
+status: ready
 created: 2026-12-24
 updated: 2026-12-24
 owner: Pat
@@ -284,12 +284,10 @@ None identified for this spec. No model is called.
 
 ## Open Questions
 
-- [ ] Q1. Is `./factory`, at the root of the repo, the right name and place?
-  **Recommended: yes.** It's short and matches the product. The other choice is
-  `bin/factory`, where Sanvio Factory keeps its own; it's longer to type, and
-  that one does something else today. This is the costly one to change later,
-  since every guide names it.
-- [ ] Q2. Does it ship in `2027.01`, cut on January 19? **Recommended: yes, if
-  AC-002 and AC-012 pass by January 12.** Four extensions become public that
-  month, and their first users would learn only the new commands. If not, all of
-  it waits for `2027.02`; the guides don't change without the launcher.
+Both answered by Pat, 2026-12-24, as recommended:
+
+- [x] Q1. The command is `./factory`, at the root of the repo, not
+  `bin/factory`, where Sanvio Factory keeps its own.
+- [x] Q2. It ships in `2027.01`, cut on January 19, if AC-002 and AC-012 pass by
+  January 12. If not, all of it waits for `2027.02`; the guides don't change
+  without the launcher.
