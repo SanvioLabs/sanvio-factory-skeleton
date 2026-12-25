@@ -186,7 +186,8 @@ kiro-cli 3.8.2:
   some prices, and tests that never ran. The guide says to keep a stronger reviewer where
   code may leave the machine.
 
-Not done: Copilot on a model GitHub hosts, which our account has no seat for yet.
+Not done: Copilot on a model GitHub hosts, which our account has no seat for. Pat, 2026-12-24:
+it ships without that, and the guide says it's untried.
 
 ## Open Questions
 
