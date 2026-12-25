@@ -1,0 +1,103 @@
+# Start here
+
+Sanvio Factory is a set of rules, checks and agents you run in your own
+accounts. You hand work in, agents draft it and check it, and a person approves
+what comes out. Pick the route that sounds like you.
+
+- **I write code, or my team does.** You'll have an agent turn one small issue
+  in your repo into a pull request. [Set up a factory](#set-up-a-factory).
+- **I run a business and don't write code.** You'll describe one piece of work,
+  such as writing proposals, and see whether it can be handed over.
+  [Fix one piece of work](#fix-one-piece-of-work).
+
+## Set up a factory
+
+**What it is.** The factory is a GitHub repo of your own that holds the rules and
+the loop. Your code stays in its own repo. You label an issue, and the loop plans
+it, builds it, runs your tests, has a second agent review the change and opens a
+pull request. It never merges. You do.
+
+**What you need**
+
+| You need | Why |
+|---|---|
+| A computer with `git` and Python 3.9 or newer | The factory is Python scripts, with no packages to install |
+| A GitHub account and the [GitHub CLI](https://cli.github.com), signed in with `gh auth login` | The loop reads issues and opens pull requests |
+| Claude Code or Codex, signed in | They do the work |
+| One low-risk repo on GitHub, with tests | Your first issue goes there |
+
+**What it costs.** Sanvio Factory is free to use. The agents run on your own
+account: Claude Code needs a paid Claude plan or a Console account, and Codex
+comes with ChatGPT plans. Each issue starts at least three agent sessions, and up
+to eleven if the work keeps failing its checks. There's no spending limit until
+you set one, and the guide sets it before the first run. Codex doesn't report what
+it spends, so the limit can't stop it. On a private repo,
+GitHub enforces required checks only on a paid GitHub plan.
+
+**What it can reach.** The loop runs your tests, on code an agent just wrote, as
+you, with your files and sign-ins. Start with a repo you trust and an issue you
+wrote. The guide says how to contain it before you leave it running.
+
+**Have your agent do it.** Open Claude Code or Codex in any folder and paste this:
+
+```text
+Set up Sanvio Factory for me. Download https://raw.githubusercontent.com/SanvioLabs/sanvio-factory-skeleton/main/INSTALL.md with curl, read the whole file, then follow it. Ask me before you create anything, push anything or spend money.
+```
+
+It asks you six questions, checks your tools, and stops for your yes before it
+creates anything. You'll merge one pull request yourself along the way, the one
+that lets the factory work on your code.
+
+**Or do it by hand.** [`INSTALL.md`](../INSTALL.md) is the same guide. The steps work by hand too.
+
+**You're done when** one issue in your repo has a pull request you'd be willing to
+review. Then read [how the loop works](../README.md#the-loop), and where to run it
+before you leave it running.
+
+**Two repos have similar names.** `sanvio-factory-skeleton` is the one this guide
+sets up. `sanvio-factory` is an earlier, fuller version with everything built in.
+
+## Fix one piece of work
+
+Think of one job your team does the same way every week: a proposal, a quote, a
+report, an order typed from an email into a spreadsheet. Answer these about the
+last time someone really did it. Nothing to install.
+
+1. What came in, and from where?
+2. What went out, and to whom?
+3. What did you check it against? A price list, a template, a rule in someone's head?
+4. Who has to approve it before it goes?
+5. What went wrong last time, or nearly did?
+6. What must never happen? A blank price, a wrong name, something sent without a person reading it?
+
+If you can answer most of them, the work can probably be handed over, with a
+person still approving the result. If question 3 is "it depends who does it",
+write the rules down first. That helps whoever does the work.
+
+### With us
+
+Send your answers through [sanviolabs.com/contact](https://sanviolabs.com/contact/). Leave out customer
+names and anything confidential. The first two weeks of discovery are free, and
+end in a written recommendation: stop, use something you already have, connect your
+systems, or build. A build has a fixed price, which you see before any work
+starts. If we build it, you approve drafts, and you never have to open
+GitHub. [How a workflow gets built](https://sanviolabs.com/workflows/) has the questions people ask first.
+
+### On your own
+
+Start with the rules, because everything else is built on them. Paste your six
+answers into the AI assistant you already use, with customer names and anything
+confidential left out, and add this:
+
+```text
+Turn my answers into a one-page list of numbered rules for this work. Write each rule so a stranger could check it by reading the result. Ask me about anything that's missing, one question at a time. Don't make up a price, a rule or a name.
+```
+
+Then give the page to someone who does the work and ask what it leaves out. Your
+team can use it straight away, and it's what an agent needs before it can draft
+anything for you.
+
+There isn't yet a way to go from that page to a running workflow without some
+help from someone technical. If you have that person, the
+[`workflows` extension](../README.md#extensions) builds one from your rules and tests it on
+made-up examples first.

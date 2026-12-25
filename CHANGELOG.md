@@ -34,6 +34,22 @@ Files: `scripts/check_setup.py`, `scripts/loop.py`, `scripts/extensions.py`,
 **Do:** run `./factory check` once after you take this. It may name something it
 used to miss.
 
+## 2026-12-25 · Start here, and a guide your agent can follow
+
+A first page for someone new, with a route for people who write code and one for
+people who don't. `INSTALL.md` is the whole setup as steps a coding agent
+follows: it asks what to call the factory and which repo to start with, checks
+the tools, sets a spending limit, turns on the `projects` extension so the loop
+works your own code, and runs one issue. It asks before it creates anything. The
+README's Set up points to both, and its two references to sections elsewhere are
+links now.
+
+Files: `INSTALL.md`, `docs/start-here.md`, `docs/README.md`, `README.md`,
+`.github/release.py`, `.github/workflows/ci.yml`, `tests/test_release.py`.
+
+**Do:** nothing if your factory already runs. To work issues in a code repo of
+yours, start at step 6 of `INSTALL.md`.
+
 ## 2026-12-24 · README corrections
 
 `./factory run` waits for more issues rather than stopping when none are

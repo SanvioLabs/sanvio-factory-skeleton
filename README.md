@@ -26,6 +26,9 @@ version you pin, each as a pull request you review. Workflows is the first:
 
 ## Set up
 
+New here? [Start here](docs/start-here.md) has the line to give your coding agent, and a route
+for people who don't write code. The steps by hand are below.
+
 The loop pushes branches and opens pull requests on `origin`, so your factory
 needs a GitHub repo of its own that you can push to. Fork this one:
 
@@ -61,6 +64,10 @@ gh label create loop-ready && gh label create loop-blocked
 `./factory` on its own lists everything you can run, and
 `./factory <command> --help` says more about one. It's a thin launcher for the
 Python files in [`scripts/`](scripts/), which you can still run by their paths.
+
+This much works the factory's own issues. To work issues in a code repo of
+yours, turn on the `projects` extension ([Extensions](#extensions)):
+[`INSTALL.md`](INSTALL.md) has every step, for you or your agent.
 
 The labels are the ones the loop reads and writes. The setup check fails, with
 the fix, when `gh` is signed out, your agent's command isn't installed, `origin`
