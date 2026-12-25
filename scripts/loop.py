@@ -665,10 +665,11 @@ class Loop:
     def agent(self, which, prompt, cwd):
         """Run a fresh agent session. Returns (exit code, what it said).
 
-        What it said is its stdout. Its stderr goes to .loop/issue-N/<which>.stderr.txt, since codex exec, for
-        one, prints its whole session there, the prompt included; only an agent that fails, or says nothing on
-        stdout, has its stderr in what it said too, so the reason it failed is seen. What it reports it cost is added to the current issue's spend. Under a budget, the first agent of an
-        issue that reports no cost gets one BUDGET line, since the budget can't see what it spent.
+        Only stdout supplies a plan or verdict, even when blank. Stderr goes to .loop/issue-N/<which>.stderr.txt
+        because codex exec prints its whole session there, including the prompt. Only a nonzero exit appends
+        stderr to the reply to explain the failure. Reported cost adds to the current issue's spend. Under a
+        budget, the first agent of an issue that reports no cost gets one BUDGET line, since the budget can't
+        see what it spent.
         """
         cmd = with_json(split_command(self.cfg[which]))
         code, out, err = self.sh(cmd, cwd=cwd, stdin=self.preamble + prompt, timeout=self.cfg["agent_timeout"], which=which,
@@ -676,7 +677,7 @@ class Loop:
         number = self.current
         if number is not None and err.strip():
             (self.dir / "issue-{}".format(number) / "{}.stderr.txt".format(which)).write_text(err, encoding="utf-8")
-        if code != 0 or not out.strip():
+        if code != 0:
             out += err
         said, cost = reply_and_cost(out)
         if number is not None and cost is not None:
