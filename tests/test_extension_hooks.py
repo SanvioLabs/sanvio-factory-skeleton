@@ -192,6 +192,17 @@ class Turning(Case):
         self.assertIn("Left as it is, because you wrote it: " + json.dumps(own), self.text())
         self.assertEqual(self.settings(), {"hooks": [own]})
 
+    def test_one_edited_since_still_counts_as_the_extensions_and_is_printed(self):
+        self.on("answer")
+        edited = dict(ON, timeout=120)
+        self.settings({"hooks": [MINE, edited]})
+        self.on("answer")
+        self.assertIn("It replaces: " + json.dumps(edited), self.text())
+        self.settings({"hooks": [MINE, edited]})
+        self.assertEqual(self.off(), [edited])
+        self.assertIn(json.dumps(edited), self.text())
+        self.assertEqual(self.settings(), {"hooks": [MINE]})
+
     def test_a_running_loop_has_to_be_started_again(self):
         state = self.root / ".loop" / "projects" / "app"
         state.mkdir(parents=True)
@@ -322,6 +333,28 @@ class RoundTrip(te.Repos):
         ext.remove(self.work, "notes", out=self.said.append)
         self.assertIsNone(self.loop_json())
         self.assertIn("./factory hooks on notes brings them back", self.said[-1])
+
+    def test_an_update_that_drops_a_script_a_hook_runs_is_refused(self):
+        self.offered(answer=ANSWER)
+        self.add()
+        self.merge("extension/add-notes")
+        path = self.source / "extensions" / "notes" / "extension.json"
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+        manifest["files"][0]["to"] = "scripts/jots.py"
+        manifest["hooks"]["answer"]["script"] = "scripts/jots.py"
+        path.write_text(json.dumps(manifest), encoding="utf-8")
+        te.commit_all(self.source, "renamed")
+        settings = self.work / "loop.json"
+        for hook, words in ((ON, "./factory hooks off notes"),
+                            ({"at": "post:loop", "run": "python3 scripts/notes.py bye"}, "You wrote that one")):
+            settings.write_text(json.dumps({"hooks": [hook]}), encoding="utf-8")
+            with self.subTest(hook), self.assertRaisesRegex(ext.Refused, words):
+                ext.update(self.work, "notes", allow_file=True, out=self.said.append)
+            self.assertEqual(self.loop_json(), {"hooks": [hook]})
+        settings.write_text(json.dumps({"hooks": [MINE]}), encoding="utf-8")
+        ext.update(self.work, "notes", allow_file=True, out=self.said.append)
+        self.merge("extension/update-notes")
+        self.assertTrue((self.work / "scripts" / "jots.py").is_file())
 
     def test_a_removal_that_stops_part_way_says_the_hooks_are_off(self):
         self.offered(answer=ANSWER)

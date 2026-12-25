@@ -410,7 +410,10 @@ right away, before its pull request is merged. Hooks you wrote yourself are
 listed and never changed.
 
 `{python}` at the start of `run` stands for the Python that runs the loop, so the
-same `loop.json` works on every machine. You can use it in your own hooks too.
+same `loop.json` works on every machine. An entry that starts with it and runs an
+extension's script is one `./factory hooks` looks after, even if you've edited
+it: `off` and `remove` take it out, and print it as they do. To keep one of your
+own out of that, start it with `python3`.
 
 ### Metrics
 

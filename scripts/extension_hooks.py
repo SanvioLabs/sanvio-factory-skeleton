@@ -301,6 +301,19 @@ def before_removal(root, name, dry_run=False, out=print):
     return turn_off(root, name, dry_run=dry_run, out=out)
 
 
+def before_update(root, name, dropped):
+    """Refused when an update drops a script a hook in loop.json runs: once merged, that hook would fail, and nothing
+    would tie it to the extension any more (REQ-015)."""
+    if not dropped:
+        return
+    for hook in read_settings(root).get("hooks", []):
+        gone = set() if loop.gateways(hook) else scripts_in(hook) & set(dropped)
+        if gone:
+            raise Refused("the update drops {}, which a hook in loop.json runs: {}. {}, then update".format(
+                sorted(gone)[0], json.dumps(hook, ensure_ascii=False),
+                "Turn it off with ./factory hooks off " + name if ours(hook) else "You wrote that one, so take it out"))
+
+
 def show(root, out=print):
     settings = read_settings(root)
     manifest = extensions.manifest_at(extensions.Disk(root))["extensions"]

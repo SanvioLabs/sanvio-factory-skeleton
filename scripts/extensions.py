@@ -838,7 +838,11 @@ def update(root, name, ref=None, dry_run=False, allow_file=None, out=print):
         files = {item["from"]: fetched.read(item["from"]) for item in extension["files"]}
 
         def make(tree):
-            return plan_update(manifest_at(tree), extension, source, files, tree)
+            plan = plan_update(manifest_at(tree), extension, source, files, tree)
+            now = plan.manifest["extensions"][name]["files"]
+            import extension_hooks
+            extension_hooks.before_update(root, name, [to for to in entry["files"] if to not in now])
+            return plan
 
         def describe(plan):
             return ("Update the {} extension".format(name), pr_body("update", name, plan, source, moved_from, entry.get("hooks")),
