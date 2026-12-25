@@ -163,7 +163,7 @@ class Try(Case):
         self.assertIn("Its tests failed", done.stdout)
 
     def test_it_refuses_what_add_would_and_changes_nothing(self):
-        before = (self.folder / "extension.json").read_text(encoding="utf-8")
+        before = (self.folder / "extension.json").read_bytes()
         whole = self.snapshot()
         for changes in ({"files": [{"from": "hello/scripts/hello.py", "to": "scripts/loop.py"}]},
                         {"files": [{"from": "hello/gone.py", "to": "scripts/hello.py"}]},
@@ -173,7 +173,7 @@ class Try(Case):
                 self.edit(self.folder, **changes)
                 with self.assertRaises(ext.Refused):
                     self.attempt("hello")
-                (self.folder / "extension.json").write_text(before, encoding="utf-8")
+                (self.folder / "extension.json").write_bytes(before)
         for rest in (["nope"], ["run"]):
             with self.assertRaises(ext.Refused):
                 self.attempt("hello", *rest)
