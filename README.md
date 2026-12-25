@@ -379,6 +379,12 @@ entry in `hooks` says when, and what to run:
   `"on_fail": "block"`, on a `pre` hook or `post:validate`, the step doesn't
   happen: the issue is blocked, or, before `discover`, no issue is taken until
   it passes, or, before `loop`, the loop doesn't start.
+- **When it finds something to fix:** a `post:validate` hook with
+  `"on_fail": "fix"` can send the round back. It exits 3 and prints what's
+  wrong, the builder gets that in the next round, and the issue blocks after
+  `max_rounds`. Any other failure, or a timeout, means it couldn't look, and
+  blocks the issue right away. What it printed stays in `findings.txt` in the
+  issue's folder until a round passes, and is never posted or put in a lesson.
 - **How long it has:** `timeout` seconds, 60 unless you say. A `during` hook is
   ended when its step ends, and `every` starts it again that many seconds after
   it finishes.

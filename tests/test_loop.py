@@ -405,6 +405,41 @@ class TestAPass(unittest.TestCase):
                 self.assertNotIn("hook0.py", self.comments()[-1])  # the command stays on this machine
                 self.assertEqual(self.events("post:issue")[0]["outcome"], "blocked")
 
+    def test_a_hook_that_finds_something_sends_the_round_back_to_the_builder(self):
+        (self.state / "record-prompts").write_text("")
+        seen = self.state / "looked"
+        self.hook("post:validate", "seen = {!r}\nif not os.path.exists(seen):\n    open(seen, 'w').close()\n"
+                                   "    print('anyone can delete it')\n    sys.exit(3)".format(str(seen)), on_fail="fix")
+        self.assertEqual(self.go(), 0)
+        builds = [p for p in self.prompts() if "Make the change for issue" in p]
+        self.assertEqual(len(builds), 2)
+        self.assertNotIn("WHAT THE CHECK FOUND", builds[0])
+        self.assertIn("WHAT THE CHECK FOUND:\nanyone can delete it", builds[1])
+        self.assertTrue(any(c.startswith("pr create") for c in self.calls()))
+        self.assertFalse((self.work / ".loop" / "issue-12" / "findings.txt").exists())  # fixed, so not told again
+        # What was found stays in the issue's folder: not the log, a lesson, or anything posted.
+        for told in ("\n".join(self.lines()), (self.work / ".loop" / "lessons.md").read_text(), "\n".join(self.calls())):
+            self.assertNotIn("anyone can delete it", told)
+        self.assertIn("found something to fix", (self.work / ".loop" / "lessons.md").read_text())
+
+    def test_what_a_hook_found_is_told_again_until_it_looks_again(self):
+        (self.state / "record-prompts").write_text("")
+        # Round 1 is sent back; round 2 fails its review, so the hook doesn't look; round 3 still needs to know.
+        self.hook("post:validate", "if event['round'] == 1:\n    open({!r}, 'w').write('FIX')\n    print('a hole')\n"
+                                   "    sys.exit(3)".format(str(self.state / "verdict")), on_fail="fix")
+        self.cfg["max_rounds"] = 3
+        self.go()
+        builds = [p for p in self.prompts() if "Make the change for issue" in p]
+        self.assertEqual(["a hole" in p for p in builds], [False, True, True])
+        self.assertIn("still failing after 3 rounds", self.comments()[-1])
+        self.assertNotIn("a hole", self.comments()[-1])
+
+    def test_a_hook_that_was_to_find_things_and_couldnt_look_blocks(self):
+        self.hook("post:validate", "print('no'); sys.exit(1)", on_fail="fix")
+        self.go()
+        self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
+        self.assertIn("the post:validate hook failed (exit 1)", self.comments()[-1])
+
     def test_a_blocking_hook_before_discover_or_the_loop_takes_no_issue(self):
         for at, code in (("pre:discover", 0), ("pre:loop", 1)):
             with self.subTest(at=at):
@@ -507,7 +542,7 @@ class TestAPass(unittest.TestCase):
         good = {"at": "pre:build", "run": "true"}
         for bad in ("true", {"at": "pre:build"}, {"run": "true"}, dict(good, at="pre:pr"), dict(good, at="around:build"),
                     dict(good, at="pre:lunch"), dict(good, run=" "), dict(good, command="true"), dict(good, timeout=0),
-                    dict(good, timeout=True), dict(good, every=5), dict(good, on_fail="stop"),
+                    dict(good, timeout=True), dict(good, every=5), dict(good, on_fail="stop"), dict(good, on_fail="fix"),
                     dict(good, at="post:build", on_fail="block"), dict(good, at="during:build", on_fail="block")):
             with self.subTest(hook=bad):
                 self.cfg["hooks"] = [good, bad]
