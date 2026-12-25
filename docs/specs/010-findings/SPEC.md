@@ -127,13 +127,16 @@ the hook names, `verify`:
 2. Runs the scan on a clean copy of the commit the branch started from, and
    again on the checkout.
 3. Counts how many of the ticket's IDs were there at the start.
-4. Passes if that rule's total in the whole repo fell by at least that many. If
-   none of the ticket's findings were there at the start, it fails: the scan isn't
-   the one the report came from, so it proves nothing.
+4. Passes if those findings are gone, and that rule's number fell by at least that
+   many, both in their files and in the whole repo.
+5. Fails if none of the ticket's findings were there at the start, because the
+   scan isn't the one the report came from. Fails too if the scanner couldn't read
+   something it could before: Ruff reports nothing else in a file with a syntax
+   error, so breaking the file would look like a fix.
 
-An ID alone isn't enough: changing the name of a variable on the line changes
-the ID while the problem stays. A count for the whole repo also catches a
-problem that was only moved to another file.
+No one of the three is enough. Changing the name of a variable changes the ID
+while the problem stays. Moving the problem to another file lowers its own file's
+number. Fixing different findings of the same rule lowers the repo's.
 
 ## Affected Areas
 
@@ -179,7 +182,7 @@ Affected:
 | ID | Pattern | Requirement |
 |---|---|---|
 | REQ-011 | Event-Driven | When `verify` runs as a hook, it shall decide as *How `verify` decides* says, and exit 0 only on a pass or when the ticket names no findings. |
-| REQ-012 | Unwanted | If the change adds a comment that silences the scanner, changes the scanner's own settings or baseline, or the new report marks the finding as suppressed, then `verify` shall fail and name what it saw. |
+| REQ-012 | Unwanted | If the change adds or widens a comment that silences the scanner, changes the scanner's own settings or baseline, or the new report marks the finding as suppressed, then `verify` shall fail and name what it saw. |
 | REQ-013 | Unwanted | If the ticket names findings and the repo has no scan for that tool, or the scan fails or writes no report, then `verify` shall fail and say the fix wasn't checked. |
 | REQ-014 | Ubiquitous | `verify` shall never say a fix is good when no scan ran. |
 | REQ-015 | Event-Driven | When a person runs `verify --issue N --checkout <folder>`, it shall do the same check outside the loop. |
@@ -191,7 +194,7 @@ Affected:
 | AC-001 | REQ-001 to REQ-004 | Sample reports in the shapes Ruff, Semgrep and Gitleaks write are read; each refusal saves nothing | unit tests |
 | AC-002 | REQ-005, REQ-006 | Twenty lines added above a finding: same ID, "still there" | unit test |
 | AC-003 | REQ-007, SEC-001, SEC-002 | A ticket from a hostile report holds no text from it beyond the rule's name and the path, and a secret appears in no file or output | unit tests |
-| AC-004 | REQ-011, REQ-014 | A real fix passes. A renamed variable, a moved file and no change at all each fail | unit tests with a stand-in scanner |
+| AC-004 | REQ-011, REQ-014 | A real fix passes. A renamed variable, a moved problem, other findings fixed instead, one of two identical lines fixed, a new syntax error and no change at all each fail | unit tests with a stand-in scanner |
 | AC-005 | REQ-012 | `noqa`, `nosec`, `nosemgrep`, `eslint-disable`, `NOSONAR` and `gitleaks:allow`, and an edit to the scanner's settings, each fail | unit tests |
 | AC-006 | REQ-013 | No scan named, a scan that crashes, and one that writes nothing, each fail | unit tests |
 | AC-007 | Goals 1 and 2 | In a sandbox: a Ruff report on a repo in `projects/`, two tickets, one fixed honestly and one with `noqa`. The first opens a pull request and the second is blocked | live |
