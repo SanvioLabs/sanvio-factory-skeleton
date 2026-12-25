@@ -80,4 +80,19 @@ GitHub. [How a workflow gets built](https://sanviolabs.com/workflows/) has the q
 
 ### On your own
 
-SELF_START
+Start with the rules, because everything else is built on them. Paste your six
+answers into the AI assistant you already use, with customer names and anything
+confidential left out, and add this:
+
+```text
+Turn my answers into a one-page list of numbered rules for this work. Write each rule so a stranger could check it by reading the result. Ask me about anything that's missing, one question at a time. Don't make up a price, a rule or a name.
+```
+
+Then give the page to someone who does the work and ask what it leaves out. Your
+team can use it straight away, and it's what an agent needs before it can draft
+anything for you.
+
+There isn't yet a way to go from that page to a running workflow without some
+help from someone technical. If you have that person, the
+[`workflows` extension](../README.md#extensions) builds one from your rules and tests it on
+made-up orders first.
