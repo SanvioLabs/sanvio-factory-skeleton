@@ -172,7 +172,8 @@ The loop tests in a fresh checkout each time, with nothing installed. So if the
 tests need packages, put the install in the command: `npm ci && npm test`.
 
 An empty `test_command` (`""`) means nothing is tested, and each pull request
-says so. The file belongs to the code repo: leave it uncommitted for a trial, and
+says so. The spending limit and the agent still come from the factory's `loop.json`. This
+file belongs to the code repo: leave it uncommitted for a trial, and
 suggest a pull request there if they keep the factory.
 
 Then prove the command the way the loop will use it: clone the repo again into a
@@ -200,6 +201,8 @@ just wrote, as the user who started it, with that user's sign-ins and files.
   image holds Python, Node, git, the GitHub CLI and Claude Code. If their tests
   need more, add it to [`.devcontainer/Dockerfile`](.devcontainer/Dockerfile) first. To work a project in it, start
   it with `-it` and `LOOP_MODE=shell`, then run step 8's commands inside.
+  It reaches only GitHub and Claude's API, so list your package registry in
+  `loop.json`'s `egress_allow`, such as `["registry.npmjs.org"]`. It doesn't hold Codex.
 
 ## 8. Run one issue
 

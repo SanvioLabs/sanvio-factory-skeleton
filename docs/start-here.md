@@ -30,28 +30,32 @@ pull request. It never merges. You do.
 account: Claude Code needs a paid Claude plan or a Console account, and Codex
 comes with ChatGPT plans. Each issue starts at least three agent sessions, and up
 to eleven if the work keeps failing its checks. There's no spending limit until
-you set one, and the guide sets it before the first run. On a private repo,
+you set one, and the guide sets it before the first run. Codex doesn't report what
+it spends, so the limit can't stop it. On a private repo,
 GitHub enforces required checks only on a paid GitHub plan.
+
+**What it can reach.** The loop runs your tests, on code an agent just wrote, as
+you, with your files and sign-ins. Start with a repo you trust and an issue you
+wrote. The guide says how to contain it before you leave it running.
 
 **Have your agent do it.** Open Claude Code or Codex in any folder and paste this:
 
 ```text
-Set up Sanvio Factory for me. Download https://raw.githubusercontent.com/SanvioLabs/sanvio-factory-skeleton/main/INSTALL.md with curl, read the whole file, then follow it. Ask me before you create, push or run anything that costs money.
+Set up Sanvio Factory for me. Download https://raw.githubusercontent.com/SanvioLabs/sanvio-factory-skeleton/main/INSTALL.md with curl, read the whole file, then follow it. Ask me before you create anything, push anything or spend money.
 ```
 
 It asks you six questions, checks your tools, and stops for your yes before it
 creates anything. You'll merge one pull request yourself along the way, the one
 that lets the factory work on your code.
 
-**Or do it by hand.** [`INSTALL.md`](../INSTALL.md) is the same guide, with every command.
+**Or do it by hand.** [`INSTALL.md`](../INSTALL.md) is the same guide. The steps work by hand too.
 
 **You're done when** one issue in your repo has a pull request you'd be willing to
 review. Then read [how the loop works](../README.md#the-loop), and where to run it
 before you leave it running.
 
 **Two repos have similar names.** `sanvio-factory-skeleton` is the one this guide
-sets up. `sanvio-factory` is an earlier, fuller version that has everything
-built in, including the guided interview the next section uses.
+sets up. `sanvio-factory` is an earlier, fuller version with everything built in.
 
 ## Fix one piece of work
 
@@ -75,7 +79,8 @@ write the rules down first. That helps whoever does the work.
 Send your answers through [sanviolabs.com/contact](https://sanviolabs.com/contact/). Leave out customer
 names and anything confidential. The first two weeks of discovery are free, and
 end in a written recommendation: stop, use something you already have, connect your
-systems, or build. If we build it, you approve drafts, and you never have to open
+systems, or build. A build has a fixed price, which you see before any work
+starts. If we build it, you approve drafts, and you never have to open
 GitHub. [How a workflow gets built](https://sanviolabs.com/workflows/) has the questions people ask first.
 
 ### On your own
@@ -95,4 +100,4 @@ anything for you.
 There isn't yet a way to go from that page to a running workflow without some
 help from someone technical. If you have that person, the
 [`workflows` extension](../README.md#extensions) builds one from your rules and tests it on
-made-up orders first.
+made-up examples first.
