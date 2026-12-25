@@ -1,6 +1,6 @@
 ---
 id: SPEC-015
-status: ready
+status: in-progress
 created: 2026-12-24
 updated: 2026-12-24
 owner: Pat
@@ -71,7 +71,9 @@ this extension. One that reviews something else gets its own, named the same way
 workflow runs it on each pull request.
 
 The rules move with it, in `steering/review-rules.json`, since an extension can't
-write at the root. Those about security quote the security reviewer, so this
+write at the root. Accepted findings go in a file of the team's own,
+`steering/review-exceptions.json`: an update leaves an edited file alone, so in one
+file with the rules, a team's first exception would have ended its updates. Those about security quote the security reviewer, so this
 extension requires `security-review`. The rules on API design come from a guide
 the skeleton doesn't have, and carry their text without a source.
 
@@ -86,11 +88,19 @@ Off until a person names their Agent Space and turns the hook on:
 }}}
 ```
 
+A repo with no entry blocks, so none is skipped by accident. `false` leaves one out.
+
 At `post:validate`, once the round's tests and review pass, it uploads the source
 and the change to that bucket with the `aws` command, starts a diff scan and
 waits. AWS says a diff scan takes 5 to 15 minutes, and allows 3,000 files or 5 MB
 of changes. High and critical findings go back to the builder, by SPEC-014's
 `fix`. The rest go in the issue's folder.
+
+It refuses a code review that writes fixes itself (others could read them), that tries
+each attack out (hours), or that reads anything but one file in that bucket. It never
+replaces a file it finds there. A run that's killed can't clean up, so the next one does,
+from a note kept before the upload. When `security-review` has just sent the same
+commit back, it doesn't scan.
 
 **It sends the repo's code to AWS**, into the customer's own account. `hooks on`
 says so before it asks.
@@ -130,7 +140,7 @@ Affected:
 | REQ-006 | Ubiquitous | It shall sign in only through the named AWS profile, by the `aws` command, and never read, print or store a credential. |
 | REQ-007 | Ubiquitous | It shall refuse to start without `max_task_hours`, and shall not start a scan in a code review whose cap is missing or higher. |
 | REQ-008 | Unwanted | If the scan can't start, fails or runs out of time, then the issue shall block and say the scan didn't run. |
-| REQ-009 | Unwanted | If a file git ignores, or one the pre-commit hook would refuse, is in the checkout, then it shall not be uploaded. |
+| REQ-009 | Unwanted | If a file git ignores, or one the pre-commit hook would refuse, is in the checkout, then it shall not be uploaded. Where the change itself touches a file with a key in it, nothing shall be uploaded and the issue shall block. |
 | REQ-010 | Event-Driven | When a scan is over, however it ended, it shall delete what it uploaded, and say so if it couldn't. |
 
 ## Acceptance Criteria
