@@ -85,19 +85,26 @@ GitHub. [How a workflow gets built](https://sanviolabs.com/workflows/) has the q
 
 ### On your own
 
-Start with the rules, because everything else is built on them. Paste your six
-answers into the AI assistant you already use, with customer names and anything
-confidential left out, and add this:
+You need the [Claude desktop app](https://claude.com/download) with a paid plan, on a Mac or
+Windows computer. You don't need a GitHub account, and you won't type commands.
+
+Open the app's **Code** tab, choose your home folder, and paste this:
 
 ```text
-Turn my answers into a one-page list of numbered rules for this work. Write each rule so a stranger could check it by reading the result. Ask me about anything that's missing, one question at a time. Don't make up a price, a rule or a name.
+Get Sanvio Factory onto this computer for me, without GitHub. I don't write code. Download https://raw.githubusercontent.com/SanvioLabs/sanvio-factory-skeleton/main/INSTALL.md with curl, read all of it, and follow the part called "Without GitHub".
 ```
 
-Then give the page to someone who does the work and ask what it leaves out. Your
-team can use it straight away, and it's what an agent needs before it can draft
-anything for you.
+When it's done, open the folder it made in the Code tab and say **get me started**.
+It asks about 25 short questions, starting with the six above, writes your rules down as you say them, and makes
+a check from them. Then it drafts your first real one, for you to read and send
+yourself. Everything stays in a folder on your computer, apart from what the AI
+model reads to do the work.
 
-There isn't yet a way to go from that page to a running workflow without some
-help from someone technical. If you have that person, the
-[`workflows` extension](../README.md#extensions) builds one from your rules and tests it on
-made-up examples first.
+**Which plan you have matters.** Use real customers' names and orders only on a
+business plan, whose terms rule out training on what you share. On a personal plan,
+try it with made-up examples. Either way, leave out health details, allergies
+included, unless you have written permission. The guide asks about this before you
+paste anything.
+
+It's for one person doing one kind of work, a few times a week. For something that
+starts by itself or that a whole team uses, [talk to us](https://sanviolabs.com/contact/).

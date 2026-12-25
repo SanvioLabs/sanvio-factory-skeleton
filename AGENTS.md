@@ -53,6 +53,7 @@ steps in order.
 | Skill | Use when |
 |---|---|
 | [`skills/loop-control/SKILL.md`](skills/loop-control/SKILL.md) | Putting an issue on the loop, starting or stopping [`scripts/loop.py`](scripts/loop.py), or asked what the loop did or why an issue is blocked |
+| [`skills/orientation/SKILL.md`](skills/orientation/SKILL.md) | Someone runs `/orientation`, is new, says "get me started" or asks where to begin, or wants a piece of work done that isn't code, such as a proposal. Also "do the next <name>" for work in `company/work/` |
 | [`skills/learn/SKILL.md`](skills/learn/SKILL.md) | The agent got something wrong and the person wants it to stick: "learn from that", "don't do that again", "make that a rule" |
 
 ## Done means the gate passes

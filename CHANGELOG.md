@@ -7,6 +7,21 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-25 · Get me started, whether or not you write code
+
+Say "get me started" and the new `orientation` skill asks what you'd like to hand
+over. For code, it carries on from wherever setup stopped, to your first issue. For
+other work, such as a proposal or a quote, it takes your rules down as you say them,
+writes a check from them and drafts the first one. That route needs no GitHub
+account: it keeps everything in `company/work/`, which git ignores. `INSTALL.md` has
+a part for it, *Without GitHub*, and Start here says which AI plan to use with real
+customers' details.
+
+Files: `skills/orientation/SKILL.md`, `skills/README.md`, `AGENTS.md`, `INSTALL.md`,
+`docs/start-here.md`.
+
+**Do:** nothing, or say "get me started".
+
 ## 2026-12-25 · The setup check finds more, and stop stops at the next step
 
 `./factory check` used to pass on a factory that couldn't run. It now fails when

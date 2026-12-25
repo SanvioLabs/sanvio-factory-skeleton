@@ -24,6 +24,9 @@ becomes a pull request for them to review.
 - Never guess a name, an owner or a test command. Ask.
 - When a step says stop, stop, and say what the person needs to do.
 
+**They don't write code, or have no GitHub account?** Skip the numbered steps and
+follow [*Without GitHub*](#without-github), at the end.
+
 On Windows the Python command may be `py` or `python`. Use the first that
 reports 3.9 or newer wherever a command below says `python3`. In Command Prompt,
 type `factory` for `./factory`.
@@ -255,3 +258,26 @@ Tell them:
 
 Then list what you created: the repos, labels, files and pull requests, and
 anything you skipped.
+
+## Without GitHub
+
+For someone who wants help with a piece of work that isn't code. Nothing is
+published, and there's no loop. Use everyday words, and run every command yourself.
+
+1. Ask what to call the folder. Suggest `my-factory` in their home folder. If it
+   exists, ask for another name.
+2. Check that Python 3.9 or newer runs. The check on each draft needs it. If it
+   doesn't, stop and help them install it from https://www.python.org/downloads/. On a Mac,
+   a window may offer to install Apple's developer tools: that includes Python, and
+   it's fine to accept.
+3. Say you'll download the factory from Sanvio Labs' public page, about 5 MB. On
+   a yes, download
+   `https://github.com/SanvioLabs/sanvio-factory-skeleton/archive/refs/heads/main.zip`, unpack it,
+   move what's inside into the folder from step 1, and delete the zip.
+4. Check that `AGENTS.md` and `skills/orientation/SKILL.md` are in the folder.
+5. Tell them how to open it: in the desktop app's **Code** tab, start a new session
+   and choose that folder. When it asks whether they trust the folder, say yes. Then
+   type **get me started**.
+
+This session can't do the rest: the factory's rules and skills load only in a session
+started in its folder.
