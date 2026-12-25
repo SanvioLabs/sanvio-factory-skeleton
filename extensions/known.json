@@ -12,6 +12,14 @@
     "ref": "main",
     "repo": "https://github.com/SanvioLabs/sanvio-factory-extensions"
   },
+  "findings": {
+    "commands": [
+      "findings"
+    ],
+    "path": "extensions/findings",
+    "ref": "main",
+    "repo": "https://github.com/SanvioLabs/sanvio-factory-extensions"
+  },
   "pqc": {
     "commands": [
       "pqc"
