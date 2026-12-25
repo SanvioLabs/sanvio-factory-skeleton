@@ -16,6 +16,15 @@ both sides. It works from the merge after the one that brings it.
 Files: `.gitattributes`, `README.md`, `tests/test_release.py`.
 
 **Do:** nothing. If this merge stops on `CHANGELOG.md`, keep both sides once more.
+## 2026-12-25 · Preview the queue without losing unfinished work
+
+`./factory run --dry-run` now skips completed epics without changing labels
+or posting comments. It leaves the last run's status, stop request, processes
+and uncommitted edits alone. The next real run still handles recovery.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** nothing. Use `--dry-run` to see which issue the loop would take.
 
 ## 2026-12-25 · Get me started, whether or not you write code
 

@@ -918,6 +918,16 @@ class CodeHost(CodeHost):
         self.assertIn("would pick", self.lines()[0])
         self.assertFalse((self.work / ".loop" / "issue-12").exists())
 
+    def test_a_dry_run_skips_a_finished_epic_without_changing_it(self):
+        (self.state / "issues.json").write_text(json.dumps([issue(12), issue(13)]))
+        (self.state / "sub-12.json").write_text(json.dumps([self.sub(20, "closed")]))
+        self.assertEqual(self.go(dry_run=True), 0)
+        self.assertIn("#13 DISCOVER would pick", self.lines()[-1])
+        self.assertEqual(self.go(dry_run=True, only=12), 0)
+        self.assertIn("IDLE nothing ready", self.lines()[-1])
+        self.assertFalse(any(c.startswith(("issue edit", "issue comment")) for c in self.calls()), self.calls())
+        self.assertFalse((self.work / ".loop" / "status.json").exists())
+
     def test_nothing_ready_logs_idle_once(self):
         (self.state / "issues.json").write_text("[]")
         self.go()
@@ -947,6 +957,26 @@ class CodeHost(CodeHost):
         self.assertEqual(git(tree, "rev-parse", "HEAD").stdout, committed)
         self.assertIn("ERROR #12 discarded the edits nobody committed in issue-12's checkout",
                       (self.work / ".loop" / "loop.log").read_text())
+
+    def test_a_dry_run_leaves_recovery_for_the_next_real_run(self):
+        runner, tree, _ = self.dirty_checkout()
+        runner.mark(12, state="working", step="BUILD", round=1)
+        before = self.status()
+        child, stop = runner.dir / "child", runner.dir / "STOP"
+        child.write_text('{"pid": 999999, "started": 0}')
+        stop.touch()
+        (self.state / "issues.json").write_text(json.dumps([issue(12), issue(13)]))
+        self.assertEqual(self.go(dry_run=True, only=13), 0)
+        self.assertIn("#13 DISCOVER would pick", self.lines()[-1])
+        self.assertEqual(self.status(), before)
+        self.assertTrue(child.exists() and stop.exists())
+        self.assertEqual((tree / "feature.txt").read_text(), "half written")
+        self.assertEqual((tree / "stray.txt").read_text(), "left over")
+
+        self.assertEqual(self.go(only=13), 0)
+        self.assertFalse(child.exists() or stop.exists())
+        self.assertEqual(git(tree, "status", "--porcelain").stdout, "")
+        self.assertEqual(loop.Loop(self.work, self.cfg).row(12)["state"], "interrupted")
 
     def test_a_checkout_an_issue_that_ended_cleanly_left_keeps_a_persons_edits(self):
         runner, tree, _ = self.dirty_checkout()

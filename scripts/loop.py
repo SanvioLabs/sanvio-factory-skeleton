@@ -702,13 +702,14 @@ class Loop:
 
     # -- the flywheel -----------------------------------------------------
 
-    def discover(self, only=None):
+    def discover(self, only=None, dry_run=False):
         try:
             waiting = ready(self.tracker.ready(), self.whoami(), self.cfg)
         except adapters.AdapterError as err:
             self.log("ERROR", str(err))
             return None
-        self.save_status(queue=[{"number": i["number"], "title": i["title"]} for i in waiting])
+        if not dry_run:
+            self.save_status(queue=[{"number": i["number"], "title": i["title"]} for i in waiting])
         if self.cfg.get("stop_on_block"):
             try:
                 held, failed = self.tracker.blocked(), False
@@ -721,7 +722,7 @@ class Loop:
                 return None
         for issue in waiting:
             if only is None or issue["number"] == only:
-                work = self.epic_step(issue)
+                work = self.epic_step(issue, dry_run=dry_run)
                 if work is not None:
                     return work
         return None
@@ -744,10 +745,10 @@ class Loop:
             self.said.add((number, text))
             self.log(step, text, None if number == "-" else number)
 
-    def epic_step(self, issue):
+    def epic_step(self, issue, dry_run=False):
         """The issue to work for a ready issue: itself, or, for an epic, its first open sub-issue, in the epic's
         order. None while that one is blocked, someone else's or has a pull request open, and once every one is
-        closed, when the epic's ready label comes off."""
+        closed, when a real run takes the epic's ready label off."""
         number = issue["number"]
         try:
             subs = self.tracker.children(number)
@@ -758,6 +759,8 @@ class Loop:
             return issue
         left = [s for s in subs if s["state"] == "open"]
         if not left:
+            if dry_run:
+                return None
             self.relabel(number, remove=[self.cfg["ready_label"]])
             self.comment(number, "Every sub-issue is closed, so the loop is done with this epic and took {} "
                                  "off.".format(self.cfg["ready_label"]))
@@ -1152,7 +1155,7 @@ class Loop:
         try:
             with stop_on_signals():
                 if dry_run:
-                    return self.loop_until_done(once, only, dry_run)
+                    return self.preview(only)
                 why = self.hooks("pre:loop")
                 if why:
                     self.log("STOPPED", why + ", so the loop didn't start")
@@ -1160,7 +1163,7 @@ class Loop:
                 outcome = "interrupted"
                 try:
                     with self.during("loop"):
-                        code = self.loop_until_done(once, only, dry_run)
+                        code = self.loop_until_done(once, only)
                     outcome = "ended"
                     return code
                 finally:
@@ -1174,29 +1177,35 @@ class Loop:
                     stop.code - 128))
             raise
         finally:
-            self.save_status(running=False, pid=None)
+            if not dry_run:
+                self.save_status(running=False, pid=None)
             (self.dir / "lock").unlink(missing_ok=True)
 
-    def loop_until_done(self, once, only, dry_run):
+    def preview(self, only):
+        """Look once, leaving the tracker and any interrupted run for the next real run."""
+        for hook in own_hooks(self.cfg):
+            self.log("HOOK", "would run at {}: {}".format(hook["at"], hook["run"]))
+        issue = self.discover(only, dry_run=True)
+        if issue is None:
+            self.log("IDLE", "nothing ready")
+        else:
+            self.log("DISCOVER", 'would pick "{}"'.format(issue["title"]), issue["number"])
+        return 0
+
+    def loop_until_done(self, once, only):
         """run()'s work, with the lock held and signals set to end the loop the way Ctrl-C does."""
         (self.dir / "STOP").unlink(missing_ok=True)  # no other loop holds the lock, so an old stop is stale
         self.recover()
         self.save_status(running=True, pid=os.getpid())
-        if dry_run:
-            for hook in own_hooks(self.cfg):
-                self.log("HOOK", "would run at {}: {}".format(hook["at"], hook["run"]))
         idle = False
         while not self.stopped():
-            if dry_run:
-                issue = self.discover(only)
-            else:
-                self.tidy()
-                issue = self.find(only)
+            self.tidy()
+            issue = self.find(only)
             if issue is None:
                 if not idle:
                     self.log("IDLE", "nothing ready")
                     idle = True
-                if once or dry_run:
+                if once:
                     break
                 self.debug("looking again in {}s".format(self.cfg["poll_seconds"]))
                 time.sleep(self.cfg["poll_seconds"])
@@ -1204,9 +1213,6 @@ class Loop:
             idle = False
             if self.stopped():
                 break  # asked for while it looked, so the issue isn't started
-            if dry_run:
-                self.log("DISCOVER", 'would pick "{}"'.format(issue["title"]), issue["number"])
-                break
             self.process(issue)
             if once:
                 break
