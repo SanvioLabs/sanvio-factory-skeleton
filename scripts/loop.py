@@ -641,6 +641,18 @@ class Loop:
     def stopped(self):
         return (self.dir / "STOP").exists()
 
+    def halt(self, number, when, tree=None):
+        """Whether to end here because someone asked the loop to stop, said on the issue's row and in the log.
+        Nothing on the issue changes, so the next run takes it again, on the same branch. With tree, what a test
+        run or a hook left in the checkout since the round's commit goes, or that run would commit it."""
+        if not self.stopped():
+            return False
+        if tree is not None:
+            self.discard_edits(tree, number, "CLEANUP", "the tests or a hook")
+        self.mark(number, state="stopped", note="stopped " + when)
+        self.log("STOPPED", when, number)
+        return True
+
     def whoami(self):
         if self.me is None:
             try:
@@ -859,6 +871,8 @@ class Loop:
         why = self.hooks("pre:issue", number) or self.hooks("pre:shape", number)
         if why:
             return self.block(number, why, fix=FIX_MACHINE)
+        if self.halt(number, "before the plan"):
+            return
         self.log("SHAPE", "started", number, "debug")
         with self.during("shape", number):
             code, plan = self.agent("reader_agent", shape_prompt(issue), self.root)
@@ -875,9 +889,8 @@ class Loop:
 
         problems = []
         for round_no in range(1, self.cfg["max_rounds"] + 1):
-            if self.stopped():
-                self.mark(number, state="stopped", note="stopped before round {}".format(round_no))
-                return self.log("STOPPED", "before round {}".format(round_no), number)
+            if self.halt(number, "before round {}".format(round_no)):
+                return
             self.mark(number, step="BUILD", round=round_no)
             over = self.over_budget(number)
             if over:
@@ -904,6 +917,8 @@ class Loop:
             self.log("BUILD", "round {} done {} file{}".format(
                 round_no, len(changed), "" if len(changed) == 1 else "s"), number)
             self.hooks("post:build", number)
+            if self.halt(number, "before round {}'s tests".format(round_no), tree):
+                return
             self.mark(number, step="VALIDATE")
             why = self.hooks("pre:validate", number)
             if why:
@@ -921,6 +936,8 @@ class Loop:
                 diff = self.git("diff", "origin/{}...HEAD".format(self.cfg["base"]), cwd=tree)[1]
                 (folder / "diff.patch").write_text(diff[:OUTPUT_CAP], encoding="utf-8")
 
+                if self.halt(number, "before round {}'s review".format(round_no), tree):
+                    return
                 over = self.over_budget(number)
                 if over:
                     return self.block(number, over, rounds=round_no, fix=FIX_BUDGET)
@@ -954,6 +971,8 @@ class Loop:
 
     def scale(self, issue, branch, rounds, problems):
         number = issue["number"]
+        if self.halt(number, "before its pull request"):
+            return
         self.mark(number, step="SCALE")
         try:
             state = self.tracker.state(number)
@@ -966,6 +985,8 @@ class Loop:
         why = self.hooks("pre:scale", number)
         if why:
             return self.block(number, why, rounds=rounds, fix=FIX_MACHINE)
+        if self.halt(number, "before its pull request"):  # asked for while pre:scale ran
+            return
         with self.during("scale", number):
             code, out = self.git("push", "-q", "-u", "origin", branch)
             if code != 0:
@@ -1180,6 +1201,8 @@ class Loop:
                 time.sleep(self.cfg["poll_seconds"])
                 continue
             idle = False
+            if self.stopped():
+                break  # asked for while it looked, so the issue isn't started
             if dry_run:
                 self.log("DISCOVER", 'would pick "{}"'.format(issue["title"]), issue["number"])
                 break

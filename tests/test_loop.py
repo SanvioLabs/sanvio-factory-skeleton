@@ -14,6 +14,8 @@ from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import quiet_git  # noqa: E402,F401 (git does no upkeep behind a test that removes its repo)
 import loop  # noqa: E402
 from adapters.repo import github  # noqa: E402 (the default tracker and code host, where the stand-in gh is patched in)
 
@@ -930,26 +932,92 @@ class CodeHost(CodeHost):
         (self.work / ".loop" / "lock").write_text("999999")
         self.assertEqual(self.go(dry_run=True), 0)
 
-    def test_a_stop_file_ends_the_loop_between_steps(self):
-        loop_obj = loop.Loop(self.work, self.cfg)
-        (loop_obj.dir / "STOP").write_text("")
-        # run() clears a stop left from before it started, so stop mid-pass instead
-        original = loop_obj.agent
+    # -- stop: the loop ends at its next step, and the next run goes on from what was committed --
 
-        def agent_then_stop(which, prompt, cwd):
-            result = original(which, prompt, cwd)
-            if which == "reader_agent" and "You are planning" in prompt:
-                (loop_obj.dir / "STOP").write_text("")
-            return result
+    def stop_during(self, during):
+        """One run of issue 12 with a stop asked for while a step is under way: plan, build, tests, review, or
+        a hook before shape or scale. The step itself finishes, as `stop` promises. Returns the steps the log has."""
+        stop, cfg = self.work / ".loop" / "STOP", dict(self.cfg)
+        script = Path(self.tmp.name) / "stops.py"
+        text = "import pathlib\npathlib.Path({!r}).write_text('')\n".format(str(stop))
+        command = '"{}" "{}"'.format(sys.executable, script)
+        if during == "tests":
+            text += "pathlib.Path('leftover.txt').write_text('x')\n"  # as a test run may leave in the checkout
+            cfg["test_command"] = command
+        elif during.startswith("pre:"):
+            cfg["hooks"] = [{"at": during, "run": command}]
+        script.write_text(text, encoding="utf-8")
+        runner = loop.Loop(self.work, cfg)
+        original = runner.agent
 
-        loop_obj.agent = agent_then_stop
+        def agent(which, prompt, cwd):
+            said = original(which, prompt, cwd)
+            now = ("build" if which == "agent" else "plan" if "You are planning" in prompt else "review")
+            if now == during:
+                stop.write_text("")
+            return said
+
+        runner.agent = agent
         with contextlib.redirect_stdout(io.StringIO()):
-            loop_obj.run(once=True)
-        steps = [step_of(l) for l in self.lines()]
-        self.assertEqual(steps, ["DISCOVER", "SHAPE", "STOPPED", "STOPPED"])
-        self.assertEqual(self.status()["issues"][0]["state"], "stopped")
-        self.assertFalse((loop_obj.dir / "STOP").exists())
+            self.assertEqual(runner.run(once=True), 0)
+        self.assertFalse(stop.exists())
+        return [step_of(l) for l in self.lines()]
 
+    def test_a_stop_ends_the_loop_at_the_next_step_and_opens_no_pull_request(self):
+        reached = {"pre:shape": ([], "SHAPE"), "plan": (["SHAPE"], "SHAPE"), "build": (["SHAPE", "BUILD"], "BUILD"),
+                   "tests": (["SHAPE", "BUILD", "CLEANUP"], "VALIDATE"),
+                   "review": (["SHAPE", "BUILD", "VALIDATE"], "VALIDATE"),
+                   "pre:scale": (["SHAPE", "BUILD", "VALIDATE"], "SCALE")}
+        for during, (steps, last) in reached.items():
+            with self.subTest(during=during):
+                self.tearDown()
+                self.setUp()
+                self.assertEqual(self.stop_during(during), ["DISCOVER"] + steps + ["STOPPED", "STOPPED"])
+                calls = "\n".join(self.calls())
+                self.assertNotIn("pr create", calls)
+                self.assertNotIn("issue edit", calls)  # it keeps its label, so the next run takes it again
+                self.assertNotIn("issue comment", calls)
+                self.assertEqual(git(self.work, "ls-remote", "origin", "loop/issue-12").stdout, "")
+                row = self.status()["issues"][0]
+                self.assertEqual((row["state"], row["step"]), ("stopped", last))
+        self.tearDown()
+        self.setUp()
+
+    def test_a_stop_before_the_review_starts_no_reviewer(self):
+        (self.state / "record-prompts").write_text("")
+        self.stop_during("tests")
+        self.assertFalse(any("You are the reviewer" in p for p in self.prompts()))
+
+    def test_the_run_after_a_stop_keeps_what_was_committed_and_opens_the_pull_request(self):
+        for during in ("build", "tests", "review", "pre:scale"):
+            with self.subTest(during=during):
+                self.tearDown()
+                self.setUp()
+                self.stop_during(during)
+                kept = git(self.work, "rev-parse", "loop/issue-12").stdout.strip()
+                self.assertNotEqual(kept, git(self.work, "rev-parse", "main").stdout.strip())
+                self.assertEqual(self.go(), 0)
+                git(self.work, "merge-base", "--is-ancestor", kept, "loop/issue-12")  # raises if it was dropped
+                self.assertTrue(any(c.startswith("pr create") for c in self.calls()))
+                self.assertEqual(self.status()["issues"][0]["state"], "pr")
+                files = git(self.work, "ls-tree", "-r", "--name-only", "loop/issue-12").stdout.split()
+                self.assertEqual(files, ["README.md", "feature.txt"])  # and nothing the stopped test run left
+        self.tearDown()
+        self.setUp()
+
+    def test_a_stop_while_it_looks_for_an_issue_starts_none(self):
+        runner = loop.Loop(self.work, self.cfg)
+        original = runner.discover
+
+        def discover(only=None):
+            (runner.dir / "STOP").write_text("")
+            return original(only)
+
+        runner.discover = discover
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(runner.run(once=True), 0)
+        self.assertEqual([step_of(l) for l in self.lines()], ["STOPPED"])
+        self.assertEqual(self.status()["issues"], [])
 
     def test_an_issue_over_its_cost_budget_is_blocked_before_the_next_agent(self):
         (self.state / "cost").write_text("0.60")

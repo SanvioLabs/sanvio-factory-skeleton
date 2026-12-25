@@ -24,9 +24,11 @@ KINDS = {"tracker": ("repo", "Tracker"), "code_host": ("repo", "CodeHost")}
 
 
 class AdapterError(Exception):
-    """One line: which adapter couldn't do what, and why, with no item text in it."""
+    """One line: which adapter couldn't do what, and why, with no item text in it. fix says what to do about it,
+    where the adapter knows better than its caller."""
 
-    def __init__(self, action, adapter=None, why=None):
+    def __init__(self, action, adapter=None, why=None, fix=None):
+        self.fix = fix
         self.why = " ".join(str(why).split()) if why else ""
         text = action if adapter is None else "{} could not {}".format(adapter, action)
         if self.why:
@@ -40,6 +42,11 @@ class Adapter:
 
     def __init__(self, run, cfg):
         self.run, self.cfg = run, cfg
+
+    def signed_in(self):
+        """True, or one line saying why its sign-in doesn't work, for scripts/check_setup.py. None when this adapter
+        has no way to say, and then nothing is said."""
+        return None
 
 
 def load(kind, name, run, cfg):

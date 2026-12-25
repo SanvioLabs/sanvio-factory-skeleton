@@ -16,6 +16,8 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import quiet_git  # noqa: E402,F401 (git does no upkeep behind a test that removes its repo)
 import extensions as ext  # noqa: E402
 
 SHA = "a" * 40
@@ -504,7 +506,7 @@ class Fetch(Repos):
                           encoding="utf-8")
         config = tmp / "gitconfig"
         command = '"{}" "{}" "{}"'.format(Path(sys.executable).as_posix(), script.as_posix(), marker.as_posix())
-        config.write_text('[filter "mark"]\n\tsmudge = {}\n\trequired = true\n'.format(command.replace('"', '\\"')),
+        config.write_text('[maintenance]\n\tauto = false\n[filter "mark"]\n\tsmudge = {}\n\trequired = true\n'.format(command.replace('"', '\\"')),
                           encoding="utf-8")
         (self.source / ".gitattributes").write_text("*.py filter=mark\n", encoding="utf-8")
         (self.source / "scripts" / "install.py").write_text("open('ran', 'w')\n", encoding="utf-8")
