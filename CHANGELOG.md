@@ -7,6 +7,22 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-25 · Start here, and a guide your agent can follow
+
+A first page for someone new, with a route for people who write code and one for
+people who don't. `INSTALL.md` is the whole setup as steps a coding agent
+follows: it asks what to call the factory and which repo to start with, checks
+the tools, sets a spending limit, turns on the `projects` extension so the loop
+works your own code, and runs one issue. It asks before it creates anything. The
+README's Set up points to both, and its two references to sections elsewhere are
+links now.
+
+Files: `INSTALL.md`, `docs/start-here.md`, `docs/README.md`, `README.md`,
+`.github/release.py`, `.github/workflows/ci.yml`, `tests/test_release.py`.
+
+**Do:** nothing if your factory already runs. To work issues in a code repo of
+yours, start at step 6 of `INSTALL.md`.
+
 ## 2026-12-23 · Monthly releases
 
 `main` now changes once a month, on the month's last Tuesday, with a version

@@ -26,6 +26,9 @@ version you pin, each as a pull request you review. Workflows is the first:
 
 ## Set up
 
+New here? [Start here](docs/start-here.md) has the line to give your coding agent, and a route
+for people who don't write code. The steps by hand are below.
+
 The loop pushes branches and opens pull requests on `origin`, so your factory
 needs a GitHub repo of its own that you can push to. Create an empty one, then:
 
@@ -36,17 +39,21 @@ gh label create loop-ready && gh label create loop-blocked
 python3 scripts/check_setup.py
 ```
 
+This much works the factory's own issues. To work issues in a code repo of
+yours, turn on the `projects` extension ([Extensions](#extensions)):
+[`INSTALL.md`](INSTALL.md) has every step, for you or your agent.
+
 The labels are the ones the loop reads and writes. The setup check also asks
 for `main` to require CI before a merge; it names the setting when it's off.
 
 The hook in [`.githooks/`](.githooks/), which stops a commit holding a credential file or key
 and runs any gates you add, is off by default; CI runs it over every file on
 each pull request either way. To check commits on your machine too, see
-*Turning on the pre-commit hook*, below.
+[*Turning on the pre-commit hook*](#turning-on-the-pre-commit-hook).
 
 You need Python 3.9 or newer, `git`, the GitHub CLI signed in
 (`gh auth login`), and an agent to do the work: Claude Code's `claude` CLI,
-signed in, or Codex (*Using Codex*, below). No packages. CI runs the tests on
+signed in, or Codex ([*Using Codex*](#using-codex)). No packages. CI runs the tests on
 Linux, macOS and Windows.
 
 On Windows, a command installed as a `.cmd` file, such as `claude` installed
@@ -231,7 +238,9 @@ on the reviewer alone. The log says `tests skipped`, `status.json` says
 `skipped`, and the pull request and the issue comment both say the change is
 untested. The setup check warns while it's empty. Tests stay on by default.
 
-**Turning on the pre-commit hook.** It's off by default, so a first run isn't
+### Turning on the pre-commit hook
+
+It's off by default, so a first run isn't
 held up by it, and CI runs the same hook over every tracked file on each pull
 request and push, so a credential file or a failing gate is still caught
 before a merge. To catch it before a commit too, run
@@ -338,7 +347,9 @@ never the caller's input. They're read once, when the call opens.
 
 ![One call through the gateway. A caller (chat, the loop, a schedule or another job) runs invoke. pre:handoff runs for a call with a parent, then pre:request for every call, then the checks (dedupe, policy, lock), then pre:invoke once the run is open, and the caller gets its run id. A block at pre:handoff, pre:request or pre:invoke, or a no from the checks, ends the call as refused, and the refusal is a line in the call log. While the job runs, during: hooks run beside it, and gateway.py at runs pre: and post: each step it names. finish runs post:invoke, writes the done or failed line to the call log, then runs post:request.](docs/gateway-hooks.png)
 
-**Using Codex.** Any command that takes the prompt on stdin works. For
+### Using Codex
+
+Any command that takes the prompt on stdin works. For
 Codex, set `"agent": "codex exec --sandbox workspace-write -"` and
 `"reader_agent": "codex exec --sandbox read-only -"`. Checked end to end on
 codex-cli 0.177.4: plan, build, tests, review and pull request. An agent's

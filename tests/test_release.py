@@ -1,8 +1,10 @@
 """The monthly release's dates and draft notes (.github/release.py)."""
 import datetime
 import importlib.util
+import io
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPT = Path(__file__).resolve().parent.parent / ".github" / "release.py"
 spec = importlib.util.spec_from_file_location("release", SCRIPT)
@@ -65,6 +67,16 @@ class TestRelease(unittest.TestCase):
         text = (SCRIPT.parent.parent / "CHANGELOG.md").read_text(encoding="utf-8")
         headings = [line for line in text.splitlines() if line.startswith("## 20")]
         self.assertEqual(len(release.entries(text)), len(headings))
+
+    def test_an_extension_that_isnt_out_is_named(self):
+        known = '{"b": {"repo": "https://github.com/x/y", "ref": "main", "path": "b"}, "a": {"path": "gone"}}'
+        self.assertEqual(release.sources(known, lambda source: "404" if source["path"] == "gone" else None),
+                         ["a can't be added by name: 404"])
+        with mock.patch.object(release.urllib.request, "urlopen", return_value=io.BytesIO(b"{}")) as opened:
+            self.assertIsNone(release.there({"repo": "https://github.com/x/y", "ref": "main", "path": "extensions/b"}))
+        self.assertEqual(opened.call_args[0][0], "https://raw.githubusercontent.com/x/y/main/extensions/b/extension.json")
+        with mock.patch.object(release.urllib.request, "urlopen", side_effect=OSError("no network")):
+            self.assertIn("no network", release.there({"repo": "https://github.com/x/y", "ref": "main", "path": "b"}))
 
 
 if __name__ == "__main__":
