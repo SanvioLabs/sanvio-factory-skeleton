@@ -1,4 +1,20 @@
 {
+  "aws-code-review": {
+    "commands": [
+      "aws-code-review"
+    ],
+    "path": "extensions/aws-code-review",
+    "ref": "main",
+    "repo": "https://github.com/SanvioLabs/sanvio-factory-extensions"
+  },
+  "aws-well-architected-review": {
+    "commands": [
+      "well-architected"
+    ],
+    "path": "extensions/aws-well-architected-review",
+    "ref": "main",
+    "repo": "https://github.com/SanvioLabs/sanvio-factory-extensions"
+  },
   "azure-devops": {
     "path": "extensions/azure-devops",
     "ref": "main",
@@ -49,6 +65,14 @@
       "replies"
     ],
     "path": "extensions/review-replies",
+    "ref": "main",
+    "repo": "https://github.com/SanvioLabs/sanvio-factory-extensions"
+  },
+  "security-review": {
+    "commands": [
+      "security"
+    ],
+    "path": "extensions/security-review",
     "ref": "main",
     "repo": "https://github.com/SanvioLabs/sanvio-factory-extensions"
   },

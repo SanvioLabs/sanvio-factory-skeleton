@@ -7,6 +7,19 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-24 · A check can send work back to the builder
+
+A `post:validate` hook with `"on_fail": "fix"` that exits 3 fails the round, and
+what it printed goes to the builder in the next one. Until now a check there
+could only block the issue. The `security-review` extension uses it. That one,
+`aws-well-architected-review` and `aws-code-review` can now be added by name.
+
+Files: `scripts/hooks.py`, `scripts/loop.py`, `scripts/extension_hooks.py`,
+`tests/test_hooks.py`, `tests/test_loop.py`, `tests/test_extension_hooks.py`,
+`extensions/known.json`, `README.md`.
+
+**Do:** nothing. Hooks you already have go on working.
+
 ## 2026-12-24 · Say how much an extension may do without you
 
 `./factory mode <extension> <mode>` sets one of five: `report`, `strict`, `ask`,

@@ -46,7 +46,7 @@ class Offering(unittest.TestCase):
     def test_each_bad_one_is_refused_by_add_update_and_the_manifest(self):
         manifest, tree = te.added()
         for change in ({"at": "pre:lunch"}, {"at": None}, {"timeout": 0}, {"timeout": "60"}, {"every": 5}, {"on_fail": "stop"},
-                       {"at": "post:issue", "on_fail": "block"}, {"script": "scripts/loop.py"}, {"script": "scripts/other.py"},
+                       {"at": "post:issue", "on_fail": "block"}, {"on_fail": "fix"}, {"script": "scripts/loop.py"}, {"script": "scripts/other.py"},
                        {"script": "scripts/../notes.py"}, {"script": "skills/notes/SKILL.md"}, {"script": 3}, {"help": ""},
                        {"help": "a\nb"}, {"args": "run"}, {"args": ["a b"]}, {"args": ["$(id)"]}, {"args": ["a;b"]},
                        {"args": ["%PATH%"]}, {"args": ["a\n"]}, {"args": [3]}, {"run": "rm x"}, {"for": "job"},

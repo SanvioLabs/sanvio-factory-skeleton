@@ -91,6 +91,7 @@ OUTPUT_CAP = 100_000
 HOOK_STEPS = ("loop", "discover", "issue", "shape", "build", "validate", "scale")
 HOOK_POINTS = [when + ":" + step for step in HOOK_STEPS for when in ("pre", "during", "post")] + ["post:pr"]
 HOOKS_MAY_BLOCK = ["pre:" + step for step in HOOK_STEPS] + ["post:validate"]
+HOOKS_MAY_FIX = ["post:validate"]  # where one may send the round back to the builder
 ENDED = ("pr", "blocked", "skipped")  # the states an issue ends in; a stopped or interrupted one is taken again
 STATUS_KEEP = 20  # issues kept in status.json, newest first
 
@@ -247,9 +248,9 @@ def hooks_problem(cfg):
             json.dumps([{"at": at, "run": command} for at in ("post:issue", "post:pr")]))
     hooks = cfg.get("hooks")
     if not isinstance(hooks, list):
-        return hook_runner.problem(hooks, HOOK_POINTS, HOOKS_MAY_BLOCK)
+        return hook_runner.problem(hooks, HOOK_POINTS, HOOKS_MAY_BLOCK, HOOKS_MAY_FIX)
     for position, hook in enumerate(hooks, 1):  # numbered as loop.json has them, the gateway's included
-        why = None if gateways(hook) else hook_runner.entry_problem(hook, HOOK_POINTS, HOOKS_MAY_BLOCK)
+        why = None if gateways(hook) else hook_runner.entry_problem(hook, HOOK_POINTS, HOOKS_MAY_BLOCK, HOOKS_MAY_FIX)
         if why:
             return "hooks entry {} {}".format(position, why)
     return None
@@ -375,7 +376,7 @@ def tail(text, size=20_000):
     return text if len(text) <= size else "...\n" + text[-size:]
 
 
-def build_prompt(number, plan, review="", tests=""):
+def build_prompt(number, plan, review="", tests="", found=""):
     """Everything goes in the prompt: an agent in a worktree can't read the loop's own folder."""
     prompt = (
         "Make the change for issue #{n} in this git worktree.\n"
@@ -383,6 +384,12 @@ def build_prompt(number, plan, review="", tests=""):
         "Don't run the test suite: the loop runs it. When the change is in place, say in "
         "two lines what you changed.\n\nPLAN:\n{plan}\n"
     ).format(n=number, plan=plan)
+    if found:
+        prompt += (
+            "\nA check that runs after the tests and the review sent this change back. Fix what it found. The review "
+            "and the test output, further down, may have passed: that doesn't make it wrong.\n\n"
+            "WHAT THE CHECK FOUND:\n{}\n"
+        ).format(tail(found))
     if review or tests:
         prompt += (
             "\nAn earlier round failed. Fix exactly what it says.\n\n"
@@ -886,12 +893,16 @@ class Loop:
             last_review = (folder / "review.md").read_text(encoding="utf-8") if (folder / "review.md").exists() else ""
             last_tests = ((folder / "test-output.txt").read_text(encoding="utf-8")
                           if (folder / "test-output.txt").exists() else "")
+            # What a post:validate hook found stays until it finds something else or a round passes: it may not look
+            # again in a round whose tests failed.
+            sent_back = folder / "findings.txt"
+            last_found = sent_back.read_text(encoding="utf-8") if sent_back.exists() else ""
             why = self.hooks("pre:build", number)
             if why:
                 return self.block(number, why, rounds=round_no - 1, fix=FIX_MACHINE)
             self.log("BUILD", "round {} started".format(round_no), number, "debug")
             with self.during("build", number):
-                code, said = self.agent("agent", build_prompt(number, plan, last_review, last_tests), tree)
+                code, said = self.agent("agent", build_prompt(number, plan, last_review, last_tests, last_found), tree)
             if code != 0:
                 return self.block(number, "build failed (agent exit {})".format(code), fix=FIX_MACHINE)
             self.git("add", "-A", cwd=tree)
@@ -934,11 +945,22 @@ class Loop:
             self.log("VALIDATE", "round {} tests {} review {}".format(
                 round_no, tests, verdict), number)
             self.mark(number, tests=tests, review=verdict)
-            why = self.hooks("post:validate", number)
+            found = []
+            why = self.hooks("post:validate", number, found=found)
+            if found:
+                sent_back.write_text("\n\n".join(found)[-OUTPUT_CAP:], encoding="utf-8")
             if why:
                 return self.block(number, why, rounds=round_no, fix=FIX_MACHINE)
-            if passed:
+            if passed and not found:
+                sent_back.unlink(missing_ok=True)
                 return self.scale(issue, branch, round_no, problems)
+            if found:
+                # Never what was found: a lesson can end up in a pull request, and it may be a way in.
+                self.log("VALIDATE", "round {} sent back: the post:validate hook found something to fix, see "
+                                     "{}/issue-{}/findings.txt".format(round_no, self.where(), number), number)
+                problems.append("round {}: the post:validate hook found something to fix".format(round_no))
+            if passed:
+                continue
             problems.append("round {}: {}".format(
                 round_no, findings(review) if rcode == 0 else "review did not run"))
 

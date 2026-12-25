@@ -51,6 +51,21 @@ class ARunnerOfItsOwn(unittest.TestCase):
         self.assertEqual(len(self.seen()), 1)
         self.assertIn("hook-0.py", self.warned[0][0])  # the warning, which stays on this machine, does
 
+    def test_a_hook_that_finds_something_to_fix_says_so_and_one_that_couldnt_look_blocks(self):
+        def run(body, **settings):
+            entry, found = self.hook("post:gate", body, on_fail="fix", **settings), []
+            self.assertIn("fix is only for", hooks.problem([entry], POINTS, MAY_BLOCK))
+            self.assertIsNone(hooks.problem([entry], POINTS, MAY_BLOCK, ["post:gate"]))
+            runner = self.runner()
+            runner.all = [entry]
+            return runner.run("post:gate", found=found), found
+        self.assertEqual(run("pass"), (None, []))
+        self.assertEqual(run("print('line 4 is open'); sys.exit(3)"), (None, ["line 4 is open"]))
+        self.assertIn("didn't say what", run("sys.exit(3)")[1][0])
+        self.assertEqual(self.warned, [])
+        self.assertEqual(run("print('half a thought'); sys.exit(1)"), ("the post:gate hook failed (exit 1)", []))
+        self.assertEqual(run("time.sleep(60)", timeout=1), ("the post:gate hook failed (timed out)", []))
+
     def test_a_timeout_is_a_failure_and_a_warning_isnt_a_block(self):
         runner = self.runner(self.hook("post:gate", "time.sleep(60)", timeout=1), self.hook("post:gate"))
         self.assertIsNone(runner.run("post:gate"))
