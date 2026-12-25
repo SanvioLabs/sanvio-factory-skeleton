@@ -39,8 +39,8 @@ GitHub enforces required checks only on a paid GitHub plan.
 Set up Sanvio Factory for me. Download https://raw.githubusercontent.com/SanvioLabs/sanvio-factory-skeleton/main/INSTALL.md with curl, read the whole file, then follow it. Ask me before you create, push or run anything that costs money.
 ```
 
-It asks you five questions, checks your tools, and stops for your yes before each
-thing it creates. You'll merge one pull request yourself along the way, the one
+It asks you six questions, checks your tools, and stops for your yes before it
+creates anything. You'll merge one pull request yourself along the way, the one
 that lets the factory work on your code.
 
 **Or do it by hand.** [`INSTALL.md`](../INSTALL.md) is the same guide, with every command.
