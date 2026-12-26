@@ -1289,7 +1289,9 @@ class Loop:
     def take_lock(self):
         """Keep the OS lock until shutdown, including while checking an older loop's PID.
         Never unlink the guard: two open handles must always name the same file. If this
-        process dies, the OS drops its lock and the next run can replace the stale PID."""
+        process dies, the OS drops its lock and the next run can replace the stale PID.
+        The guard holds this process's PID too. After a power cut the PID in the lock file can be another
+        process's: the same PID in a guard nobody holds means its loop is gone, whoever has that PID now."""
         if self.guard is not None:
             return False
         guard = (self.dir / "lock.guard").open("a+b")
@@ -1311,8 +1313,12 @@ class Loop:
                 holder = int(lock.read_text())
             except (FileNotFoundError, ValueError):
                 holder = None
-            if holder is not None and holder > 0 and pid_alive(holder):
+            guard.seek(0)
+            if holder is not None and holder > 0 and guard.read() != str(holder).encode() and pid_alive(holder):
                 return False
+            guard.truncate(0)  # first: a PID the guard doesn't have is taken for an older loop's
+            guard.write(str(os.getpid()).encode())
+            guard.flush()
             lock.write_text(str(os.getpid()))
             self.guard = guard
             return True

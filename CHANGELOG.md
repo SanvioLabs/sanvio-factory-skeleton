@@ -37,6 +37,17 @@ Files: `scripts/usage_records.py`, `scripts/loop.py`, `scripts/extensions.py`,
 `tests/test_usage_records.py`.
 
 **Do:** nothing.
+## 2026-12-25 · A power cut can't leave a loop unable to start
+
+A power cut leaves `.loop/lock` behind with the loop's process number in it. After
+the restart another program could have that number, so the loop took itself for
+already running and quit. It now also checks `.loop/lock.guard`, which the
+operating system lets go when a loop ends for any reason.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** nothing. If a loop from before this quits at once after a power cut, make
+sure no loop is running in that clone, then delete `.loop/lock`.
 
 ## 2026-12-25 · Run one loop for each repo
 
