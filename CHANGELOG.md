@@ -35,6 +35,15 @@ Files: `scripts/usage_records.py`, `scripts/loop.py`, `scripts/extensions.py`,
 `tests/test_usage_records.py`.
 
 **Do:** nothing.
+## 2026-12-25 · Run one loop for each repo
+
+The README now says so. Two loops on one repo, on two machines, can build the same
+issue: the second one's push is refused, and it labels the issue `loop-blocked`.
+Nothing in the loop has changed.
+
+Files: `README.md`.
+
+**Do:** if two machines run a loop on the same repo, stop one of them.
 
 ## 2026-12-25 · A release no longer conflicts in the changelog
 
@@ -172,6 +181,31 @@ Files: `scripts/extensions.py`, `tests/test_extensions.py`.
 
 **Do:** If a folder install missed files, run `./factory update <name>`
 and review the proposed files.
+## 2026-12-25 · Skip an issue when its sub-issues can't be read
+
+If the lookup fails or GitHub returns an unreadable sub-issue, the loop logs
+the error and leaves the issue ready. It skips that issue for the rest of the
+pass, even as another epic's first child, and checks the next eligible issue.
+A dry run makes the same choice. On a GitHub Enterprise Server from before
+sub-issues, every issue is worked as itself.
+
+Files: `scripts/loop.py`, `scripts/adapters/repo/github.py`, `tests/test_loop.py`,
+`tests/test_adapters.py`.
+
+**Do:** If a run with `--issue` exited after this error, rerun it once the
+tracker can list sub-issues again. A running loop retries on its next poll.
+## 2026-12-25 · The loop checks that the issue is open before pushing
+
+The loop tries the final tracker check three times over about half a minute. If it
+still fails, or returns an unknown state, the loop blocks the issue and keeps the commit and worktree locally. If the tracker can't
+confirm the label changes, the loop exits with code 1 before polling again.
+It skips closed issues. Only a confirmed open issue gets a push and a pull request.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** If this check blocks an issue, restore tracker access and confirm the
+issue is still open. Check that `loop-blocked` is off and `loop-ready` is on.
+Restart the loop if it stopped.
 
 ## 2026-12-25 · Skip an issue when its sub-issues can't be read
 
