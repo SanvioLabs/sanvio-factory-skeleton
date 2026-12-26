@@ -447,7 +447,7 @@ run starts: from chat, the loop, a schedule or another job (SPEC-007).
 `gateway.py invoke <job> --caller <name> --as chat|loop|schedule` prints
 `run <id>` or refuses, and `gateway.py finish <id>` closes it. Between the two:
 a request id (a loop or scheduled call must give one), no request run twice,
-the caller's own refusals, and one open run of a job at a time. A run left open
+the caller's own refusals, and one open run of a job at a time in each checkout. A run left open
 past its timeout (30 minutes unless the caller says) is closed as `abandoned`
 by the next call. Every call leaves one line in `.loop/calls/<job>.jsonl`:
 `done`, `failed`, `refused` with the step, or `abandoned`. Lines are kept 90
