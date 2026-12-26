@@ -1,8 +1,8 @@
 ---
 id: SPEC-005
-status: ready
+status: in-progress
 created: 2026-12-21
-updated: 2026-12-22
+updated: 2026-12-25
 owner: Pat
 ---
 
@@ -85,6 +85,27 @@ record REQ-009 describes is unchanged but for `at`, which says which hook sent i
 | AC-004 | REQ-007 | A fresh clone passes `check_setup.py` with no hooks path; `pre_commit: true` without one fails | `tests/test_check_setup.py` |
 | AC-005 | REQ-008, REQ-009 | Records land in a file and at a stand-in endpoint with the token; a dead endpoint logs a WARN and the run goes on | `tests/test_loop.py` |
 | AC-006 | REQ-010 to REQ-012 | Unit tests with a stand-in `gh`, then an epic of three sub-issues worked in order in the sandbox, one pull request each | `tests/test_loop.py`, the sandbox |
+
+## Evidence
+
+Checked 2026-12-25 against `staging` at `a9320fe`. Everything is built. Two checks
+in AC-001 are still open, so the status isn't `complete`.
+
+| ID | State | Evidence |
+|---|---|---|
+| AC-001 | Open | CI builds the image on every pull request. The start, the modes and the sign-ins pass in `tests/test_container.py` |
+| AC-002 | Met | CI's `container` job: GitHub answers, `example.com` doesn't, Azure DevOps only when `loop.json` asks for it, and no loop without the firewall |
+| AC-003 | Met | `tests/test_loop.py`, the `stop_on_block` tests |
+| AC-004 | Met | `tests/test_check_setup.py`, the `pre_commit` tests |
+| AC-005 | Met | `tests/test_export.py` for the file, the endpoint, the token and a dead endpoint; `tests/test_loop.py` for the run going on. It's a hook since SPEC-006 |
+| AC-006 | Met | `tests/test_loop.py` and `tests/test_adapters.py`. In the sandbox, 2026-12-21: an epic of three was worked in order, one pull request each, then lost its label with a comment |
+
+Still to do for AC-001:
+
+- [ ] A headless `LOOP_MODE=once` run of the built image against the sandbox repo, with a real `GH_TOKEN` and Anthropic key, ending with the loop's code.
+- [ ] The built image started on Docker Desktop for Windows. On 2026-12-21 its scripts, firewall and tests passed there in another image, since that PC had no room to build this one (#35).
+
+REQ-002's `core.symlinks` note left the README in #35: the repo holds no links.
 
 ## Security Requirements
 
