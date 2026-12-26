@@ -1247,6 +1247,28 @@ if event["round"] == 1:
         runner.release_lock()
         self.assertEqual(lock.read_text(), "234567")
 
+    def test_a_killed_loops_pid_that_another_process_has_now_doesnt_keep_the_lock(self):
+        code = "import loop, sys, time; print(loop.Loop(sys.argv[1]).take_lock(), flush=True); time.sleep(60)"
+        env = dict(os.environ, PYTHONPATH=str(loop.ROOT / "scripts"))
+        proc = subprocess.Popen([sys.executable, "-c", code, str(self.work)], stdout=subprocess.PIPE, text=True, env=env)
+        try:
+            self.assertEqual(proc.stdout.readline().strip(), "True")
+            self.assertFalse(loop.Loop(self.work, self.cfg).take_lock())  # it's running
+        finally:
+            proc.kill()  # as in a power cut
+            proc.communicate()
+        lock = self.work / ".loop" / "lock"
+        self.assertEqual(lock.read_text(), str(proc.pid))
+        runner = loop.Loop(self.work, self.cfg)
+        with mock.patch.object(loop, "pid_alive", return_value=True):
+            lock.write_text("4242")  # one from before the guard, which is all there is to go on
+            self.assertFalse(runner.take_lock())
+            lock.write_text(str(proc.pid))
+            self.assertTrue(runner.take_lock())
+        self.assertEqual(lock.read_text(), str(os.getpid()))
+        runner.release_lock()
+        self.assertFalse(lock.exists())
+
     def test_a_status_write_error_still_releases_the_lock(self):
         runner = loop.Loop(self.work, self.cfg)
         with mock.patch.object(runner, "loop_until_done", return_value=0), \
