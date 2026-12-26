@@ -159,6 +159,10 @@ elif "You are the reviewer" in prompt:
         sys.exit(0)
     if os.path.exists(os.path.join(state, "reviewer-edits")):
         open("sneaky.txt", "w").write("x")
+    if os.path.exists(os.path.join(state, "reviewer-stages")):
+        import subprocess
+        open("sneaky.txt", "w").write("x")
+        subprocess.run(["git", "add", "sneaky.txt"], check=True)
     verdict = open(os.path.join(state, "verdict")).read().strip()
     out.append("Looks right." if verdict == "PASS" else "feature.txt is wrong.")
     out.append("VERDICT: " + verdict)
@@ -568,6 +572,14 @@ class TestAPass(unittest.TestCase):
 
     def test_an_edit_a_hook_makes_to_the_checkout_is_never_tested_or_pushed(self):
         self.hook("pre:validate", "open(os.path.join(event['checkout'], 'extra.txt'), 'w').close()")
+        self.cfg["test_command"] = '"{}" -c "import os, sys; sys.exit(os.path.exists(\'extra.txt\'))"'.format(sys.executable)
+        self.assertEqual(self.go(), 0)
+        self.assertTrue(any("a hook edited files; discarded" in l for l in self.lines()), self.lines())
+        self.assertEqual(self.status()["issues"][0]["tests"], "passed")
+
+    def test_an_edit_a_hook_stages_is_never_tested_either(self):
+        self.hook("pre:validate", "import subprocess; open(os.path.join(event['checkout'], 'extra.txt'), 'w').close(); "
+                                  "subprocess.run(['git', 'add', 'extra.txt'], cwd=event['checkout'], check=True)")
         self.cfg["test_command"] = '"{}" -c "import os, sys; sys.exit(os.path.exists(\'extra.txt\'))"'.format(sys.executable)
         self.assertEqual(self.go(), 0)
         self.assertTrue(any("a hook edited files; discarded" in l for l in self.lines()), self.lines())
@@ -1115,6 +1127,16 @@ if event["round"] == 1:
         self.go()
         self.assertEqual(step_of(self.lines()[-1]), "BLOCKED")
         self.assertIn("tests failed", "\n".join(self.lines()))
+
+    def test_a_file_the_reviewer_stages_isnt_in_the_next_rounds_commit(self):
+        (self.state / "reviewer-stages").write_text("")
+        (self.state / "verdict").write_text("FIX")
+        self.cfg["max_rounds"] = 2
+        self.go()
+        self.assertIn("reviewer edited files; discarded", "\n".join(self.lines()))
+        tree = Path(self.cfg["worktree_dir"]) / "issue-12"
+        self.assertNotIn("sneaky.txt", git(tree, "ls-files").stdout)
+        self.assertFalse((tree / "sneaky.txt").exists())
 
     def test_a_reviewer_that_edits_files_has_them_thrown_away(self):
         (self.state / "reviewer-edits").write_text("")
