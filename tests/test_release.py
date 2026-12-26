@@ -2,11 +2,18 @@
 import datetime
 import importlib.util
 import io
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-SCRIPT = Path(__file__).resolve().parent.parent / ".github" / "release.py"
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tests"))
+import quiet_git  # noqa: E402,F401 (git does no upkeep behind a test that removes its repo)
+
+SCRIPT = ROOT / ".github" / "release.py"
 spec = importlib.util.spec_from_file_location("release", SCRIPT)
 release = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(release)
@@ -77,6 +84,32 @@ class TestRelease(unittest.TestCase):
         self.assertEqual(opened.call_args[0][0], "https://raw.githubusercontent.com/x/y/main/extensions/b/extension.json")
         with mock.patch.object(release.urllib.request, "urlopen", side_effect=OSError("no network")):
             self.assertIn("no network", release.there({"repo": "https://github.com/x/y", "ref": "main", "path": "b"}))
+
+
+class Changelog(unittest.TestCase):
+    def test_a_factorys_entry_and_a_releases_merge_without_a_conflict(self):
+        head, first = "# What's new\n\n", "## 2026-12-01 \u00b7 First\n\nText.\n"
+        ours, theirs = "## 2026-12-20 \u00b7 Ours\n\nOurs.\n\n", "## 2027-01-19 \u00b7 Theirs\n\nTheirs.\n\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            def git(*args):
+                subprocess.run(("git", "-c", "user.name=t", "-c", "user.email=t@example.test") + args, cwd=tmp, check=True,
+                               capture_output=True)
+            def entry(text, branch):
+                git("switch", "-q", "-C", branch, "start")
+                (repo / "CHANGELOG.md").write_text(head + text + first, encoding="utf-8")
+                git("commit", "-q", "-am", branch)
+            git("init", "-q", "-b", "start")
+            (repo / ".gitattributes").write_bytes((ROOT / ".gitattributes").read_bytes())
+            (repo / "CHANGELOG.md").write_text(head + first, encoding="utf-8")
+            git("add", "-A")
+            git("commit", "-q", "-m", "start")
+            entry(theirs, "release")
+            entry(ours, "factory")
+            git("merge", "-q", "--no-edit", "release")
+            text = (repo / "CHANGELOG.md").read_text(encoding="utf-8")
+        for part in (head, ours.strip(), theirs.strip(), first):
+            self.assertEqual(text.count(part), 1, text)
 
 
 if __name__ == "__main__":

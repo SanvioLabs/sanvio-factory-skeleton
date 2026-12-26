@@ -164,6 +164,33 @@ class OneRunAtATime(Gate):
         self.invoke()
         self.assertEqual(self.log()[0]["outcome"], "abandoned")
 
+    def expire_during_pre_invoke(self, result):
+        def hook(entry, point, **kwargs):
+            if point == "pre:invoke" and entry["request"] == "first":
+                self.assertFalse((self.calls / "report.lock").exists())
+                self.later(seconds=61)
+                self.second = self.invoke("schedule", request="second")
+                if isinstance(result, Exception):
+                    raise result
+                return result
+
+        with mock.patch.object(gateway, "run_hooks", hook):
+            with self.assertRaisesRegex(gateway.Refused, "closed.*pre:invoke"):
+                self.invoke("schedule", request="first", timeout=60)
+        self.assertEqual(list(self.state()["open"]), [self.second])
+        gateway.finish(self.second)
+        self.assertEqual([(line["request"], line["outcome"]) for line in self.log()],
+                         [("first", "abandoned"), ("second", "done")])
+
+    def test_a_late_hook_success_cannot_start_an_abandoned_run(self):
+        self.expire_during_pre_invoke(None)
+
+    def test_a_late_hook_block_cannot_refuse_an_abandoned_run_again(self):
+        self.expire_during_pre_invoke("hook refused")
+
+    def test_a_late_hook_error_cannot_fail_an_abandoned_run_again(self):
+        self.expire_during_pre_invoke(ValueError("bad hook"))
+
 
 class Policy(Gate):
     def test_the_callers_refusal_is_refused_and_recorded(self):

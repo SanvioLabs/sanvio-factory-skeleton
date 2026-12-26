@@ -697,8 +697,8 @@ same way and open the pull request there.
 
 Git keeps your changes. Where you and the skeleton changed the same lines, the
 merge stops on a conflict: keep yours, take ours or combine them, then
-`git add` the file and `git commit`. In [`CHANGELOG.md`](CHANGELOG.md), keep both, the
-skeleton's entries above yours. Each entry's **Do:** line says what a version
+`git add` the file and `git commit`. [`CHANGELOG.md`](CHANGELOG.md) keeps both sides by itself
+once your factory has this version's `.gitattributes`. Before that, keep both by hand. Each entry's **Do:** line says what a version
 asks of you, so read them before you merge the pull request. A version holds
 every one before it, so you can skip a month but not part of one. The loop
 never takes an update by itself, and extensions update on their own, with

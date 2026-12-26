@@ -14,6 +14,15 @@ def item(number, title, body, markers, assignees, state):
             "assignees": list(assignees), "state": str(state).lower()}
 
 
+def has_marker(issue, cfg, key):
+    """Compare GitHub labels as the setup check does, keeping their spelling for edits."""
+    label = cfg[key]
+    if cfg.get("tracker", "github") == "github":
+        wanted = label.lower()
+        return any(name.lower() == wanted for name in issue["markers"])
+    return label in issue["markers"]
+
+
 class Tracker(Adapter):
     """Where the work items live. Markers are named by loop.json's ready_label and blocked_label."""
 

@@ -27,6 +27,7 @@ import sys
 import tempfile
 from collections import namedtuple
 from datetime import date
+from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
 from urllib.parse import quote
 
@@ -357,6 +358,29 @@ def plan_add(manifest, extension, source, files, tree, packs=()):
     return Plan(writes, [], dict(extension["rows"]), {}, after, [], [], list(extension.get("setup", [])))
 
 
+def check_update_requirements(installed, extension):
+    """Follow the proposed requirements of this extension and the recorded ones of its dependencies."""
+    name = extension["name"]
+    pending, graph = [name], {}
+    while pending:
+        current = pending.pop()
+        if current in graph:
+            continue
+        entry = extension if current == name else installed[current]
+        needs = entry.get("requires", [])
+        if not isinstance(needs, list) or not all(isinstance(item, str) for item in needs):
+            raise Refused("{} needs a list of extension names in requires".format(current))
+        missing = [need for need in needs if need not in installed]
+        if missing:
+            raise Refused("{} needs {} on first".format(current, ", ".join(missing)))
+        graph[current] = needs
+        pending.extend(needs)
+    try:
+        TopologicalSorter(graph).prepare()
+    except CycleError as err:
+        raise Refused("circular requirements involving {}".format(", ".join(err.args[1][:-1])))
+
+
 def plan_update(manifest, extension, source, files, tree):
     """What update does: files the source changed, added or dropped follow it, except an adapted one, which is
     kept as it is and named; rows that changed are swapped."""
@@ -364,6 +388,7 @@ def plan_update(manifest, extension, source, files, tree):
     entry = manifest["extensions"].get(name)
     if entry is None:
         raise Refused("{} isn't on; add it first".format(name))
+    check_update_requirements(manifest["extensions"], extension)
     old = entry["files"]
     changed_by_person = set(adapted(old, tree))
     wanted = place(extension, files, tree, mine=old)
@@ -421,13 +446,16 @@ def plan_remove(manifest, name, tree, drop_adapted=False):
 
 # -- fetching a source -----------------------------------------------------
 
-def git(*args, cwd=None):
+def git(*args, cwd=None, raw=False):
     """(exit code, stdout and stderr) of git with no prompt for a password, no LFS download, and no transport
-    but https (and file, where a test allows it), so a URL can't name ext:: or ssh."""
+    but https (and file, where a test allows it), so a URL can't name ext:: or ssh. With raw=True, return the
+    exit code and stdout bytes alone so diagnostics cannot become part of a file listing."""
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_LFS_SKIP_SMUDGE="1",
                GIT_ALLOW_PROTOCOL="https:file" if ALLOW_FILE else "https")
     done = subprocess.run(["git"] + list(args), cwd=None if cwd is None else str(cwd), env=env,
                           capture_output=True)
+    if raw:
+        return done.returncode, done.stdout
     return done.returncode, (done.stdout + done.stderr).decode("utf-8", "replace")
 
 
@@ -473,12 +501,18 @@ class Source:
                             source["ref"], cwd=self.repo)
         if code != 0 or git("cat-file", "-e", self.commit + "^{commit}", cwd=self.repo)[0] != 0:
             raise Refused("couldn't fetch {} at {}: {}".format(source["repo"], self.commit, out.strip()[:200]))
-        code, out = git("ls-tree", "-r", "-l", "--full-tree", self.commit, cwd=self.repo)
+        # -z keeps names literal regardless of core.quotePath. Only the first tab separates the metadata.
+        code, listing = git("ls-tree", "-r", "-l", "-z", "--full-tree", self.commit, cwd=self.repo, raw=True)
+        if code != 0 or (listing and not listing.endswith(b"\0")):
+            raise Refused("couldn't list the source files at {}".format(self.commit))
         self.entries = {}
-        for line in out.splitlines():
-            meta, _, path = line.partition("\t")
-            mode, kind, _, size = meta.split()
-            self.entries[path] = (mode, size)
+        try:
+            for line in listing.decode("utf-8").split("\0")[:-1]:
+                meta, path = line.split("\t", 1)
+                mode, kind, _, size = meta.split()
+                self.entries[path] = (mode, size)
+        except ValueError:
+            raise Refused("couldn't read the source file listing at {} as UTF-8 paths".format(self.commit))
 
     def read(self, path):
         if path not in self.entries:
@@ -581,11 +615,16 @@ def with_entry(text, entry):
 def apply(where, plan, entry):
     """Write plan into the checkout at where, with entry at the top of CHANGELOG.md."""
     tree = Disk(where)
+    # Only updates may replace a file. Two new names can mean one file on this filesystem.
+    existing = {path for path in plan.writes if tree.get(path) is not None}
     for path, data in plan.writes.items():
-        tree.get(path)  # refuses a path through a symlink
         target = Path(where) / path
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
+        try:
+            with target.open("wb" if path in existing else "xb") as stream:
+                stream.write(data)
+        except FileExistsError:
+            raise Refused("{} conflicts with another file on this filesystem".format(path))
     for path in plan.deletes:
         target = Path(where) / path
         target.unlink()
@@ -623,41 +662,52 @@ def azure_repo(root):
     return "https://" + web.group(1) if web else None
 
 
-def clear_branch(root, branch, dry_run=False):
-    """Make way for branch, or refuse. A local one is this script's leftover and goes. One on origin goes only when
-    its last pull request was merged, as an earlier add or remove of the same name was; one with an open pull
-    request, a closed unmerged one or none at all may be a person's work, so it stays and this refuses."""
-    if git("rev-parse", "--verify", "-q", "refs/heads/" + branch, cwd=root)[0] == 0:
-        git("branch", "-D", branch, cwd=root)
-    if git("ls-remote", "--exit-code", "origin", "refs/heads/" + branch, cwd=root)[0] != 0:
-        return
-    if azure_repo(root):
-        raise Refused("{} is on origin already: complete or abandon its pull request and delete the branch, then run "
-                      "this again".format(branch))
-    done = subprocess.run(GH + ["pr", "list", "--head", branch, "--state", "all", "--json", "number,state"],
+def branch_prs(root, branch, state):
+    done = subprocess.run(GH + ["pr", "list", "--head", branch, "--state", state,
+                                "--json", "number,state,headRefOid"],
                           cwd=str(root), capture_output=True)
     try:
         prs = json.loads(done.stdout.decode("utf-8", "replace")) if done.returncode == 0 else None
     except ValueError:
         prs = None
-    if prs is None:
+    if not isinstance(prs, list) or any(not isinstance(pr, dict) or not isinstance(pr.get("number"), int)
+                                        for pr in prs):
         raise Refused("{} is on origin and its pull request couldn't be looked up, so it was left as it is".format(
             branch))
-    last = max(prs, key=lambda pr: pr.get("number", 0)) if prs else None
+    return prs
+
+
+def branch_tip(root, branch):
+    """The merged tip we can replace on origin, or the empty string if the branch must still be absent."""
+    ref = "refs/heads/" + branch
+    code, listing = git("ls-remote", "--exit-code", "origin", ref, cwd=root)
+    if code == 2:  # git found no matching ref
+        return ""
+    words = listing.split()
+    if code or len(words) != 2 or words[1] != ref or not COMMIT.fullmatch(words[0]):
+        raise Refused("couldn't verify {} on origin".format(branch))
+    tip = words[0]
+    if azure_repo(root):
+        raise Refused("{} is on origin already: complete or abandon its pull request and delete the branch, then run "
+                      "this again".format(branch))
+    # An older PR to another base can still be open, even beyond the first page of history.
+    opened = branch_prs(root, branch, "open")
+    if opened:
+        raise Refused("{} is in use by open pull request #{}".format(branch, opened[0]["number"]))
+    prs = branch_prs(root, branch, "all")
+    last = max(prs, key=lambda pr: pr["number"], default=None)
     if last is None or last.get("state") != "MERGED":
         raise Refused("{} is on origin{}: merge or close that, and delete the branch, then run this again".format(
             branch, " with pull request #{} {}".format(last["number"], str(last.get("state")).lower())
             if last else ", with no pull request"))
-    if not dry_run:
-        code, said = git("push", "-q", "origin", "--delete", branch, cwd=root)
-        if code != 0:
-            raise Refused("couldn't delete {}, merged in #{}, from origin: {}".format(branch, last["number"],
-                                                                                    said.strip()[:200]))
+    if last.get("headRefOid") != tip:
+        raise Refused("{} on origin does not match the verified head of merged pull request #{}; left it alone".format(
+            branch, last["number"]))
+    return tip
 
 
 def land(root, op, name, make_plan, describe, dry_run=False, out=print):
-    """Make a checkout of origin/<base> on extension/<op>-<name> outside the person's own, plan against it,
-    apply, commit, push and open the pull request. The person's checkout is never touched. Returns the plan."""
+    """Plan in a detached checkout of origin/<base>. Only publication needs a named branch, on origin."""
     base = base_branch(root)
     branch = "extension/{}-{}".format(op, name)
     with tempfile.TemporaryDirectory(prefix="sanvio-extension-") as tmp:
@@ -665,11 +715,10 @@ def land(root, op, name, make_plan, describe, dry_run=False, out=print):
         code, said = git("fetch", "-q", "origin", base, cwd=root)
         if code != 0:
             raise Refused("couldn't fetch origin/{}: {}".format(base, said.strip()[:200]))
-        clear_branch(root, branch, dry_run)
-        code, said = git("worktree", "add", "-q", "-b", branch, str(where), "origin/" + base, cwd=root)
+        tip = branch_tip(root, branch)
+        code, said = git("worktree", "add", "-q", "--detach", str(where), "origin/" + base, cwd=root)
         if code != 0:
             raise Refused("couldn't make a checkout for the change: " + said.strip()[:200])
-        pushed = False
         try:
             plan = make_plan(Disk(where))
             title, body, entry = describe(plan)
@@ -684,11 +733,13 @@ def land(root, op, name, make_plan, describe, dry_run=False, out=print):
             if dry_run:
                 return plan
             apply(where, plan, entry)
-            for args in (("add", "-A"), ("commit", "-q", "-m", title), ("push", "-q", "-u", "origin", branch)):
+            # Publish in one operation. If another user changed or created the branch meanwhile, Git refuses.
+            ref = "refs/heads/" + branch
+            lease = "--force-with-lease={}:{}".format(ref, tip)
+            for args in (("add", "-A"), ("commit", "-q", "-m", title), ("push", "-q", lease, "origin", "HEAD:" + ref)):
                 code, said = git(*args, cwd=where)
                 if code != 0:
                     raise Refused("git {} failed: {}".format(args[0], said.strip()[:300]))
-            pushed = True
             azure = azure_repo(root)
             if azure:  # git can push there, but only a person or the loop's adapter can open a pull request
                 out("pushed {}. Open its pull request here:".format(branch))
@@ -703,10 +754,7 @@ def land(root, op, name, make_plan, describe, dry_run=False, out=print):
             out(said.splitlines()[-1] if said else branch)
             return plan
         finally:
-            # The branch lives on origin once pushed, and nothing was changed if it wasn't, so the local one
-            # always goes: a refusal, a dry run or a pull request never leaves one for the next run to trip on.
             git("worktree", "remove", "--force", str(where), cwd=root)
-            git("branch", "-D", branch, cwd=root)
 
 
 def pr_body(op, name, plan, source=None, moved_from=None):
