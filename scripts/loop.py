@@ -1030,8 +1030,9 @@ class Loop:
             self.cfg["max_rounds"], self.where(), number), rounds=self.cfg["max_rounds"])
 
     def discard_edits(self, tree, number, step, who):
+        """Back to the last commit, staged changes too: the tests would pass on them, or the next round commit them."""
         if self.git("status", "--porcelain", cwd=tree)[1].strip():
-            self.git("checkout", "--", ".", cwd=tree)
+            self.git("reset", "-q", "--hard", cwd=tree)
             self.git("clean", "-fdq", cwd=tree)
             self.log(step, "{} edited files; discarded".format(who), number)
 

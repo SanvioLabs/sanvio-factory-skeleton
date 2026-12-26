@@ -7,6 +7,16 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-25 · An edit a reviewer or a hook stages is thrown away too
+
+The loop throws away what the reviewer, the tests or a hook change in the checkout.
+One that ran `git add` kept its change, so the tests could pass on it, or the next
+round commit it. Now staged changes go too. Ori Neidich found and fixed this.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** nothing.
+
 ## 2026-12-25 · A power cut can't leave a loop unable to start
 
 A power cut leaves `.loop/lock` behind with the loop's process number in it. After
