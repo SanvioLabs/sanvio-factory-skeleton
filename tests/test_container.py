@@ -185,6 +185,14 @@ class Image(unittest.TestCase):
         for probe in ("https://api.github.com/zen", "https://example.com"):  # any answer counts, a 403 too
             self.assertRegex(text, r"curl -sS [^\n]*" + re.escape(probe))
 
+    def test_a_host_allowed_by_name_keeps_the_address_that_was_allowed(self):
+        """GitHub's list was refused and the next look-up gave another address, so the loop didn't start on a CI
+        runner (2026-12-26). CI runs the whole script with both; this holds the lines that settle it."""
+        text = (BOX / "init-firewall.sh").read_text(encoding="utf-8")
+        self.assertIn('PINS+="$ip $host # init-firewall"', text)
+        self.assertRegex(text, r'printf [^\n]*"\$PINS" > /etc/hosts')
+        self.assertLess(text.index("> /etc/hosts"), text.index("https://api.github.com/zen"))
+
 
 if __name__ == "__main__":
     unittest.main()
