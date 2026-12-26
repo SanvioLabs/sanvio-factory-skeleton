@@ -101,7 +101,9 @@ The tests live in the extensions repo and run inside a skeleton:
 
     The same reviewer replayed all 12 on the fixed code: 11 held, and the seventh had a way round it. It found 7
     smaller problems, 2 of them medium: a disguised spelling of `.gitattributes` got through, and Windows line endings
-    made an import too slow. All 7 are fixed, each with a test
+    made an import too slow. All 7 are fixed, each with a test.
+    A third check found the accented-name fix didn't hold, and one more small problem; both are fixed, and the
+    reviewer's own steps now pass
 
 ## Final Verification
 
