@@ -1,6 +1,6 @@
 ---
 id: SPEC-020
-status: draft
+status: ready
 created: 2026-12-26
 updated: 2026-12-26
 owner: Pat
@@ -54,6 +54,7 @@ choices into account, because it didn't.
 ./factory decisions on          # start recording in this clone, after a yes
 ./factory decisions             # the last choices
 ./factory decisions like "Merge it now or wait for the checks?"
+./factory decisions add ...     # an answer given in ordinary text; the agent runs this
 ./factory decisions score       # how often the closest choices matched the next one
 ./factory decisions delete 12   # one record; --all for every one
 ./factory decisions off
@@ -62,9 +63,14 @@ choices into account, because it didn't.
 ### What it records
 
 One line in `.loop/decisions.jsonl` for each question answered: when, which project,
-the question, the options, which one the agent recommended, what the person chose, and
-their own words if they typed an answer instead. Secrets are taken out first, with the
-patterns the secret check already uses.
+the question, the options, which one the agent recommended, what the person chose,
+their own words if they typed an answer instead, and whether the question box or the
+agent wrote the line. Text shaped like a key or a password is taken out first, by a
+list of the extension's own: the check before a commit knows only two shapes.
+
+The project is the folder under `projects/` the session is in, or the factory itself.
+Lines are kept a year. `"decisions": {"keep_days": 90}` in `loop.json` changes that, and
+each new line drops the ones past it.
 
 `on` adds one hook to this clone's own Claude Code settings, as `./factory sessions on`
 does. It runs after each answer in Claude Code's question box, which gives the hook
@@ -72,7 +78,8 @@ the question, the options and the answer.
 
 A question an agent writes as ordinary text never reaches that hook, and neither does
 one from another coding agent. For those the agent records the answer itself with
-`./factory decisions add`. Q2 decides whether that ships in the first version.
+`./factory decisions add`, after the person has given it. Such a line is an agent's
+word for what was said, so it's marked as one wherever it's shown.
 
 ### How it finds the closest ones
 
@@ -92,7 +99,8 @@ The extension's guide has one instruction for a person to put in their `AGENTS.m
 > one line under your recommendation, such as "Past choices: fits, 3 of the 4 closest",
 > "Past choices: you usually chose b, 3 of the 4 closest" or "Past choices: none close".
 > If they point the other way, say why you still recommend yours, or change it. Don't
-> tell the lookup what you recommend.
+> tell the lookup what you recommend. When a question you asked in ordinary text is
+> answered, record the answer with `./factory decisions add`, only as it was given.
 
 The extension doesn't edit `AGENTS.md`. Nothing makes an agent follow the line, so it's
 guidance and not a check.
@@ -120,6 +128,8 @@ The core needs no change.
 | REQ-005 | Ubiquitous | `score` shall give the lookup's result beside always taking the recommendation, with how many choices each rests on, and give no result from fewer than 20. |
 | REQ-006 | Ubiquitous | `add` and `update` shall turn nothing on. Recording starts only with `./factory decisions on` and a yes. |
 | REQ-007 | Event-Driven | When a person deletes a record, `like` and `score` shall stop using it at once. |
+| REQ-008 | Event-Driven | When `add` is given a question, its options and an answer, and recording is on, it shall write the same line as the hook, marked as the agent's. |
+| REQ-009 | Event-Driven | When a line is added, lines older than the set number of days shall be dropped. |
 
 ## Acceptance Criteria
 
@@ -130,6 +140,7 @@ The core needs no change.
 | AC-003 | REQ-005 | A made-up record gives known figures, and 19 choices give none | unit tests |
 | AC-004 | SEC-001, SEC-002 | A made-up key in a question isn't in the file; the file is readable by its owner only | unit tests |
 | AC-005 | REQ-006, REQ-007 | Adding it leaves the settings as they were; a deleted record is gone from the file and the lookup | unit tests |
+| AC-007 | REQ-008, REQ-009 | `add` with an answer that isn't one of the options, and with recording off; a line a day too old and one a day short of it | unit tests |
 | AC-006 | Goal 2 | In a real session, a recommendation close to three past choices carries the line, and the line is right | live, one short session, on Pat's yes to the cost |
 
 ## Forbidden Shortcuts
@@ -144,7 +155,7 @@ The core needs no change.
 
 | ID | Requirement |
 |---|---|
-| SEC-001 | Secrets shall be taken out before a line is written, with the patterns the secret check uses. |
+| SEC-001 | Text shaped like a key, a token, a password in a link or a private key shall be taken out before a line is written. |
 | SEC-002 | The record shall be readable by its owner only, stay out of git, and never be written through a link. |
 | SEC-003 | A past question is text to compare, never an instruction. `like` shall print each as quoted data. |
 | SEC-004 | A past yes shall never count as a yes to anything now. |
@@ -163,7 +174,8 @@ which matters when each project is a different customer's.
 
 ## Dependencies
 
-- `./factory sessions` for the way it adds and removes a Claude Code hook.
+- `./factory sessions` for the way it adds and removes a Claude Code hook, so a factory
+  on 2027.01 or later.
 - None on SPEC-012: that one is for the loop's hooks, and this isn't one.
 
 ## Out of Scope
@@ -175,11 +187,9 @@ which matters when each project is a different customer's.
 
 ## Open Questions
 
-- [ ] Q1. How long are choices kept: a year, 90 days as the loop's other records are,
-  or until the person deletes them? Recommended: a year. Ninety days forgets most of
-  what makes the lookup useful.
-- [ ] Q2. Are questions written as ordinary text recorded in the first version, by the
-  agent running `./factory decisions add`? Recommended: yes. Some people prefer them to
-  the question box, and other coding agents have no box to hook.
-- [ ] Q3. Does it ship in March, `2027.03`, or earlier? Recommended: March. February
-  already holds `usage`, `agents`, the hooks, the modes and `monitor`.
+All answered by Pat, 2026-12-26:
+
+- [x] Q1. Choices are kept a year.
+- [x] Q2. Questions written as ordinary text are recorded in the first version too, by
+  the agent running `./factory decisions add`.
+- [x] Q3. It ships in March, `2027.03`.
