@@ -28,6 +28,14 @@
     "ref": "main",
     "repo": "https://github.com/SanvioLabs/sanvio-factory-extensions"
   },
+  "open-factory": {
+    "commands": [
+      "open-factory"
+    ],
+    "path": "extensions/open-factory",
+    "ref": "main",
+    "repo": "https://github.com/SanvioLabs/sanvio-factory-extensions"
+  },
   "pqc": {
     "commands": [
       "pqc"

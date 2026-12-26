@@ -7,6 +7,16 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-25 · One more extension by name: open-factory
+
+`./factory add open-factory` brings two commands. One writes your factory out in
+the Open Factory Spec's format, so another tool can read it. The other brings in a
+factory written in it, or one from Warp Factories, on a branch of its own.
+
+Files: `extensions/known.json`, `README.md`, `tests/test_extensions.py`.
+
+**Do:** nothing, or add it if you want to move a factory in or out.
+
 ## 2026-12-25 · Run one loop for each repo
 
 The README now says so. Two loops on one repo, on two machines, can build the same

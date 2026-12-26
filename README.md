@@ -638,8 +638,8 @@ To write your own, `./factory new <name>` makes the starter files and
 `./factory try <name>` runs it before you push it.
 [`extensions/README.md`](extensions/README.md) has the steps.
 
-Nine extensions are listed so far. `workflows` runs and builds workflows, from
-[Sanvio Factory](https://github.com/SanvioLabs/sanvio-factory). The other eight are from
+Ten extensions are listed so far. `workflows` runs and builds workflows, from
+[Sanvio Factory](https://github.com/SanvioLabs/sanvio-factory). The other nine are from
 [Sanvio Factory extensions](https://github.com/SanvioLabs/sanvio-factory-extensions). `projects` runs the loop on your other
 code repos, cloned under [`projects/`](projects/), with your factory's rules in every
 prompt. `azure-devops` runs it on Azure Boards and Azure Repos, signed in
@@ -648,6 +648,8 @@ and code hosts*](#trackers-and-code-hosts)). `discovery` shows a team where the 
 in a report with draft tickets. `evals` tests whether the loop's reviewer
 still catches bad work. `findings` turns a scanner's report into
 a few tickets, and scans again before a fix's pull request opens.
+`open-factory` writes your factory out in the
+[Open Factory Spec](https://github.com/warpdotdev/open-factory-spec)'s format, or brings one in.
 `review-replies` answers review comments on the
 loop's pull requests. `pqc` finds cryptography a quantum computer would break.
 `voice` lets you ask the factory what it's doing, out loud.
