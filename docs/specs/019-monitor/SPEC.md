@@ -1,6 +1,6 @@
 ---
 id: SPEC-019
-status: draft
+status: ready
 created: 2026-12-25
 updated: 2026-12-25
 owner: Pat
@@ -20,8 +20,8 @@ An extension, `monitor`, serves a page on the person's own machine with two view
 **Board** has a column for each step of the loop, and each issue is a card that
 moves as the loop works. One column, *Needs you*, holds what waits on a person and
 says why. **Trends** shows the last weeks: what finished, what it cost, and how long
-work waited for a person. Three buttons cover what a person decides: put an issue
-on the loop, try a blocked one again, and stop the loop. [`mockup.html`](mockup.html) is a clickable sketch with made-up issues.
+work waited for a person. Four buttons cover what a person decides: put an issue
+on the loop, try a blocked one again, and start or stop the loop. [`mockup.html`](mockup.html) is a clickable sketch with made-up issues.
 
 ## Problem
 
@@ -35,7 +35,7 @@ says how long either has waited. Nothing shows how it's going over time either:
 
 1. Someone who never opens a terminal after starting the loop can see what it's on.
 2. Whatever waits on a person is in one place, with the reason and the next step.
-3. The three things a person decides can be done there, each only after a yes.
+3. The four things a person decides can be done there, each only after a yes.
 4. The page never shows something as true that it hasn't read.
 5. A person can see whether the loop is getting better or worse, and whether it
    or they are what work waits for.
@@ -86,12 +86,13 @@ worked on or has waited, and its cost when the agent reported one. Clicking it
 opens the plan, the test output, the review and the diff from `.loop/issue-<N>/`,
 and links to the issue and the pull request.
 
-### The three buttons
+### The four buttons
 
 | Button | Before the yes | On the yes |
 |---|---|---|
 | Put an issue on the loop | Takes a number, then shows the issue's whole text and comments as written, and points out any hidden HTML comment | Adds the ready label |
 | Try again, on a blocked card | Shows why it stopped, and the issue's text as it is now | Takes the blocked label off and puts the ready label on |
+| Start the loop | Says which issue it would take, from the loop's own dry run, and that it uses your model account | Runs it as `./factory run` does, on its own, so closing the page doesn't end it |
 | Stop the loop | Says which issue it's on, and that it ends at its next step | What `./factory stop` does |
 
 Showing the text first keeps the rule in [`skills/loop-control/SKILL.md`](../../../skills/loop-control/SKILL.md): an issue is an
@@ -99,8 +100,14 @@ instruction to an agent that runs with nobody watching, so a person reads it bef
 it's labelled. If the text changed between showing it and the yes, the page shows
 it again instead of labelling.
 
-When no loop is running, the page says so at the top, with the command that starts
-one. A label alone wouldn't start anything.
+A label alone starts nothing, so when no loop is running, the page says so beside
+the Start button and again after a yes to the other two.
+
+**When it can't tell.** A loop in a container has a process number this machine
+can't check, and after a crash the files look the same. If `.loop/lock` is there and
+nobody is seen holding it, the page says it can't tell, and when the loop last wrote
+anything. It then shows the command instead of a Start button, since a second loop
+in one clone could work the same issue twice.
 
 ### Trends
 
@@ -111,10 +118,11 @@ one. A label alone wouldn't start anything.
 | How many passed their tests and review in the first round | Its `rounds` |
 | The usual time an issue is worked on, beside the usual time its pull request waits for a person | Its `minutes`, and the time between the issue ending and `pr_closed_at` |
 
-`scripts/export.py` already writes that record when an issue ends and when its pull
-request closes, if a hook asks it to. The extension brings those two hooks, turned on
-with one yes (SPEC-012), and they append to `.loop/history.jsonl`. **History starts the
-day they're turned on, so they ship with the board even if Trends comes later.**
+The loop already gives a hook that record when an issue ends and when its pull
+request closes. The extension brings two hooks, turned on with one yes (SPEC-012),
+that append it to the factory's `.loop/history.jsonl`, each project's included.
+**History starts the day they're turned on, so they ship with the board, before
+Trends does.**
 Lines are kept 90 days, or `SANVIO_KEEP_DAYS`.
 
 Sanvio Factory has the same two ideas as panes inside Claude Code, the factory floor
@@ -135,6 +143,8 @@ content security policy that loads nothing from anywhere else.
   handles and they don't. All three should ask the core.
 - **Reading one issue by number**, with its comments, in the tracker interface
   (SPEC-008). Today it lists only issues that already carry a label.
+- **Every blocked issue**, with its title. Today the GitHub side asks for one, since
+  the loop only needs to know whether there is any.
 
 ## Affected Areas
 
@@ -156,6 +166,7 @@ extensions repo a new `extensions/monitor/` and changes to `projects`, `voice` a
 | REQ-008 | Where | Where `projects` is on, the page shall cover the factory and every project, and filter by repo. |
 | REQ-010 | Event-Driven | When an issue ends or its pull request closes, and the hooks are on, one line shall be added to the history. |
 | REQ-011 | Ubiquitous | Trends shall say which day its history starts, how many issues each figure rests on, and show no middle value from fewer than five. |
+| REQ-012 | Unwanted | If the page can't tell whether a loop is running, then it shall say so, give the time of the loop's last write, and offer no Start button. |
 | REQ-009 | Ubiquitous | The page shall work with a keyboard alone, at 400 pixels wide, and never tell a state by colour alone. |
 
 ## Acceptance Criteria
@@ -163,6 +174,7 @@ extensions repo a new `extensions/monitor/` and changes to `projects`, `voice` a
 | ID | Covers | Check | Method |
 |---|---|---|---|
 | AC-001 | REQ-002 to REQ-004 | A saved `status.json` for each state and step, a requeued issue and a dead loop's lock each give the expected column | unit tests |
+| AC-008 | REQ-012 | A lock file nobody holds, with a live and a dead process number | unit tests, then a loop in the container |
 | AC-002 | REQ-005 | A tracker that fails, then works again, and a half-written file | unit tests |
 | AC-003 | REQ-006, REQ-007 | A yes with no message shown first, and one for text that has since changed, change no label | unit tests |
 | AC-004 | REQ-008 | A factory and two projects, one never run | unit tests |
@@ -184,7 +196,7 @@ extensions repo a new `extensions/monitor/` and changes to `projects`, `voice` a
 |---|---|
 | SEC-001 | The server shall listen on `127.0.0.1` only and refuse a request without this start's key, or whose `Host` isn't its own. |
 | SEC-002 | Titles, issue text, plans, test output and reviews are other people's or an agent's words. The page shall show them as plain text, never as HTML, and a link only from the tracker or code host, and only `https`. |
-| SEC-003 | The page shall offer the three changes above and no others. Nothing it reads can press a button. |
+| SEC-003 | The page shall offer the four actions above and no others. Nothing it reads can press a button. |
 | SEC-004 | The server shall open a file only under a loop's own `issue-<N>` folder, by a fixed list of names, and never through a link. |
 
 ## Privacy and Compliance Requirements
@@ -213,17 +225,12 @@ None identified for this spec.
 
 ## Open Questions
 
-- [ ] Q1. Should the page also start the loop? Recommended: yes, as a fourth
-  button, since an issue put on a stopped loop goes nowhere and a terminal is what
-  this is meant to spare people. `voice` already starts it, after a yes.
-- [ ] Q2. Is Trends a second view on the same page, or an extension of its own?
-  Recommended: the same page. Both read the same folder and need the same server,
-  so two would be two things to turn on and two addresses to keep open.
-- [ ] Q3. Which release? Recommended: the board and its history in February,
-  `2027.02`, and Trends in March, once there are a few weeks to show.
-
-Answered by Pat, 2026-12-25:
+All answered by Pat, 2026-12-25:
 
 - [x] It's first for the person running the loop, on their own machine.
 - [x] It has buttons, each asking first, and isn't only for looking.
 - [x] The first version covers this machine only.
+- [x] Q1. The page can start the loop too, after asking.
+- [x] Q2. Board and Trends are two views of one extension.
+- [x] Q3. The board and its history ship in February, `2027.02`, and Trends in March,
+  `2027.03`.
