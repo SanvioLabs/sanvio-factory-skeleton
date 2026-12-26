@@ -99,7 +99,10 @@ the report says the format may not know it.
 
 Import writes, on the branch:
 
-- `skills/<name>/`, from the factory's skills and then from each worker's.
+- `skills/<name>/`, from the factory's skills and then from each worker's. Where both
+  have a skill of one name, the factory's is carried and the worker's is reported. The
+  format has it the other way round for that worker, but here every session shares one
+  `skills/`.
 - `loop.json`: what `x-sanvio` holds if the tree came from an export. Otherwise
   only `agent` and `reader_agent`, set to the skeleton's own command for that
   harness with the model added. A factory that has a `loop.json` that differs keeps

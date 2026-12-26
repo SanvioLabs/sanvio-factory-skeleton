@@ -89,7 +89,7 @@ The tests live in the extensions repo and run inside a skeleton:
     1. (High) A `uv.toml` in the tree could supply its own PyYAML, and run. `uv` now starts in the factory's folder; the attack was tried again and did nothing
     2. (High) A skill folder that differed from yours only in case was lost, and reported as carried. It's now the same place, and a file git didn't take stops the import
     3. (High) Settings that aren't commands, such as empty tests, weren't in the report. Every setting is now
-    4. A failed checkout, or a broken uncommitted `loop.json`, left the branch behind
+    4. A failed checkout, or a broken uncommitted `loop.json`, left the branch behind, and a console that couldn't print a character ended in a traceback
     5. The default harness was reported as used when no worker leaned on it
     6. One worker building and reviewing, and `tests_run_by`, went unsaid for an export
     7. Git's settings could change a skill's contents unsaid
