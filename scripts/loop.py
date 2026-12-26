@@ -29,6 +29,7 @@ import errno
 import json
 import math
 import os
+import platform
 import re
 import shlex
 import shutil
@@ -145,6 +146,55 @@ def pid_alive(pid):
     finally:
         k32.CloseHandle(handle)
 
+
+def try_lock(handle):
+    """Take the operating system's lock on an open file: False when another handle has it, in this process or any
+    other. It goes when the handle is closed or its process ends, however it ends. OSError when it can't be asked."""
+    try:
+        if on_windows():
+            import msvcrt
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as err:
+        if err.errno in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+            return False
+        raise
+    return True
+
+
+def guard_text(pid):
+    """What a running loop keeps in lock.guard: its PID, then this machine's name. A container has its own name, and
+    PIDs that mean nothing out here, so running() can tell a loop that died here from one it can't see."""
+    return "{} {}".format(pid, platform.node()).encode("utf-8")
+
+
+def running(folder):
+    """Whether a loop is running on this state folder (.loop, or a project's in .loop/projects): True, False, or None
+    when it can't tell. For anything outside the loop that asks, such as an extension: `lock` alone can't say.
+
+    None is a lock file nobody here holds, unless its loop died on this machine: it can be a loop in a container or on
+    another machine, or one that an older version left behind. It writes nothing, and holds the guard only to look."""
+    folder = Path(folder)
+    if not (folder / "lock").exists():
+        return False
+    try:
+        with (folder / "lock.guard").open("rb") as guard:
+            for _ in range(5):  # someone else's look holds it too, for an instant
+                if try_lock(guard):
+                    break
+                time.sleep(0.02)
+            else:
+                return True
+            holder = (folder / "lock").read_text().strip()
+            guard.seek(0)
+            return False if holder.isdigit() and guard.read() == guard_text(holder) else None
+    except FileNotFoundError:  # it ended while this looked, or it's from before there was a guard
+        return None if (folder / "lock").exists() else False
+    except (OSError, ValueError, ImportError):
+        return None
 
 
 def program_name(cmd, shell=False):
@@ -1222,33 +1272,29 @@ class Loop:
         Never unlink the guard: two open handles must always name the same file. If this
         process dies, the OS drops its lock and the next run can replace the stale PID.
         The guard holds this process's PID too. After a power cut the PID in the lock file can be another
-        process's: the same PID in a guard nobody holds means its loop is gone, whoever has that PID now."""
+        process's: the same PID in a guard nobody holds means its loop is gone, whoever has that PID now.
+        A guard somebody holds is tried for half a second, since running() holds it for an instant to look."""
         if self.guard is not None:
             return False
         guard = (self.dir / "lock.guard").open("a+b")
         try:
-            try:
-                if on_windows():
-                    import msvcrt
-                    guard.seek(0)
-                    msvcrt.locking(guard.fileno(), msvcrt.LK_NBLCK, 1)
-                else:
-                    import fcntl
-                    fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except OSError as err:
-                if err.errno in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
-                    return False
-                raise
+            for _ in range(10):
+                if try_lock(guard):
+                    break
+                time.sleep(0.05)
+            else:
+                return False
             lock = self.dir / "lock"
             try:
                 holder = int(lock.read_text())
             except (FileNotFoundError, ValueError):
                 holder = None
             guard.seek(0)
-            if holder is not None and holder > 0 and guard.read() != str(holder).encode() and pid_alive(holder):
+            if holder is not None and holder > 0 and guard.read().split(b" ")[0] != str(holder).encode() \
+                    and pid_alive(holder):
                 return False
             guard.truncate(0)  # first: a PID the guard doesn't have is taken for an older loop's
-            guard.write(str(os.getpid()).encode())
+            guard.write(guard_text(os.getpid()))
             guard.flush()
             lock.write_text(str(os.getpid()))
             self.guard = guard
