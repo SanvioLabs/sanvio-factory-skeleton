@@ -485,10 +485,9 @@ class Loop:
         self.costless = {}  # each issue with an agent whose cost can't be known this run: which one
         self.unread = set()  # (issue, warning) pairs already logged about usage.jsonl
         self.cut_short = ("", "")  # what an agent that timed out had printed, for its usage record alone
-        self.repo = None  # repo_name(), once an agent has run
+        self.repo = None  # owner/repo from repo_name(), read once an agent or a hook needs it
         self.kept = set()  # (issue, why) tidy() has already said it kept, so it says each once a run
         self.said = set()  # (issue, text) once() has logged this run
-        self.repo = None  # owner/repo, read once a hook needs it
         runner = hook_runner.Runner(
             own_hooks(self.cfg), ROOT, self.event, self.hook_output,
             warn=lambda text, number: self.log("WARN", text, number),
