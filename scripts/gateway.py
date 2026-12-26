@@ -75,10 +75,13 @@ def clock():
 
 
 def keep_days():
+    """SANVIO_KEEP_DAYS as a whole number of days above 0, else KEEP_DAYS. A hundred years is the most: a date
+    can't go back further than its calendar does."""
     try:
-        return int(os.environ.get("SANVIO_KEEP_DAYS") or KEEP_DAYS)
+        days = int(os.environ.get("SANVIO_KEEP_DAYS") or KEEP_DAYS)
     except ValueError:
         return KEEP_DAYS
+    return min(days, 36500) if days > 0 else KEEP_DAYS
 
 
 def held():

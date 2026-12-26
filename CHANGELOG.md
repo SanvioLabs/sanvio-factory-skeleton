@@ -20,6 +20,16 @@ Files: `.devcontainer/init-firewall.sh`, `tests/test_container.py`,
 
 **Do:** rebuild the container's image to take it. If a host you allow by name moves
 to a new address while the container runs, restart the container.
+## 2026-12-26 · A keep-days of 0 no longer lets a request run twice
+
+With `SANVIO_KEEP_DAYS` at 0 or below, the gateway forgot each finished request at
+once, so the same request could run again. It now uses the default, 90 days. A very
+long period is kept to 100 years, where it used to stop the call with an error.
+
+Files: `scripts/gateway.py`, `tests/test_gateway.py`.
+
+**Do:** nothing. Sanvio Factory's copy of `scripts/gateway.py` takes this when it's
+next updated.
 ## 2026-12-26 · The example workflows an extension installs can run
 
 `./factory add workflows` left each example workflow's source branch blank, and

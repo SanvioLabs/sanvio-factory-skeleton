@@ -241,6 +241,16 @@ class Keeping(Gate):
         self.finished_long_ago()
         self.assertIn("old", self.state()["done"])
 
+    def test_a_keep_days_that_makes_no_sense_is_the_default(self):
+        for value in ("0", "-5", "soon", " "):
+            os.environ["SANVIO_KEEP_DAYS"] = value
+            self.assertEqual(gateway.keep_days(), gateway.KEEP_DAYS, value)
+
+    def test_a_very_long_keep_days_keeps_everything(self):
+        os.environ["SANVIO_KEEP_DAYS"] = "9999999999"
+        self.finished_long_ago()
+        self.assertIn("old", self.state()["done"])
+
     def test_nothing_is_pruned_under_a_hold(self):
         os.environ["SANVIO_HOLD"] = "on"
         self.finished_long_ago()
