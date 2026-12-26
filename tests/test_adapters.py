@@ -163,6 +163,8 @@ class GitHub(unittest.TestCase):
 
     def test_item_refuses_a_pull_requests_number_and_an_answer_for_another_issue(self):
         # gh issue view answers for a pull request too, and a label on one starts nothing.
+        self.answers["issue view"] = (0, json.dumps(dict(self.ISSUE, url="https://github.com/o/pull/issues/12")))
+        self.assertEqual(self.tracker().item(12)["number"], 12)  # a repo can be named pull
         for wrong, why in ((dict(self.ISSUE, url="https://github.com/o/r/pull/12"), "it's a pull request"),
                            (dict(self.ISSUE, number=13), "gh's answer wasn't the issue"),
                            (dict(self.ISSUE, comments=None), "gh's answer wasn't the issue"), ([], "gh's answer wasn't the issue")):

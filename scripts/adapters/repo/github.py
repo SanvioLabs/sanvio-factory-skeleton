@@ -6,6 +6,7 @@ check_setup.py fails unless it's origin's. Its sign-in is gh's own.
 From Sanvio Factory Skeleton by Sanvio Labs, MIT: https://github.com/SanvioLabs/sanvio-factory-skeleton
 """
 import json
+import re
 
 from adapters import AdapterError, repo
 
@@ -97,7 +98,7 @@ class Tracker(GitHubSide, repo.Tracker):
                           "number,title,body,labels,assignees,state,url,comments")
         if not isinstance(found, dict) or found.get("number") != number or not isinstance(found.get("comments"), list):
             raise AdapterError(action, self.NAME, "gh's answer wasn't the issue")
-        if "/pull/" in str(found.get("url")):  # gh issue view answers for one too
+        if re.search(r"/pull/\d+\Z", str(found.get("url"))):  # gh issue view answers for one too
             raise AdapterError(action, self.NAME, "it's a pull request, not an issue")
         return dict(as_item(found), url=found.get("url") or "", comments=[
             {"author": (said.get("author") or {}).get("login") or "", "at": said.get("createdAt") or "",
