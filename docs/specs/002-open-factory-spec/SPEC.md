@@ -123,8 +123,8 @@ can't carry. It marks what it used, and reports everything else (REQ-007).
 | REQ-003 | Ubiquitous | `export` shall put every key `loop.json` sets under `x-sanvio`, and list in `EXPORT-REPORT.md` each one with what it means in Sanvio, the defaults in effect for the rest, and each part of the factory it left out. |
 | REQ-004 | Event-Driven | When `import <dir>` runs, the command shall create a branch `import/<factory name>`, write the skills and the agent settings it can carry into Sanvio's layout there, and write `IMPORT-REPORT.md` listing each file and setting as carried, changed or not carried, with why. |
 | REQ-005 | Unwanted | If the tree names a `schemaVersion` other than `0.2.0`, `v1alpha1` or `v1alpha2`, then `import` shall refuse before writing anything. The report shall say which one it read. |
-| REQ-006 | Unwanted | If `import` would overwrite a file that differs, then it shall leave the existing file, write the incoming one beside it as `<name>.imported`, and list both in the report. |
-| REQ-007 | Unwanted | If the tree holds a file or a setting that `import` didn't use, known to it or not, then the report shall list it as not carried, and name what would replace it, if anything. |
+| REQ-006 | Unwanted | If `import` would overwrite a file that differs, then it shall leave the existing file, write the incoming one beside it as `<name>.imported`, and list both in the report. An earlier import's own report is replaced. |
+| REQ-007 | Unwanted | If the tree holds a file or a setting that `import` didn't use, known to it or not, then the report shall list it as not carried, and name what would replace it, if anything. A file or folder at the top that the format doesn't have is listed by its name and never opened, since a `factory.yaml` can sit at the root of a whole code repo. |
 | REQ-008 | Unwanted | If the tree's `review` stage is staffed by the same worker as its build stage, then the report shall say so as self-review, since the Sanvio loop's reviewer is always a separate session. |
 | REQ-009 | Ubiquitous | Neither direction shall read, write or copy a secret's value. The report names each secret a tree asks for. `export` shall refuse if a skill or `loop.json` holds what the pre-commit hook would block, and shall never write or print the git remote's address, which can hold a token. |
 | REQ-010 | Ubiquitous | `export` followed by `import` of the result shall reproduce every setting in `loop.json`, equal in value and order, and every skill's files byte for byte. |
@@ -160,7 +160,7 @@ can't carry. It marks what it used, and reports everything else (REQ-007).
 |---|---|
 | SEC-001 | An imported tree is someone else's instructions to an agent. Import writes to a branch and changes nothing on `main`; the report says to read every imported skill before merging. |
 | SEC-002 | Import never runs anything from the tree: no hook, no setup command, no script. |
-| SEC-003 | Import refuses symlinks inside the tree, as the spec says readers should not follow them, and a prompt file outside it. |
+| SEC-003 | Import refuses a symlink anywhere in what it reads, as the spec says readers should not follow them, and never opens a stage's prompt file. |
 | SEC-004 | A `loop.json` that came from an export holds commands the loop would run after the merge. The report opens with each one, word for word. |
 | SEC-005 | The tree is data: YAML is read with a loader that builds plain values only and refuses a repeated key, and the factory's name is reduced to lowercase letters, digits and dashes before it names a branch. |
 

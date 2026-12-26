@@ -104,8 +104,8 @@ Import writes, on the branch:
   only `agent` and `reader_agent`, set to the skeleton's own command for that
   harness with the model added. A factory that has a `loop.json` that differs keeps
   it, and gets the new one beside it as `loop.json.imported` (REQ-006), which the
-  loop never reads. The builder is the worker on the stage named `build` or `implement`, or the one whose role says
-  so; the reviewer is found the same way. If there's no clear answer, neither is
+  loop never reads. The builder is the worker on the stage named `build` or `implement`, the one `staffing` gives that
+  stage in a shared blueprint, or the one whose role says so; the reviewer is found the same way. If there's no clear answer, neither is
   set, and the report says so.
 - `IMPORT-REPORT.md`.
 
@@ -115,7 +115,7 @@ Import writes, on the branch:
 |---|---|
 | SEC-001 | The worktree and the branch are the only things written. The report opens with "read every imported skill before you merge" |
 | SEC-002 | The only programs started are `git` in the person's own repo, and `uv` |
-| SEC-003 | The whole tree is walked with `os.walk(followlinks=False)` first, and one link refuses it all. A prompt file is only named in the report, never opened |
+| SEC-003 | The format's own folders are walked with `os.walk(followlinks=False)` first, and one link refuses it all. Anything else at the top isn't opened. A prompt file is only named in the report |
 | SEC-004 | Every `agent`, `reader_agent`, `test_command`, hook and other command in an imported `loop.json` is printed in the report, in a code block that can't be closed early |
 | SEC-005 | A subclass of PyYAML's `SafeLoader` that refuses a repeated key. Names from the tree go into the report as inline code with control characters and backticks taken out |
 | REQ-009 | The pre-commit hook's two patterns are checked over what export would write. The remote is matched for its owner and name, and an address that doesn't match is reported as "couldn't be read", without it |
