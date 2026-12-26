@@ -16,6 +16,7 @@ known, the log still says so and the issue goes on; `"stop_on_unknown_cost": tru
 blocks it instead. The setup check warns about a budget that can't see Codex.
 
 Files: `scripts/loop.py`, `scripts/adapters/`, `scripts/usage_records.py`,
+`extensions/known.json`,
 `scripts/check_setup.py`, `scripts/extensions.py`, `README.md`, and their tests.
 
 **Do:** nothing. If you use Codex with a budget, add `usage` and set `cost`.

@@ -89,10 +89,11 @@ Test first in every task.
   - Requirements: REQ-001, REQ-002
   - Depends on: T003, SPEC-017 merged
   - Verification: `python3 -m unittest tests.test_agents -k usage`
-- [ ] T014 The guide, the README and `known.json`
+- [x] T014 The guide, the README and `known.json`
   - Requirements: Goals 2 and 4
   - Depends on: T009, T012
   - Verification: `python3 -m unittest tests.test_cli tests.test_extensions`
+  - Evidence: 2026-12-25: OK, and `docs/usage.md` ships with the extension. T013 waits for the `agents` extension to merge
 - [ ] T015 An independent review of the diff, its findings fixed
   - Requirements: SEC-001 to SEC-003
   - Depends on: T014

@@ -437,7 +437,8 @@ reply, path or command goes in, and nothing sends the file anywhere.
 
 Claude Code's numbers come from its own result, and Codex's from the session file
 it keeps on your machine, opened only for the session the loop just ran. Any other
-agent leaves a line of `null`s. Lines are dropped after 90 days, or
+agent leaves a line of `null`s. `./factory add usage`, then `./factory usage`, adds the
+lines up and estimates the dollars where an agent gives none. Lines are dropped after 90 days, or
 `SANVIO_KEEP_DAYS`, and none while `SANVIO_HOLD` is `on`. A project's are in
 `.loop/projects/<name>/`.
 
@@ -661,8 +662,8 @@ To write your own, `./factory new <name>` makes the starter files and
 `./factory try <name>` runs it before you push it.
 [`extensions/README.md`](extensions/README.md) has the steps.
 
-Nine extensions are listed so far. `workflows` runs and builds workflows, from
-[Sanvio Factory](https://github.com/SanvioLabs/sanvio-factory). The other eight are from
+Ten extensions are listed so far. `workflows` runs and builds workflows, from
+[Sanvio Factory](https://github.com/SanvioLabs/sanvio-factory). The other nine are from
 [Sanvio Factory extensions](https://github.com/SanvioLabs/sanvio-factory-extensions). `projects` runs the loop on your other
 code repos, cloned under [`projects/`](projects/), with your factory's rules in every
 prompt. `azure-devops` runs it on Azure Boards and Azure Repos, signed in
@@ -673,6 +674,7 @@ still catches bad work. `findings` turns a scanner's report into
 a few tickets, and scans again before a fix's pull request opens.
 `review-replies` answers review comments on the
 loop's pull requests. `pqc` finds cryptography a quantum computer would break.
+`usage` adds up what your agents used and about what it cost.
 `voice` lets you ask the factory what it's doing, out loud.
 [`extensions/known.json`](extensions/known.json) lists the extensions `add`
 finds by name. For any other, name its repo and folder: `add <name> --from
