@@ -47,6 +47,7 @@ from hooks import end_group, on_windows, own_group  # noqa: E402
 import logs  # noqa: E402 (the log's levels)
 import adapters  # noqa: E402 (the tracker and code host, SPEC-008; beside this file too)
 from adapters.repo import has_marker  # noqa: E402
+import usage_records  # noqa: E402 (what each agent session used, SPEC-018)
 
 DEFAULTS = {
     # The command that starts an agent session. The prompt arrives on stdin.
@@ -71,6 +72,8 @@ DEFAULTS = {
     # before each agent starts: once a run is over, the issue is blocked. It can go over by one agent's
     # spend. 0 means no budget. Only an agent that reports its cost is counted (claude does).
     "max_issue_cost_usd": 0,
+    # true: with a budget, an agent whose cost can't be known stops the issue. false: the log says so and it goes on.
+    "stop_on_unknown_cost": False,
     "agent_timeout": 1800,
     "test_timeout": 1800,
     "poll_seconds": 60,
@@ -88,6 +91,7 @@ DEFAULTS = {
 }
 
 VERDICT = re.compile(r"^\s*VERDICT:\s*(PASS|FIX)\s*$", re.I | re.M)
+AGENT_STEPS = {"SHAPE": "plan", "BUILD": "build", "VALIDATE": "review"}  # what the agent of each step does, in usage.jsonl
 OUTPUT_CAP = 100_000
 STATE_WAITS = (5, 30)  # seconds before each new try at reading the issue's state, once its work has passed
 # Where a hook can go: before, beside or after each of these, and post:pr, once a pull request is merged or closed.
@@ -285,14 +289,12 @@ def reply_and_cost(out):
             continue
         try:
             found = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if not isinstance(found, dict) or found.get("type") != "result":
             continue
         text = found.get("result") if isinstance(found.get("result"), str) else ""
-        cost = found.get("total_cost_usd")
-        number = isinstance(cost, (int, float)) and not isinstance(cost, bool) and math.isfinite(cost)
-        return text, (cost if number else None)
+        return text, usage_records.number(found.get("total_cost_usd"), whole=False)
     return out, None
 
 
@@ -436,6 +438,8 @@ def pr_comment(url, rounds, tested=True):
 # the budget, for one that spent it; the machine, for anything that stopped before the work could be judged.
 FIX_TICKET = "fix the ticket (usually the Done means)"
 FIX_BUDGET = "raise max_issue_cost_usd in loop.json, or split the issue so one run spends less"
+FIX_UNKNOWN = ("use an agent that reports its cost, turn on the usage extension and set \"cost\" in loop.json, or set "
+               "stop_on_unknown_cost to false")
 FIX_MACHINE = "fix what stopped it on the machine that ran it (its log is {where}/loop.log)"
 FIX_TRACKER = "restore tracker access and confirm the issue is still open"
 
@@ -463,20 +467,25 @@ class Loop:
         self.guard = None
         self.preamble = preamble
         self.me = None
-        self.tracker = self.code_host = None
-        self.adapter_problem = None  # why loop.json's tracker or code_host can't be used; run() refuses to start
+        self.tracker = self.code_host = self.cost = None
+        self.adapter_problem = None  # why loop.json's tracker, code_host or cost can't be used; run() refuses to start
         try:
             self.tracker = adapters.load("tracker", self.cfg.get("tracker", "github"), self.sh, self.cfg)
             self.code_host = adapters.load("code_host", self.cfg.get("code_host", "github"), self.sh, self.cfg)
+            if self.cfg.get("cost"):  # there's no built-in one: without it, only what an agent reports is counted
+                self.cost = adapters.load("cost", self.cfg["cost"], self.sh, self.cfg)
         except adapters.AdapterError as err:
             self.adapter_problem = str(err)
         self.status = self.read_status()
         self.current = None  # the issue whose agents are running, so their cost is charged to it
-        self.spent = {}  # dollars each issue's agents reported this run
-        self.costless = set()  # issues already told that an agent reported no cost
+        self.spent = {}  # dollars each issue's agents cost this run, reported or estimated
+        self.guessed = set()  # issues with an estimate in what they spent
+        self.costless = {}  # each issue with an agent whose cost can't be known this run: which one
+        self.unread = set()  # (issue, warning) pairs already logged about usage.jsonl
+        self.cut_short = ("", "")  # what an agent that timed out had printed, for its usage record alone
+        self.repo = None  # owner/repo from repo_name(), read once an agent or a hook needs it
         self.kept = set()  # (issue, why) tidy() has already said it kept, so it says each once a run
         self.said = set()  # (issue, text) once() has logged this run
-        self.repo = None  # owner/repo, read once a hook needs it
         runner = hook_runner.Runner(
             own_hooks(self.cfg), ROOT, self.event, self.hook_output,
             warn=lambda text, number: self.log("WARN", text, number),
@@ -571,6 +580,7 @@ class Loop:
             "v": 1, "at": at, "time": datetime.now().isoformat(timespec="seconds"), "repo": self.repo,
             "issue": number, "round": row.get("round"), "outcome": outcome or (row["state"] if ended else None),
             "tests": row.get("tests"), "review": row.get("review"), "cost_usd": row.get("cost_usd"),
+            "cost_estimated": row.get("cost_estimated"),
             "minutes": minutes, "pr": row.get("pr"), "pr_closed_at": closed_at,
             "folder": None if number is None else str(self.dir / "issue-{}".format(number)),
             "checkout": str(checkout) if number is not None and checkout.exists() else None}, sort_keys=True) + "\n"
@@ -625,7 +635,7 @@ class Loop:
             out, err = proc.communicate(stdin, timeout=timeout)
         except subprocess.TimeoutExpired:
             end_group(proc.pid)
-            proc.communicate()
+            self.cut_short = proc.communicate()
             said = "timed out after {}s".format(timeout)
             self.debug("{} timed out after {}s".format(name, timeout), self.current)
             return (124, "", said) if apart else (124, said)
@@ -673,26 +683,71 @@ class Loop:
 
         Only stdout supplies a plan or verdict, even when blank. Stderr goes to .loop/issue-N/<which>.stderr.txt
         because codex exec prints its whole session there, including the prompt. Only a nonzero exit appends
-        stderr to the reply to explain the failure. Reported cost adds to the current issue's spend. Under a
-        budget, the first agent of an issue that reports no cost gets one BUDGET line, since the budget can't
-        see what it spent.
+        stderr to the reply to explain the failure. What it used goes to usage.jsonl, and what it cost adds to the
+        current issue's spend: as it reports it, or as loop.json's "cost" estimates it. Under a budget, the first
+        agent of an issue with neither gets one BUDGET line, since the budget can't see what it spent.
         """
         cmd = with_json(split_command(self.cfg[which]))
+        began, self.cut_short = time.monotonic(), ("", "")
         code, out, err = self.sh(cmd, cwd=cwd, stdin=self.preamble + prompt, timeout=self.cfg["agent_timeout"], which=which,
                                  apart=True)
-        number = self.current
+        number, records = self.current, []
+        if code != 127:  # the command wasn't found, so no session ran
+            records = self.record_usage(cmd, out, err, code, time.monotonic() - began)
         if number is not None and err.strip():
             (self.dir / "issue-{}".format(number) / "{}.stderr.txt".format(which)).write_text(err, encoding="utf-8")
         if code != 0:
             out += err
         said, cost = reply_and_cost(out)
-        if number is not None and cost is not None:
-            self.spent[number] = self.spent.get(number, 0.0) + cost
-            self.mark(number, cost_usd=round(self.spent[number], 2))
-        elif number is not None and cost_budget(self.cfg)[0] is not None and number not in self.costless:
-            self.costless.add(number)
-            self.log("BUDGET", "{} reported no cost, so max_issue_cost_usd can't see its spend".format(which), number)
+        if cost is None and code == 124:  # it can say what it cost and then run out of time
+            cost = reply_and_cost(self.cut_short[0] or "")[1]
+        if number is not None and records:
+            self.charge(number, which, records, cost)
         return code, said
+
+    def charge(self, number, which, records, cost):
+        """Add a session's cost to the issue's spend: what the agent reported, or else what the records come to. Where
+        only some of a session's models have a price, those count and the rest is unknown."""
+        known = cost is not None
+        if not known:
+            cost, known = self.estimate(number, records)
+            if cost is not None:
+                self.guessed.add(number)
+        if cost is not None:
+            self.spent[number] = self.spent.get(number, 0.0) + cost
+            self.mark(number, cost_usd=round(self.spent[number], 2), cost_estimated=number in self.guessed)
+        if not known and cost_budget(self.cfg)[0] is not None and number not in self.costless:
+            self.costless[number] = which
+            self.log("BUDGET", "{} reported no cost{}, so max_issue_cost_usd can't see {} spend".format(
+                which, "" if not self.cost else " and it can't be estimated" if cost is None else
+                " and only part of it can be estimated", "its" if cost is None else "all its"), number)
+
+    def estimate(self, number, records):
+        """(what loop.json's "cost" says the records come to, or None when it can price none; whether it priced all)."""
+        if self.cost is None:
+            return None, False
+        try:
+            found = [self.cost.estimate(record) for record in records]
+        except Exception as err:  # an extension's code: a wrong price is never a reason to stop the work
+            self.once(number, "WARN", "{} in loop.json's cost failed: {}".format(self.cfg["cost"], type(err).__name__))
+            return None, False
+        priced = [value for value in found if usage_records.number(value, whole=False) is not None]
+        return sum(priced) if priced else None, len(priced) == len(found)
+
+    def record_usage(self, cmd, out, err, code, seconds):
+        """One line for each model the session used, in usage.jsonl. Each warning is logged once an issue. Returns them."""
+        if self.repo is None:
+            self.repo = self.repo_name()
+        number = self.current
+        row = self.row(number) or {}
+        printed = self.cut_short if code == 124 and any(self.cut_short) else (out, err)
+        records, why = usage_records.keep(self.dir, cmd, printed[0] or "", printed[1] or "", repo=self.repo, issue=number,
+                                 round=row.get("round") or None, step=AGENT_STEPS.get(row.get("step")),
+                                 seconds=round(seconds, 1), ok=code == 0)
+        if why and (number, why) not in self.unread:
+            self.unread.add((number, why))
+            self.log("WARN", why, number)
+        return records
 
     def tested(self):
         """Whether the loop runs tests: test_command set to something other than blanks."""
@@ -702,9 +757,22 @@ class Loop:
         """Why the issue's next agent must not start, or None when it may."""
         limit = cost_budget(self.cfg)[0]
         spent = self.spent.get(number, 0.0)
-        if limit is None or spent <= limit:
+        if limit is None:
             return None
-        return "spent ${:,.2f} this run, over max_issue_cost_usd ${:,.2f}".format(spent, limit)
+        if spent > limit:
+            return "spent {}${:,.2f} this run, over max_issue_cost_usd ${:,.2f}{}".format(
+                "about " if number in self.guessed else "", spent, limit,
+                self.dated() if number in self.guessed else "")
+        if number in self.costless and self.cfg.get("stop_on_unknown_cost"):
+            return "what {} cost can't be known, and stop_on_unknown_cost is on".format(self.costless[number])
+        return None
+
+    def dated(self):
+        checked = getattr(self.cost, "checked", None)
+        return " (estimated, at prices checked {})".format(checked) if isinstance(checked, str) else " (estimated)"
+
+    def fix_budget(self, number):
+        return FIX_BUDGET if self.spent.get(number, 0.0) > (cost_budget(self.cfg)[0] or 0) else FIX_UNKNOWN
 
     # -- the flywheel -----------------------------------------------------
 
@@ -912,8 +980,10 @@ class Loop:
         self.log("DISCOVER", 'picked "{}"'.format(issue["title"]), number)
         self.current = number
         self.spent[number] = 0.0
+        self.guessed.discard(number)
+        self.costless.pop(number, None)
         self.mark(number, title=issue["title"], step="SHAPE", state="working", round=0,
-                  tests=None, review=None, pr=None, note="", cost_usd=None, max_rounds=self.cfg["max_rounds"],
+                  tests=None, review=None, pr=None, note="", cost_usd=None, cost_estimated=False, max_rounds=self.cfg["max_rounds"],
                   started=datetime.now().isoformat(timespec="seconds"), minutes=None)
         if self.cfg.get("fields"):
             try:
@@ -953,7 +1023,7 @@ class Loop:
             self.mark(number, step="BUILD", round=round_no)
             over = self.over_budget(number)
             if over:
-                return self.block(number, over, rounds=round_no - 1, fix=FIX_BUDGET)
+                return self.block(number, over, rounds=round_no - 1, fix=self.fix_budget(number))
 
             why = self.hooks("pre:build", number)
             if why:
@@ -1003,7 +1073,7 @@ class Loop:
                     return
                 over = self.over_budget(number)
                 if over:
-                    return self.block(number, over, rounds=round_no, fix=FIX_BUDGET)
+                    return self.block(number, over, rounds=round_no, fix=self.fix_budget(number))
                 rcode, review = self.agent("reader_agent", review_prompt(plan, diff, tout or "(no output)", tcode), tree)
             if self.checkout_head(tree, branch) != revision:
                 return self.block(number, changed_checkout, fix=FIX_MACHINE)
@@ -1281,9 +1351,10 @@ class Loop:
         if why:
             self.log("ERROR", "max_issue_cost_usd {}. Fix it in loop.json, or set 0 for no budget.".format(why))
             return 1
-        if not isinstance(self.cfg.get("stop_on_block", False), bool):
-            self.log("ERROR", "stop_on_block must be true or false in loop.json")
-            return 1
+        for key in ("stop_on_block", "stop_on_unknown_cost"):
+            if not isinstance(self.cfg.get(key, False), bool):
+                self.log("ERROR", key + " must be true or false in loop.json")
+                return 1
         why = hooks_problem(self.cfg)
         if why:
             self.log("ERROR", why + ". Fix it in loop.json.")
@@ -1341,6 +1412,9 @@ class Loop:
         """run()'s work, with the lock held and signals set to end the loop the way Ctrl-C does."""
         (self.dir / "STOP").unlink(missing_ok=True)  # no other loop holds the lock, so an old stop is stale
         self.recover()
+        why = usage_records.prune(self.dir)
+        if why:
+            self.log("WARN", why)
         self.save_status(running=True, pid=os.getpid())
         idle = False
         while not self.stopped():

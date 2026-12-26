@@ -279,6 +279,8 @@ Settings go in a `loop.json` at the root. Every key is optional:
 | `worktree_dir` | `~/.sanvio-loop/<your factory's folder name>`. Where each issue's checkout goes |
 | `max_rounds` | `5` |
 | `max_issue_cost_usd` | `0` (no budget) |
+| `cost` | none. The extension that estimates what a session cost when its agent doesn't say, such as `usage` ([*Set a budget*](#set-a-budget)) |
+| `stop_on_unknown_cost` | `false`. `true`, with a budget, blocks an issue whose agent's cost can't be known |
 | `agent_timeout`, `test_timeout` | `1800` seconds each |
 | `egress_allow` | none. Hosts the container may reach besides GitHub and the agent's API ([*In a container*](#in-a-container)) |
 | `pre_commit` | `false`. `true` makes the setup check require the pre-commit hook |
@@ -393,7 +395,7 @@ entry in `hooks` says when, and what to run:
 
 - **What it's told:** one JSON object on stdin, with the same keys at every
   point: `v` (the format's version, `1`), `at`, `time`, `repo`, `issue`, `round`, `outcome`, `tests`, `review`,
-  `cost_usd`, `minutes`, `pr`, `pr_closed_at`, `folder` and `checkout`, the
+  `cost_usd`, `cost_estimated` (whether any of that is an estimate), `minutes`, `pr`, `pr_closed_at`, `folder` and `checkout`, the
   last two being paths. Never the issue's text or anything an agent wrote.
 - **When it fails:** one `WARN` line, its output in `hooks.txt` in the issue's
   folder, or in `.loop/` outside an issue, and the loop goes on. With
@@ -424,6 +426,21 @@ loop looks for merges before each issue it takes, and each `poll_seconds` while
 it waits, so one made while no loop runs is recorded at the next run. To count
 issues, count the `post:issue` records. A URL must be `https`, or `http` to
 `127.0.0.1` or `localhost`. A send that fails isn't tried again.
+
+### What each session used
+
+When an agent session ends, a failed or timed-out one included, the loop adds a
+line to `.loop/usage.jsonl` for each model it used: tokens in, read from the
+cache, written to it and out, the dollars when the agent gives them, and which
+issue, round and step it was for. `null` means the agent didn't say. No prompt,
+reply, path or command goes in, and nothing sends the file anywhere.
+
+Claude Code's numbers come from its own result, and Codex's from the session file
+it keeps on your machine, opened only for the session the loop just ran. Any other
+agent leaves a line of `null`s. `./factory add usage`, then `./factory usage`, adds the
+lines up and estimates the dollars where an agent gives none. Lines are dropped after 90 days, or
+`SANVIO_KEEP_DAYS`, and none while `SANVIO_HOLD` is `on`. A project's are in
+`.loop/projects/<name>/`.
 
 ### Trackers and code hosts
 
@@ -475,15 +492,22 @@ Codex, set `"agent": "codex exec --sandbox workspace-write -"` and
 codex-cli 0.177.4: plan, build, tests, review and pull request. An agent's
 reply is what it prints on stdout; Codex prints its whole session on stderr,
 and the loop keeps that in `.loop/issue-N/<agent>.stderr.txt`. Codex reports
-no cost, so `max_issue_cost_usd` can't see what it spends.
+no cost, so a budget needs the `usage` extension to estimate it ([*Set a budget*](#set-a-budget)).
 
 ### Set a budget
 
 `max_issue_cost_usd` is the most one issue may spend, added
 up from what each agent reports. It's checked before each agent starts, so an
 issue can go over by one agent's spend, and then it's blocked. Claude reports
-its cost: the loop asks it for JSON output to read it. An agent that reports
-none counts as $0, and the log says so once per issue.
+its cost: the loop asks it for JSON output to read it.
+
+Codex reports none. To have the budget count it, `./factory add usage` and set
+`"cost": "usage"` in `loop.json`: the loop then estimates each session from its
+tokens, at the provider's standard API prices, and says the total is estimated.
+On a subscription that isn't a bill, but it still limits the work.
+
+A session with no cost and no estimate isn't counted, and the log says so once
+per issue. Set `"stop_on_unknown_cost": true` to block the issue instead.
 
 Label only issues you wrote or have read. A ticket is an instruction to an
 agent that runs without anyone watching. The `loop-control` skill checks one
@@ -638,8 +662,8 @@ To write your own, `./factory new <name>` makes the starter files and
 `./factory try <name>` runs it before you push it.
 [`extensions/README.md`](extensions/README.md) has the steps.
 
-Nine extensions are listed so far. `workflows` runs and builds workflows, from
-[Sanvio Factory](https://github.com/SanvioLabs/sanvio-factory). The other eight are from
+Ten extensions are listed so far. `workflows` runs and builds workflows, from
+[Sanvio Factory](https://github.com/SanvioLabs/sanvio-factory). The other nine are from
 [Sanvio Factory extensions](https://github.com/SanvioLabs/sanvio-factory-extensions). `projects` runs the loop on your other
 code repos, cloned under [`projects/`](projects/), with your factory's rules in every
 prompt. `azure-devops` runs it on Azure Boards and Azure Repos, signed in
@@ -650,6 +674,7 @@ still catches bad work. `findings` turns a scanner's report into
 a few tickets, and scans again before a fix's pull request opens.
 `review-replies` answers review comments on the
 loop's pull requests. `pqc` finds cryptography a quantum computer would break.
+`usage` adds up what your agents used and about what it cost.
 `voice` lets you ask the factory what it's doing, out loud.
 [`extensions/known.json`](extensions/known.json) lists the extensions `add`
 finds by name. For any other, name its repo and folder: `add <name> --from

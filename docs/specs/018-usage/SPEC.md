@@ -83,8 +83,8 @@ the reader takes them out. Without that, cached tokens are priced at the full ra
 ### Who reads what
 
 - **Claude Code and Codex** are read by the loop itself, since they're the two it
-  supports. For Codex it adds `--json`, as it already adds `--output-format json`
-  for Claude, and finds the model in the session file whose ID Codex printed.
+  supports. Codex prints its session's ID on stderr, and the session file with that
+  ID holds the model and the tokens. Its command and its reply stay as they were.
 - **Every other agent** goes through the `agents` extension (SPEC-017), which
   already ends its output with a result line. That line gains the same fields.
 - An agent that gives nothing leaves a record with nulls, so it's counted.
@@ -123,7 +123,9 @@ The report reads those files when you run it, and takes the same numbers the
 loop's records hold. It reads only sessions started in this factory or in a
 project under it, so work in other folders never shows. A session the loop
 started is in those files too, so the reader leaves out every session ID the loop
-recorded, or its tokens would count twice.
+recorded, or its tokens would count twice. A loop session that was stopped early
+never said its ID, so any session nobody was sitting at (`claude -p`, `codex exec`)
+is left out as well.
 
 Anthropic calls Claude's file format internal and says it can change. When a file
 can't be read, the report says how many it skipped. Other agents' own sessions can
