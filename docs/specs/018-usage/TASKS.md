@@ -67,18 +67,21 @@ Test first in every task.
 
 ## Phase 4: Your own sessions (extensions repo)
 
-- [ ] T010 Claude Code's files: each message ID once, subagents included, the cache's hour and five-minute tokens apart, only this factory's folder and its projects, only since it was turned on
+- [x] T010 Claude Code's files: each message ID once, subagents included, the cache's hour and five-minute tokens apart, only this factory's folder and its projects, only since it was turned on
   - Requirements: REQ-009, SEC-003, AC-006
   - Depends on: T006
   - Verification: `python3 -m unittest tests.test_usage_sessions -k claude`
-- [ ] T011 Codex's files, the same way; sessions the loop recorded are left out; unread files are counted
+  - Evidence: 2026-12-25: 6 tests OK. On one Mac's real files for two days (16 sessions), all four counts matched a separate plain count exactly
+- [x] T011 Codex's files, the same way; sessions the loop recorded are left out; unread files are counted
   - Requirements: REQ-009, REQ-010, AC-006
   - Depends on: T010
   - Verification: `python3 -m unittest tests.test_usage_sessions`
-- [ ] T012 `sessions on` and `off`, kept in this clone and never in a tracked file
+  - Evidence: 2026-12-25: 3 Codex tests and the skipped-file test OK. No real Codex session here in that window
+- [x] T012 `sessions on` and `off`, kept in this clone and never in a tracked file
   - Requirements: REQ-009
   - Depends on: T010
   - Verification: `python3 -m unittest tests.test_usage_sessions -k turned`
+  - Evidence: 2026-12-25: 2 tests OK. The time it was turned on is in `.loop/usage-sessions.json`, which git ignores
 
 ## Phase 5: The other agents, the guide and the live check
 
