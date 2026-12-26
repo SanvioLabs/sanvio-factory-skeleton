@@ -100,6 +100,22 @@ jobs:
             curl -sS --max-time 10 -o /dev/null https://api.github.com/zen
             if curl -fsS --max-time 5 -o /dev/null https://example.com; then echo "example.com reachable"; exit 1; fi
             if curl -sS --max-time 5 -o /dev/null https://dev.azure.com; then echo "dev.azure.com reachable"; exit 1; fi'
+      - name: It still goes up when GitHub refuses its list and answers with another address
+        run: |
+          mkdir -p "$RUNNER_TEMP/moved/workspace"
+          cat > "$RUNNER_TEMP/moved/dig" <<'EOF'
+          #!/bin/bash
+          case "$*" in *" api.github.com") echo 140.82.112.6 ;; *) exec /usr/bin/dig "$@" ;; esac
+          EOF
+          cat > "$RUNNER_TEMP/moved/curl" <<'EOF'
+          #!/bin/bash
+          case "$*" in *api.github.com/meta*) exit 22 ;; *) exec /usr/bin/curl "$@" ;; esac
+          EOF
+          chmod +x "$RUNNER_TEMP/moved/dig" "$RUNNER_TEMP/moved/curl"
+          docker run --rm --user root --cap-add=NET_ADMIN --cap-add=NET_RAW -v "$RUNNER_TEMP/moved:/moved:ro" \
+            --entrypoint bash skeleton-box -c '
+            PATH=/moved:$PATH init-firewall.sh /moved/workspace
+            grep -qx "140.82.112.6 api.github.com # init-firewall" /etc/hosts'
       - name: Azure DevOps opens only when loop.json asks for it
         run: |
           mkdir -p "$RUNNER_TEMP/azure" && echo '{"tracker": "azure-devops"}' > "$RUNNER_TEMP/azure/loop.json"

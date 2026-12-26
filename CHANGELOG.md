@@ -7,6 +7,20 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-26 · The container starts when GitHub changes address
+
+When GitHub refuses the container its address list, the firewall allows GitHub by
+the addresses its names have at that moment. GitHub could answer the next look-up
+with another address, which was refused, so the loop didn't start. The container
+now keeps using the addresses it allowed, for every host it allows by name, such as
+your package registries in `egress_allow`.
+
+Files: `.devcontainer/init-firewall.sh`, `tests/test_container.py`,
+`.github/workflows/ci.yml`.
+
+**Do:** rebuild the container's image to take it. If a host you allow by name moves
+to a new address while the container runs, restart the container.
+
 ## 2026-12-25 · An edit a reviewer or a hook stages is thrown away too
 
 The loop throws away what the reviewer, the tests or a hook change in the checkout.
