@@ -159,10 +159,10 @@ can't carry. It marks what it used, and reports everything else (REQ-007).
 | ID | Requirement |
 |---|---|
 | SEC-001 | An imported tree is someone else's instructions to an agent. Import writes to a branch and changes nothing on `main`; the report says to read every imported skill before merging. |
-| SEC-002 | Import never runs anything from the tree: no hook, no setup command, no script. |
-| SEC-003 | Import refuses a symlink anywhere in what it reads, as the spec says readers should not follow them, and never opens a stage's prompt file. |
-| SEC-004 | A `loop.json` that came from an export holds commands the loop would run after the merge. The report opens with each one, word for word. |
-| SEC-005 | The tree is data: YAML is read with a loader that builds plain values only and refuses a repeated key, and the factory's name is reduced to lowercase letters, digits and dashes before it names a branch. |
+| SEC-002 | Import never runs anything from the tree: no hook, no setup command, no script. It works from the factory's own folder, so a `uv.toml` in the tree can't choose where PyYAML comes from. |
+| SEC-003 | Import refuses a symlink anywhere in what it reads, as the spec says readers should not follow them, and never opens a prompt file outside the format's own folders. |
+| SEC-004 | A `loop.json` that came from an export holds commands the loop would run after the merge, and settings that take effect without looking like commands, such as empty tests or no spending limit. The report opens with every setting in it, word for word. A `base` that git would read as an option is refused. |
+| SEC-005 | The tree is data: YAML is read with a loader that builds plain values only, refuses a repeated key, and limits how far repeats can unfold; text that looks like a credential is never copied into the report; and the factory's name is reduced to lowercase letters, digits and dashes before it names a branch. |
 
 ## Privacy and Compliance Requirements
 
