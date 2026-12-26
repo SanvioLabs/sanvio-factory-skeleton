@@ -1,5 +1,6 @@
 """Run with: python3 -m unittest discover -s tests"""
 import contextlib
+import errno
 import io
 import json
 import os
@@ -8,6 +9,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -1290,6 +1292,61 @@ if event["round"] == 1:
         self.assertEqual(lock.read_text(), str(os.getpid()))
         runner.release_lock()
         self.assertFalse(lock.exists())
+
+    def test_running_says_yes_no_or_cant_tell_and_never_writes(self):
+        folder = self.work / ".loop"
+        lock, guard = folder / "lock", folder / "lock.guard"
+        self.assertIs(loop.running(folder), False)  # no folder yet, and looking makes none
+        self.assertFalse(folder.exists())
+        runner = loop.Loop(self.work, self.cfg)
+        self.assertIs(loop.running(folder), False)
+        self.assertTrue(runner.take_lock())
+        self.assertIs(loop.running(folder), True)
+        self.assertIs(loop.running(str(folder)), True)
+        runner.release_lock()
+        self.assertIs(loop.running(folder), False)
+
+        self.assertEqual(self.try_lock_in_child(), "True")  # it ended with no cleanup, as in a power cut
+        left = (lock.read_bytes(), guard.read_bytes())
+        with mock.patch.object(loop, "pid_alive", return_value=True):  # its PID is another program's now
+            self.assertIs(loop.running(folder), False)
+            with mock.patch.object(loop.platform, "node", return_value="another-machine"):
+                self.assertIs(loop.running(folder), None)  # in a container, say, whose lock can't be seen here
+        self.assertEqual((lock.read_bytes(), guard.read_bytes()), left)
+
+        for kept in (b"", b"4242", b"17 " + loop.guard_text(17).split(b" ", 1)[1]):
+            with self.subTest(guard=kept):  # an older loop's, or one that isn't this lock's
+                lock.write_text("4242")
+                guard.write_bytes(kept)
+                self.assertIs(loop.running(folder), None)
+        guard.write_bytes(loop.guard_text(4242))
+        for held in ("", "not a pid"):
+            with self.subTest(lock=held):
+                lock.write_text(held)
+                self.assertIs(loop.running(folder), None)
+        guard.unlink()
+        self.assertIs(loop.running(folder), None)
+        self.assertFalse(guard.exists())
+
+    def test_running_cant_tell_where_the_lock_cant_be_asked_for(self):
+        self.assertEqual(self.try_lock_in_child(), "True")
+        for why in (OSError(errno.ENOLCK, "no locks here"), ImportError("fcntl")):
+            with self.subTest(why=why), mock.patch.object(loop, "try_lock", side_effect=why):
+                self.assertIs(loop.running(self.work / ".loop"), None)
+
+    def test_a_look_doesnt_stop_a_loop_from_starting_and_two_looks_dont_say_running(self):
+        self.assertEqual(self.try_lock_in_child(), "True")
+        folder = self.work / ".loop"
+        for start in (False, True):
+            with self.subTest(start=start), (folder / "lock.guard").open("rb") as look:
+                self.assertTrue(loop.try_lock(look))
+                threading.Timer(0.05, look.close).start()
+                if start:
+                    runner = loop.Loop(self.work, self.cfg)
+                    self.assertTrue(runner.take_lock())
+                    runner.release_lock()
+                else:
+                    self.assertIs(loop.running(folder), False)
 
     def test_a_status_write_error_still_releases_the_lock(self):
         runner = loop.Loop(self.work, self.cfg)

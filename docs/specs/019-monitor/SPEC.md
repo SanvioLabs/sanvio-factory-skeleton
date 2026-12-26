@@ -103,10 +103,11 @@ it again instead of labelling.
 A label alone starts nothing, so when no loop is running, the page says so beside
 the Start button and again after a yes to the other two.
 
-**When it can't tell.** A loop in a container has a process number this machine
-can't check, and after a crash the files look the same. If `.loop/lock` is there and
-nobody is seen holding it, the page says it can't tell, and when the loop last wrote
-anything. It then shows the command instead of a Start button, since a second loop
+**When it can't tell.** A loop in a container has a lock and a process number
+this machine can't check. `.loop/lock.guard` also names the machine, so a loop that
+died here reads as not running. If `.loop/lock` is there, nobody is seen holding it
+and it isn't from this machine, the page says it can't tell, and when the loop last
+wrote anything. It then shows the command instead of a Start button, since a second loop
 in one clone could work the same issue twice.
 
 ### Trends
@@ -174,7 +175,7 @@ extensions repo a new `extensions/monitor/` and changes to `projects`, `voice` a
 | ID | Covers | Check | Method |
 |---|---|---|---|
 | AC-001 | REQ-002 to REQ-004 | A saved `status.json` for each state and step, a requeued issue and a dead loop's lock each give the expected column | unit tests |
-| AC-008 | REQ-012 | A lock file nobody holds, with a live and a dead process number | unit tests, then a loop in the container |
+| AC-008 | REQ-012 | A lock file nobody holds, from this machine and from another | unit tests, then a loop in the container |
 | AC-002 | REQ-005 | A tracker that fails, then works again, and a half-written file | unit tests |
 | AC-003 | REQ-006, REQ-007 | A yes with no message shown first, and one for text that has since changed, change no label | unit tests |
 | AC-004 | REQ-008 | A factory and two projects, one never run | unit tests |

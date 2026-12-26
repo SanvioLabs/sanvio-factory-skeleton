@@ -13,7 +13,7 @@ Test first in every task.
 
 ## Phase 1: What the core needs (this repo, then the extensions repo)
 
-- [ ] T001 `loop.running(folder)` says yes, no or can't tell, and a look never stops a loop from starting
+- [x] T001 `loop.running(folder)` says yes, no or can't tell, and a look never stops a loop from starting
   - Requirements: REQ-004, REQ-012, AC-008
   - Depends on: None
   - Verification: `python3 -m unittest tests.test_loop -k running`
