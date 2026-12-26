@@ -150,7 +150,9 @@ class Codex(Case):
         self.assertEqual(usage.read(["codex"], "", codex_header())[1:], (SESSION, [NONE]))
         path = self.codex_file(turn("m"), total(5, 0, 0, 5))
         whole = path.read_text(encoding="utf-8")
-        for text in ("", whole[:-60], "\x00\xff\n", whole.replace("total_token_usage", "totals")):
+        for text in ("", whole[:-60], "\x00\xff\n", whole.replace("total_token_usage", "totals"),
+                     whole.replace("input_tokens", "tokens_in"), whole.replace("output_tokens", "out"),
+                     whole.replace('"output_tokens": 5', '"output_tokens": 1' + "0" * 400), "[" * 100000):
             path.write_text(text, encoding="utf-8")
             self.assertEqual(usage.read(["codex"], "", codex_header())[2], [NONE])
         path.write_text(whole, encoding="utf-8")
@@ -197,6 +199,9 @@ class Keep(Case):
         path.write_text(whole, encoding="utf-8")
         with mock.patch.dict(os.environ, {"SANVIO_HOLD": "on"}):
             usage.prune(self.tmp, now)
+        self.assertEqual(path.read_text(encoding="utf-8"), whole)
+        with mock.patch.dict(os.environ, {"SANVIO_KEEP_DAYS": "1000000"}):
+            self.assertIsNone(usage.prune(self.tmp, now))
         self.assertEqual(path.read_text(encoding="utf-8"), whole)
         usage.prune(self.tmp, now)
         self.assertEqual(path.read_text(encoding="utf-8"), whole.replace(line(91), ""))

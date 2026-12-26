@@ -289,14 +289,12 @@ def reply_and_cost(out):
             continue
         try:
             found = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if not isinstance(found, dict) or found.get("type") != "result":
             continue
         text = found.get("result") if isinstance(found.get("result"), str) else ""
-        cost = found.get("total_cost_usd")
-        number = isinstance(cost, (int, float)) and not isinstance(cost, bool) and math.isfinite(cost)
-        return text, (cost if number else None)
+        return text, usage_records.number(found.get("total_cost_usd"), whole=False)
     return out, None
 
 
@@ -582,6 +580,7 @@ class Loop:
             "v": 1, "at": at, "time": datetime.now().isoformat(timespec="seconds"), "repo": self.repo,
             "issue": number, "round": row.get("round"), "outcome": outcome or (row["state"] if ended else None),
             "tests": row.get("tests"), "review": row.get("review"), "cost_usd": row.get("cost_usd"),
+            "cost_estimated": row.get("cost_estimated"),
             "minutes": minutes, "pr": row.get("pr"), "pr_closed_at": closed_at,
             "folder": None if number is None else str(self.dir / "issue-{}".format(number)),
             "checkout": str(checkout) if number is not None and checkout.exists() else None}, sort_keys=True) + "\n"
@@ -700,36 +699,40 @@ class Loop:
         if code != 0:
             out += err
         said, cost = reply_and_cost(out)
+        if cost is None and code == 124:  # it can say what it cost and then run out of time
+            cost = reply_and_cost(self.cut_short[0] or "")[1]
         if number is not None and records:
             self.charge(number, which, records, cost)
         return code, said
 
     def charge(self, number, which, records, cost):
-        """Add a session's cost to the issue's spend: what the agent reported, or else what the records come to."""
-        if cost is None:
-            cost = self.estimate(number, records)
+        """Add a session's cost to the issue's spend: what the agent reported, or else what the records come to. Where
+        only some of a session's models have a price, those count and the rest is unknown."""
+        known = cost is not None
+        if not known:
+            cost, known = self.estimate(number, records)
             if cost is not None:
                 self.guessed.add(number)
         if cost is not None:
             self.spent[number] = self.spent.get(number, 0.0) + cost
             self.mark(number, cost_usd=round(self.spent[number], 2), cost_estimated=number in self.guessed)
-        elif cost_budget(self.cfg)[0] is not None and number not in self.costless:
+        if not known and cost_budget(self.cfg)[0] is not None and number not in self.costless:
             self.costless[number] = which
-            self.log("BUDGET", "{} reported no cost{}, so max_issue_cost_usd can't see its spend".format(
-                which, " and it can't be estimated" if self.cost else ""), number)
+            self.log("BUDGET", "{} reported no cost{}, so max_issue_cost_usd can't see {} spend".format(
+                which, "" if not self.cost else " and it can't be estimated" if cost is None else
+                " and only part of it can be estimated", "its" if cost is None else "all its"), number)
 
     def estimate(self, number, records):
-        """What loop.json's "cost" says the records come to, or None unless it can price every one."""
+        """(what loop.json's "cost" says the records come to, or None when it can price none; whether it priced all)."""
         if self.cost is None:
-            return None
+            return None, False
         try:
             found = [self.cost.estimate(record) for record in records]
         except Exception as err:  # an extension's code: a wrong price is never a reason to stop the work
             self.once(number, "WARN", "{} in loop.json's cost failed: {}".format(self.cfg["cost"], type(err).__name__))
-            return None
-        good = all(isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
-                   and value >= 0 for value in found)
-        return sum(found) if good else None
+            return None, False
+        priced = [value for value in found if usage_records.number(value, whole=False) is not None]
+        return sum(priced) if priced else None, len(priced) == len(found)
 
     def record_usage(self, cmd, out, err, code, seconds):
         """One line for each model the session used, in usage.jsonl. Each warning is logged once an issue. Returns them."""
@@ -759,10 +762,14 @@ class Loop:
         if spent > limit:
             return "spent {}${:,.2f} this run, over max_issue_cost_usd ${:,.2f}{}".format(
                 "about " if number in self.guessed else "", spent, limit,
-                " (estimated)" if number in self.guessed else "")
+                self.dated() if number in self.guessed else "")
         if number in self.costless and self.cfg.get("stop_on_unknown_cost"):
             return "what {} cost can't be known, and stop_on_unknown_cost is on".format(self.costless[number])
         return None
+
+    def dated(self):
+        checked = getattr(self.cost, "checked", None)
+        return " (estimated, at prices checked {})".format(checked) if isinstance(checked, str) else " (estimated)"
 
     def fix_budget(self, number):
         return FIX_BUDGET if self.spent.get(number, 0.0) > (cost_budget(self.cfg)[0] or 0) else FIX_UNKNOWN

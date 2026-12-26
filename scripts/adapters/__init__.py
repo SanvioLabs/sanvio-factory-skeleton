@@ -83,4 +83,9 @@ def load(kind, name, run, cfg):
     missing = [method for method in base.METHODS if getattr(cls, method) is getattr(base, method)]
     if missing:
         raise AdapterError("{}, and its {} has no {}".format(said, cls_name, ", ".join(missing)))
-    return cls(run, cfg)
+    try:
+        return cls(run, cfg)
+    except AdapterError:
+        raise
+    except Exception as err:
+        raise AdapterError("{}, and {} can't be set up".format(said, where), why=err)

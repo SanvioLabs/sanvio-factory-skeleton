@@ -9,6 +9,7 @@ from adapters import Adapter
 
 class Cost(Adapter):
     METHODS = ("estimate",)
+    checked = None  # the date its prices were checked, such as 2026-12-25, said wherever an estimate is
 
     def estimate(self, record):
         """Dollars for one line of usage.jsonl (scripts/usage_records.py), or None when it can't say. It opens no

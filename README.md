@@ -395,7 +395,7 @@ entry in `hooks` says when, and what to run:
 
 - **What it's told:** one JSON object on stdin, with the same keys at every
   point: `v` (the format's version, `1`), `at`, `time`, `repo`, `issue`, `round`, `outcome`, `tests`, `review`,
-  `cost_usd`, `minutes`, `pr`, `pr_closed_at`, `folder` and `checkout`, the
+  `cost_usd`, `cost_estimated` (whether any of that is an estimate), `minutes`, `pr`, `pr_closed_at`, `folder` and `checkout`, the
   last two being paths. Never the issue's text or anything an agent wrote.
 - **When it fails:** one `WARN` line, its output in `hooks.txt` in the issue's
   folder, or in `.loop/` outside an issue, and the loop goes on. With

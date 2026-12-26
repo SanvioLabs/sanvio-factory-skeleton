@@ -13,7 +13,8 @@ someone has to act on.
 and `"cost": "usage"` in `loop.json`, the loop estimates each such session from its
 tokens and counts that, and says the total is estimated. Where a cost can't be
 known, the log still says so and the issue goes on; `"stop_on_unknown_cost": true`
-blocks it instead. The setup check warns about a budget that can't see Codex.
+blocks it instead. The setup check warns about a budget that can't see Codex. What
+hooks are told, and the records `scripts/export.py` sends, now have `cost_estimated`.
 
 Files: `scripts/loop.py`, `scripts/adapters/`, `scripts/usage_records.py`,
 `extensions/known.json`,

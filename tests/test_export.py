@@ -72,7 +72,7 @@ class Export(unittest.TestCase):
         record = json.loads(lines[0])
         self.assertEqual((record["issue"], record["outcome"], record["rounds"], record["pr"]),
                          (12, "pr", 2, "https://example.test/pull/1"))
-        self.assertEqual(set(record), {"at", "time", "repo", "issue", "outcome", "rounds", "cost_usd", "minutes",
+        self.assertEqual(set(record), {"at", "time", "repo", "issue", "outcome", "rounds", "cost_usd", "cost_estimated", "minutes",
                                        "tests", "review", "pr", "pr_closed_at"})
         self.assertNotIn("/home/me", lines[0])  # no path from this machine
 

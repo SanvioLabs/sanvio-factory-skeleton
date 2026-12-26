@@ -108,6 +108,12 @@ class Load(unittest.TestCase):
         with self.assertRaisesRegex(adapters.AdapterError, r"^cost in loop\.json is 'empty'.*estimate$"):
             adapters.load("cost", "empty", None, {})
 
+    def test_an_adapter_that_cant_be_set_up_is_refused_with_the_reason(self):
+        self.adapter("board", WHOLE_TRACKER + "\n    def refuse(self, run, cfg): raise ValueError('no price for x')\n"
+                     "    Tracker.__init__ = refuse\n")
+        with self.assertRaisesRegex(adapters.AdapterError, r"^tracker in loop\.json is 'board'.*set up: no price for x"):
+            adapters.load("tracker", "board", None, {})
+
     def test_only_these_settings_are_known(self):
         with self.assertRaisesRegex(adapters.AdapterError, "tracker or code_host or cost"):
             adapters.load("wiki", "github", None, {})

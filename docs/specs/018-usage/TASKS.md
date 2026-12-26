@@ -94,10 +94,11 @@ Test first in every task.
   - Depends on: T009, T012
   - Verification: `python3 -m unittest tests.test_cli tests.test_extensions`
   - Evidence: 2026-12-25: OK, and `docs/usage.md` ships with the extension. T013 waits for the `agents` extension to merge
-- [ ] T015 An independent review of the diff, its findings fixed
+- [x] T015 An independent review of the diff, its findings fixed
   - Requirements: SEC-001 to SEC-003
   - Depends on: T014
   - Verification: the review's report
+  - Evidence: 2026-12-25: 11 findings, 1 high, 7 medium and 3 low, all fixed, each with a test but one that changed only the guide. 499 tests pass with `usage` on, and 455 without
 - [ ] T016 One small paid issue each with Claude Code and Codex in the sandbox, on Pat's yes
   - Requirements: AC-004, AC-005
   - Depends on: T015

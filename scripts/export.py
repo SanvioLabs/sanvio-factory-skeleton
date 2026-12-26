@@ -30,7 +30,7 @@ from pathlib import Path
 URL = re.compile(r"^(https://|http://(127\.0\.0\.1|localhost)(:\d+)?(/|$))")
 # The record's key, and the event's.
 FIELDS = (("at", "at"), ("time", "time"), ("repo", "repo"), ("issue", "issue"), ("outcome", "outcome"),
-          ("rounds", "round"), ("cost_usd", "cost_usd"), ("minutes", "minutes"), ("tests", "tests"),
+          ("rounds", "round"), ("cost_usd", "cost_usd"), ("cost_estimated", "cost_estimated"), ("minutes", "minutes"), ("tests", "tests"),
           ("review", "review"), ("pr", "pr"), ("pr_closed_at", "pr_closed_at"))
 
 

@@ -18,7 +18,6 @@ Standard library only, Python 3.9+.
 From Sanvio Factory Skeleton by Sanvio Labs, MIT: https://github.com/SanvioLabs/sanvio-factory-skeleton
 """
 import json
-import math
 import os
 import re
 import sys
@@ -29,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gateway import held, keep_days  # noqa: E402 (one rule for how long the factory keeps a record)
 
 VERSION = 1
+MOST = 10 ** 15
 FILE = "usage.jsonl"
 COUNTS = ("input", "cache_read", "cache_write", "output")
 MONEY = ("reported_usd", "credits")
@@ -39,8 +39,9 @@ READS = ("claude", "codex")  # the agents this file reads by itself, so silence 
 
 
 def number(value, whole=True):
-    """value when it's a count (or an amount, with whole=False) from 0 up, else None: a bool or NaN isn't one."""
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+    """value when it's a count (or an amount, with whole=False) from 0 up, else None: a bool or NaN isn't one, nor is
+    a number too big to be a session's."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= MOST:
         return None
     return int(value) if whole else value
 
@@ -62,7 +63,7 @@ def json_lines(text):
         if line.lstrip().startswith("{"):
             try:
                 found = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
                 continue
             if isinstance(found, dict):
                 yield found
@@ -123,8 +124,10 @@ def from_codex(err, home=None):
                     info = body.get("info")
                     total = info.get("total_token_usage") if isinstance(info, dict) else None
                     if isinstance(total, dict):
-                        now = {key: number(total.get(key)) or 0 for key in
+                        now = {key: number(total.get(key, 0 if key == "cache_write_input_tokens" else None)) for key in
                                ("input_tokens", "cached_input_tokens", "cache_write_input_tokens", "output_tokens")}
+                        if None in now.values():  # not the format this knows, and a 0 would be a guess
+                            return session, []
                         row = by_model.setdefault(model, dict.fromkeys(now, 0))
                         for key, value in now.items():
                             row[key] += max(0, value - last.get(key, 0))
@@ -182,7 +185,10 @@ def prune(folder, now=None):
     path = Path(folder) / FILE
     if held() or not path.is_file():
         return None
-    oldest = stamp((now or datetime.now(timezone.utc)) - timedelta(days=keep_days()))
+    try:
+        oldest = stamp((now or datetime.now(timezone.utc)) - timedelta(days=keep_days()))
+    except OverflowError:  # longer than there are dates for, so nothing is that old
+        return None
     fresh = path.with_name(FILE + ".new")
     try:
         lines = path.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
