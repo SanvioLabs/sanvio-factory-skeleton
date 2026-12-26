@@ -405,6 +405,68 @@ class Hooks(Gate):
         self.assertEqual(len(self.seen()), 1)
 
 
+class LinkedCheckout(unittest.TestCase):
+    """A run in a checkout of its own, as the loop's are, gets the main folder's hooks, run from there."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.main, self.linked = Path(tmp.name).resolve() / "main", Path(tmp.name).resolve() / "linked"
+        (self.main / "scripts").mkdir(parents=True)
+        for name in ("gateway.py", "hooks.py"):
+            (self.main / "scripts" / name).write_bytes((ROOT / "scripts" / name).read_bytes())
+        self.hook("main")
+        (self.main / ".gitignore").write_text("loop.json\n.loop/\n__pycache__/\n")
+        self.git("init", "-q")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "factory")
+        self.git("worktree", "add", "-q", "-b", "loop/issue-1", str(self.linked))
+        (self.main / "loop.json").write_text(json.dumps({"hooks": [
+            {"at": "pre:request", "for": "workflows", "run": '"{}" scripts/note.py'.format(sys.executable)}]}))
+
+    def git(self, *args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.test"] + list(args),
+                       cwd=str(self.main), check=True, capture_output=True)
+
+    def hook(self, whose, root=None):
+        ((root or self.main) / "scripts" / "note.py").write_text(
+            "import sys\nsys.stdin.read()\nopen({!r}, 'a').write({!r})\n".format(
+                str(self.main.parent / "ran"), whose + " "))
+
+    def invoke(self, root):
+        env = {key: value for key, value in os.environ.items() if not key.startswith("SANVIO_")}
+        return subprocess.run([sys.executable, str(root / "scripts" / "gateway.py"), "invoke", "report", "--caller",
+                               "workflows", "--as", "chat"], cwd=str(root), env=env, capture_output=True, text=True)
+
+    def ran(self):
+        path = self.main.parent / "ran"
+        return path.read_text().split() if path.exists() else []
+
+    def test_the_main_folders_hooks_run_though_the_checkout_has_no_loop_json(self):
+        done = self.invoke(self.linked)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertEqual(self.ran(), ["main"])
+        self.assertTrue((self.linked / ".loop" / "calls" / "report.json").exists())  # its log is still its own
+        self.assertFalse((self.main / ".loop").exists())
+
+    def test_a_loop_json_or_a_hooks_script_changed_in_the_checkout_isnt_used(self):
+        self.hook("linked", self.linked)
+        (self.linked / "loop.json").write_text(json.dumps({"hooks": [
+            {"at": "pre:request", "for": "workflows", "run": "exit 1", "on_fail": "block"}]}))
+        self.assertEqual(self.invoke(self.linked).returncode, 0)
+        self.assertEqual(self.ran(), ["main"])
+
+    def test_the_main_folder_uses_its_own(self):
+        self.assertEqual(self.invoke(self.main).returncode, 0)
+        self.assertEqual(self.ran(), ["main"])
+
+    def test_a_checkout_whose_main_folder_cant_be_found_is_refused(self):
+        (self.linked / ".git").write_text("not a link\n")
+        done = self.invoke(self.linked)
+        self.assertEqual((done.returncode, done.stderr), (1, "this checkout's main folder can't be found\n"))
+        self.assertEqual(self.ran(), [])
+
+
 class Command(unittest.TestCase):
     def run_gateway(self, folder, *args):
         env = dict(os.environ, SANVIO_GATEWAY_CALLS=str(folder))

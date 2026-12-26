@@ -289,3 +289,6 @@ Answered by Pat, 2026-12-21:
   other, and a person approves each draft. The loop saves a run's record and
   call-log line to the main checkout before it removes its own: Sanvio Factory
   #1142.
+- [x] Q11. In a checkout linked to another folder, as the loop's are, hooks come
+  from the main folder's `loop.json` and the job's manifest there, and run from
+  there (Pat, 2026-12-26; SEC-001).

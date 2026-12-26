@@ -7,6 +7,18 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-26 · The gateway uses the main folder's hooks in every checkout
+
+A run in a checkout linked with `git worktree`, as the loop's are, now gets the hooks
+in the main folder's `loop.json`, and they run from the main folder. The call log
+stays in the checkout.
+
+Files: `scripts/gateway.py`, `tests/test_gateway.py`, `README.md`.
+
+**Do:** nothing, unless you keep a `loop.json` of its own in a linked checkout: the
+gateway doesn't read that one any more. A caller that passes a job's own hooks reads
+them under `gateway.MAIN`, the main folder.
+
 ## 2026-12-26 · The container starts when GitHub changes address
 
 When GitHub refuses the container its address list, the firewall allows GitHub by

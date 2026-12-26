@@ -463,7 +463,9 @@ names (`gateway.py at <run> pre:draft`), `post:invoke` and `post:request` (at
 starts. `"on_fail": "block"` works at the `pre:` points and stops the call there,
 recorded as refused at that point. A job's own hooks, passed by its caller, run
 after the factory's and can't change one. The event holds the call's keys and
-never the caller's input. They're read once, when the call opens.
+never the caller's input. They're read once, when the call opens. In a checkout
+linked with `git worktree`, as the loop's are, they come from the main folder's
+`loop.json` and run from the main folder.
 
 ![One call through the gateway. A caller (chat, the loop, a schedule or another job) runs invoke. pre:handoff runs for a call with a parent, then pre:request for every call, then the checks (dedupe, policy, lock), then pre:invoke once the run is open, and the caller gets its run id. A block at pre:handoff, pre:request or pre:invoke, or a no from the checks, ends the call as refused, and the refusal is a line in the call log. While the job runs, during: hooks run beside it, and gateway.py at runs pre: and post: each step it names. finish runs post:invoke, writes the done or failed line to the call log, then runs post:request.](docs/gateway-hooks.png)
 

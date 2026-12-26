@@ -45,17 +45,23 @@ the checkboxes and the traceability table. Test first in every task.
   - Depends on: T005
   - Verification: `python3 -m unittest tests.test_workflows_script tests.test_workflow_runs`
   - Evidence: 2026-12-26, Sanvio Factory #1145, merged to its `staging` (`163f6cf`). Its CI passes on Linux and Windows. A run whose approval takes over 30 minutes is closed as abandoned once another run of the workflow starts, and `record --run` still takes it; T007's ticket (#1130) has the skill do that
-- [ ] T007 `run-workflow` calls the gateway first and last; `due` opens the request and passes its run id to the agent; `run_agent` judges by that run's line; a hand-off goes through `invoke`
+- [x] T007 `run-workflow` calls the gateway first and last; `due` opens the request and passes its run id to the agent; `run_agent` judges by that run's line; a hand-off goes through `invoke`
   - Requirements: REQ-011, REQ-019; AC-009
   - Depends on: T006
   - Verification: `python3 -m unittest tests.test_workflows_script tests.test_workflow_runs`
+  - Evidence: 2026-12-26, Sanvio Factory #1149, merged to its `staging` (`602e3f5`). Its CI passes on Linux and Windows. When the only reason `due` is refused is another open run, it prints `waiting` and tries the firing again (Pat, 2026-12-26)
 
 ## Phase 3: Proof
 
-- [ ] T008 In the skeleton sandbox with the workflows extension added: a chat run, a scheduled run and a hand-off, with a `post:request` hook, each leave one call-log line and one hook line
+- [x] T008 In the skeleton sandbox with the workflows extension added: a chat run, a scheduled run and a hand-off, with a `post:request` hook, each leave one call-log line and one hook line
   - Requirements: AC-010
   - Depends on: T007
   - Verification: the sandbox; evidence recorded here
+  - Evidence: 2026-12-26, in the skeleton sandbox on its branch `proof/spec-007`: this repo's `staging` at `9f131e9`, then `./factory add workflows --ref staging` (Sanvio Factory `602e3f5`), all with real Claude sessions on the example workflows. Each run left one call-log line and one `post:request` line with the same run id: chat, `supplier-terms-20261226T102049968228`; hand-off, `supplier-setup-20261226T102248739915`, its parent the first; schedule, `supplier-setup-20261226T102417783198`. All three finished `done` with the gate passed. A second `due` started nothing
+- [ ] T009 In a linked checkout, the hooks are the main folder's: `gateway.py` here, then Sanvio Factory's copy, whose `workflows.py` reads a workflow's own hooks there too
+  - Requirements: SEC-001, Q11
+  - Depends on: T007
+  - Verification: `python3 -m unittest tests.test_gateway`; Sanvio Factory's `tests.test_workflows_script`
 
 ## Requirement Traceability
 
@@ -71,7 +77,7 @@ the checkboxes and the traceability table. Test first in every task.
 | REQ-008 | T002 | PASS (`scripts/gateway.py`) |
 | REQ-009 | T002 | PASS (`scripts/gateway.py`) |
 | REQ-010 | T002 | PASS (`scripts/gateway.py`) |
-| REQ-011 | T007 | NOT STARTED |
+| REQ-011 | T007 | PASS (Sanvio Factory #1149) |
 | REQ-012 | T002 | PASS (`scripts/gateway.py`) |
 | REQ-013 | T001 | PASS (`scripts/gateway.py`) |
 | REQ-014 | T001 | PASS (`scripts/gateway.py`) |
@@ -79,14 +85,15 @@ the checkboxes and the traceability table. Test first in every task.
 | REQ-016 | T002 | PASS (`scripts/gateway.py`) |
 | REQ-017 | T002, T005 | PASS (`scripts/hooks.py`, Sanvio Factory #1119 and #1132) |
 | REQ-018 | T003 | PASS (`scripts/loop.py`) |
-| REQ-019 | T007 | NOT STARTED |
+| REQ-019 | T007 | PASS (Sanvio Factory #1149) |
 | REQ-020 | T006 | PASS (`scripts/workflows.py`, Sanvio Factory #1145) |
-| AC-001 to AC-006, AC-008 | T001, T002 | NOT STARTED |
-| AC-007 | T003 | NOT STARTED |
-| AC-009 | T006, T007 | NOT STARTED |
-| AC-010 | T008 | NOT STARTED |
-| SEC-001 to SEC-005 | T002, T007 | NOT STARTED |
+| AC-001 to AC-006, AC-008 | T001, T002 | PASS (`tests/test_gateway.py`) |
+| AC-007 | T003 | PASS (`tests/test_loop.py`) |
+| AC-009 | T006, T007 | PASS (Sanvio Factory #1145 and #1149) |
+| AC-010 | T008 | PASS (the sandbox) |
+| SEC-001 | T002, T009 | IN PROGRESS |
+| SEC-002 to SEC-005 | T002, T007 | NOT STARTED |
 
 ## Verification Evidence
 
-None yet.
+Each task's own evidence is above. SEC-001 to SEC-005 are checked in the review before the spec is complete.

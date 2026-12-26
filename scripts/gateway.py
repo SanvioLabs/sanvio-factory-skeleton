@@ -21,7 +21,9 @@ passes and which only add. They run at pre:handoff (a call with a parent), pre:r
 each step the caller names (`at` runs those), post:invoke and post:request (`finish`), and during:request and
 during:invoke beside a process the caller starts (`during`). A failing hook warns; one marked "on_fail": "block" at a
 pre: point stops the call there, recorded as refused at that point. Each gets one JSON event on stdin and never a
-caller's input. The hooks are read once, when the call opens.
+caller's input. The hooks are read once, when the call opens. In a checkout linked to another folder with `git
+worktree`, as the loop's are, loop.json is that main folder's and every hook runs from there. The call log stays the
+checkout's own.
 
 Every request that gets past the name checks leaves exactly one line in the call log, .loop/calls/<job>.jsonl:
 done, failed, refused (naming the step) or abandoned. Open requests and finished request ids are kept beside it in
@@ -48,7 +50,28 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import hooks as hook_runner  # noqa: E402 (beside this file, however this one was loaded)
 
-CONFIG = ROOT / "loop.json"
+
+def main_folder(root):
+    """The folder a linked checkout belongs to, root itself when it isn't one, or None when that can't be read."""
+    link = root / ".git"
+    try:
+        if not link.is_file():
+            return root
+        text = link.read_text(encoding="utf-8")
+        if not text.startswith("gitdir: "):
+            return None
+        own = root / text[len("gitdir: "):].strip()
+        shared = own / "commondir"
+        if not shared.exists():  # a submodule, or a git folder kept elsewhere: a main folder all the same
+            return root if own.is_dir() else None
+        common = (own / shared.read_text(encoding="utf-8").strip()).resolve()
+    except (OSError, ValueError):
+        return None
+    return common.parent if common.name == ".git" else root  # a bare repo's checkouts have no main folder
+
+
+MAIN = main_folder(ROOT)  # where the hooks come from and run
+CONFIG = (MAIN or ROOT) / "loop.json"
 CALLS = Path(os.environ.get("SANVIO_GATEWAY_CALLS") or ROOT / ".loop" / "calls")
 DOORS = ("chat", "loop", "schedule")
 TIMEOUT = 1800  # seconds a request may stay open before the next invoke of its job closes it as abandoned
@@ -208,6 +231,8 @@ def points(steps):
 
 def factory_hooks(caller, job):
     """loop.json's hooks entries for this caller or this job, each with its place in the list, or a reason."""
+    if MAIN is None:
+        return None, "this checkout's main folder can't be found"
     try:
         hooks = json.loads(CONFIG.read_text(encoding="utf-8")).get("hooks") if CONFIG.exists() else None
     except (OSError, ValueError, AttributeError):
@@ -258,7 +283,7 @@ def event(entry, at, outcome=None, fields=None):
 
 def runner(entry):
     return hook_runner.Runner(
-        entry.get("hooks"), ROOT, lambda at, subject, **told: event(subject, at, **told),
+        entry.get("hooks"), MAIN or ROOT, lambda at, subject, **told: event(subject, at, **told),
         lambda subject: CALLS / (subject["job"] + ".hooks.log"),
         lambda text, subject: print("WARN " + text, file=sys.stderr))
 
