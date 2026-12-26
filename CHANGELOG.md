@@ -7,6 +7,19 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-26 · A tracker can read one issue whole, and lists every blocked one
+
+For a page that shows what the loop is doing (SPEC-019). `Tracker.item(number)` gives
+one issue with its comments and its link, and refuses a pull request's number.
+`Tracker.blocked()` lists every blocked issue with its title, where it stopped at one.
+An adapter without `item()` works as it did. With `stop_on_block` on, the log now names
+the oldest blocked issue rather than the newest.
+
+Files: `scripts/adapters/repo/__init__.py`, `scripts/adapters/repo/github.py`,
+`tests/test_adapters.py`, `docs/specs/019-monitor/`.
+
+**Do:** nothing.
+
 ## 2026-12-26 · The gateway uses the main folder's hooks in every checkout
 
 A run in a checkout linked with `git worktree`, as the loop's are, now gets the hooks

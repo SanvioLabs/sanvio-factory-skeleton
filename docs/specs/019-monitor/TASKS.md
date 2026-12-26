@@ -17,11 +17,11 @@ Test first in every task.
   - Requirements: REQ-004, REQ-012, AC-008
   - Depends on: None
   - Verification: `python3 -m unittest tests.test_loop -k running`
-- [ ] T002 `Tracker.item(number)` with comments and a link, and `blocked()` listing every blocked issue with its title
+- [x] T002 `Tracker.item(number)` with comments and a link, and `blocked()` listing every blocked issue with its title
   - Requirements: REQ-002, REQ-006
   - Depends on: None
   - Verification: `python3 -m unittest tests.test_adapters`
-- [ ] T003 `projects` and `voice` ask `loop.running()`, and still work with a core that lacks it
+- [x] T003 `projects` and `voice` ask `loop.running()`, and still work with a core that lacks it
   - Requirements: REQ-004
   - Depends on: T001
   - Verification: `python3 tests/in_skeleton.py skeleton projects voice`

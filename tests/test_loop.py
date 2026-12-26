@@ -333,7 +333,8 @@ class TestAPass(unittest.TestCase):
 
     def test_with_stop_on_block_a_blocked_issue_stops_the_loop_taking_another(self):
         self.cfg["stop_on_block"] = True
-        (self.state / "issues.json").write_text(json.dumps([issue(11, labels=("loop-blocked",)), issue(12)]))
+        (self.state / "issues.json").write_text(json.dumps([  # newest first, as gh gives them, and the oldest is named
+            issue(14, labels=("loop-blocked",)), issue(12), issue(11, labels=("loop-blocked",))]))
         self.assertEqual(self.go(), 0)
         steps = [step_of(l) for l in self.lines()]
         self.assertNotIn("SHAPE", steps)

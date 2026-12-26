@@ -1,8 +1,8 @@
 ---
 id: SPEC-019
-status: ready
+status: in-progress
 created: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-26
 owner: Pat
 ---
 
