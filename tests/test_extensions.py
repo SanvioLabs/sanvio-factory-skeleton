@@ -464,6 +464,14 @@ class Repos(unittest.TestCase):
                                   check=True).stdout for p in out.split()}
 
 
+class LocalRecords(unittest.TestCase):
+    def test_git_ignores_the_records_an_extension_keeps(self):
+        """The workflows extension writes its run records in local-data/, and the loop commits all it finds."""
+        done = subprocess.run(["git", "check-ignore", "-q", "--no-index", "local-data/workflow-runs/terms.jsonl"],
+                              cwd=str(ext.ROOT))
+        self.assertEqual(done.returncode, 0)
+
+
 class Commands(unittest.TestCase):
     """The commands an extension brings to ./factory (SPEC-009)."""
     NOTES = {"notes": {"script": "scripts/notes.py", "help": "Take notes"}}

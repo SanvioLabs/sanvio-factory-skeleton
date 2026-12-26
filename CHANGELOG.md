@@ -12,12 +12,15 @@ someone has to act on.
 `./factory add workflows` left each example workflow's source branch blank, and
 `workflows.py show` refuses a workflow with a blank one, so none of the installed
 workflows would run. `add` now writes the branch the pack came from. For a pack you
-name with `--pack`, that's its repo's default branch.
+name with `--pack`, that's its repo's default branch. Git also ignores
+`local-data/` now, where the extension keeps each run's record. Before this, a
+commit of everything, as the loop makes, took those records with it.
 
-Files: `scripts/extensions.py`, `tests/test_extensions.py`.
+Files: `scripts/extensions.py`, `.gitignore`, `tests/test_extensions.py`.
 
 **Do:** if you added `workflows` before this, set `"ref": "main"` in the `source` of
-each `workflows/<name>/workflow.json` where it's `""`.
+each `workflows/<name>/workflow.json` where it's `""`. Run `git ls-files local-data`,
+and if it lists anything, take it out of git with `git rm -r --cached local-data`.
 
 ## 2026-12-26 · An extension can ask whether a loop is running
 
