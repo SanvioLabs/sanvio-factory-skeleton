@@ -32,23 +32,23 @@ Test first in every task.
 
 ## Phase 2: The board, to look at (extensions repo)
 
-- [ ] T005 One function puts each issue in one column: every state and step, a requeued issue, a dead loop, a merged pull request the loop hasn't seen
+- [x] T005 One function puts each issue in one column: every state and step, a requeued issue, a dead loop, a merged pull request the loop hasn't seen
   - Requirements: REQ-002, REQ-003, REQ-004, AC-001
   - Depends on: T001, T002
   - Verification: `python3 -m unittest tests.test_monitor -k column`
-- [ ] T006 `./factory monitor` serves the page on this machine only, with `voice`'s checks and their tests
+- [x] T006 `./factory monitor` serves the page on this machine only, with `voice`'s checks and their tests
   - Requirements: SEC-001, FS-003
   - Depends on: T005
   - Verification: `python3 -m unittest tests.test_monitor -k serve`
-- [ ] T007 The page: the board, a card's details from its folder, and everything shown as plain text
+- [x] T007 The page: the board, a card's details from its folder, and everything shown as plain text
   - Requirements: REQ-001, REQ-009, SEC-002, SEC-004
   - Depends on: T006
   - Verification: `python3 -m unittest tests.test_monitor -k page`
-- [ ] T008 A tracker, code host or status file that can't be read keeps the last cards and says so
+- [x] T008 A tracker, code host or status file that can't be read keeps the last cards and says so
   - Requirements: REQ-005, AC-002
   - Depends on: T007
   - Verification: `python3 -m unittest tests.test_monitor -k unread`
-- [ ] T009 Every project's loop on one page, with the repo filter
+- [x] T009 Every project's loop on one page, with the repo filter
   - Requirements: REQ-008, AC-004
   - Depends on: T007
   - Verification: `python3 -m unittest tests.test_monitor -k project`
