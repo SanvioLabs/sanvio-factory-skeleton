@@ -7,6 +7,16 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-25 · A keep-days of 0 no longer lets a request run twice
+
+With `SANVIO_KEEP_DAYS` at 0 or below, the gateway forgot each finished request at
+once, so the same request could run again. It now uses the default, 90 days. A very
+long period is kept to 100 years, where it used to stop the call with an error.
+
+Files: `scripts/gateway.py`, `tests/test_gateway.py`.
+
+**Do:** nothing. Sanvio Factory's copy of `scripts/gateway.py` takes this when it's
+next updated.
 ## 2026-12-26 · An extension can ask whether a loop is running
 
 After a power cut, `voice` and `projects` could say a loop was running when it
