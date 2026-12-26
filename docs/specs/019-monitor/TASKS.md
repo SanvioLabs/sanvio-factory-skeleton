@@ -25,7 +25,7 @@ Test first in every task.
   - Requirements: REQ-004
   - Depends on: T001
   - Verification: `python3 tests/in_skeleton.py skeleton projects voice`
-- [ ] T004 `azure-devops` gains `item()`, and titles in `blocked()`
+- [x] T004 `azure-devops` gains `item()`, and titles in `blocked()`
   - Requirements: REQ-002, REQ-006
   - Depends on: T002
   - Verification: `python3 tests/in_skeleton.py skeleton azure-devops`
@@ -55,11 +55,11 @@ Test first in every task.
 
 ## Phase 3: The buttons (extensions repo)
 
-- [ ] T010 Put an issue on the loop, and try a blocked one again: the whole text first, and no label if it changed since
+- [x] T010 Put an issue on the loop, and try a blocked one again: the whole text first, and no label if it changed since
   - Requirements: REQ-006, REQ-007, FS-001, SEC-003, AC-003
   - Depends on: T007
   - Verification: `python3 -m unittest tests.test_monitor -k label`
-- [ ] T011 Start and stop, with no Start where the page can't tell
+- [x] T011 Start and stop, with no Start where the page can't tell
   - Requirements: REQ-006, REQ-012, SEC-003
   - Depends on: T010
   - Verification: `python3 -m unittest tests.test_monitor -k loop`
