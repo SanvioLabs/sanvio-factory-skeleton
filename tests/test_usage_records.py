@@ -109,7 +109,7 @@ class AnotherAgent(Case):
                          [dict(NONE, model="m", input=1, cache_read=2, cache_write=3, output=4, credits=0.5)])
 
     def test_plain_text_is_still_counted_and_isnt_warned_about(self):
-        self.assertIsNone(usage.keep(self.tmp, ["kiro-cli"], "Plan: do it.", "", ok=True))
+        self.assertIsNone(usage.keep(self.tmp, ["kiro-cli"], "Plan: do it.", "", ok=True)[1])
         self.assertEqual([(r["agent"], r["output"], r["ok"]) for r in self.records()], [("kiro-cli", None, True)])
 
 
@@ -179,14 +179,14 @@ class Keep(Case):
         self.assertNotIn("SECRET", (self.tmp / "usage.jsonl").read_text(encoding="utf-8"))
 
     def test_keep_warns_when_claude_or_codex_gives_nothing(self):
-        self.assertIn("claude", usage.keep(self.tmp, ["claude"], "", ""))
-        self.assertIn("codex", usage.keep(self.tmp, ["codex"], "", ""))
+        self.assertIn("claude", usage.keep(self.tmp, ["claude"], "", "")[1])
+        self.assertIn("codex", usage.keep(self.tmp, ["codex"], "", "")[1])
         self.assertEqual(len(self.records()), 2)
 
     def test_keep_never_raises(self):
-        self.assertIn("couldn't write", usage.keep(self.tmp / "nowhere", ["claude"], claude(), ""))
+        self.assertIn("couldn't write", usage.keep(self.tmp / "nowhere", ["claude"], claude(), "")[1])
         with mock.patch.object(usage, "from_codex", side_effect=PermissionError):
-            self.assertIn("codex", usage.keep(self.tmp, ["codex"], "", codex_header()))
+            self.assertIn("codex", usage.keep(self.tmp, ["codex"], "", codex_header())[1])
 
     def test_keep_for_90_days_unless_held(self):
         now = datetime(2027, 3, 1, tzinfo=timezone.utc)

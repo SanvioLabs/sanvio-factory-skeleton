@@ -95,8 +95,21 @@ class Load(unittest.TestCase):
         with self.assertRaisesRegex(adapters.AdapterError, r"^tracker in loop\.json is 'board'.*no az here"):
             adapters.load("tracker", "board", None, {})
 
-    def test_only_the_two_settings_are_known(self):
-        with self.assertRaisesRegex(adapters.AdapterError, "tracker or code_host"):
+    def test_a_cost_adapter_loads_from_its_own_folder_and_needs_an_estimate(self):
+        folder = self.folder.parent / "cost"
+        folder.mkdir()
+        (folder / "table.py").write_text(textwrap.dedent("""
+            from adapters.cost import Cost
+            class Cost(Cost):
+                def estimate(self, record): return record["output"] / 100
+            """), encoding="utf-8")
+        self.assertEqual(adapters.load("cost", "table", None, {}).estimate({"output": 50}), 0.5)
+        (folder / "empty.py").write_text("from adapters.cost import Cost\nclass Cost(Cost): pass\n", encoding="utf-8")
+        with self.assertRaisesRegex(adapters.AdapterError, r"^cost in loop\.json is 'empty'.*estimate$"):
+            adapters.load("cost", "empty", None, {})
+
+    def test_only_these_settings_are_known(self):
+        with self.assertRaisesRegex(adapters.AdapterError, "tracker or code_host or cost"):
             adapters.load("wiki", "github", None, {})
 
 
@@ -284,7 +297,8 @@ class Shapes(unittest.TestCase):
         folder = ROOT / "scripts" / "adapters"
         self.assertTrue((folder / "repo" / "github.py").is_file())
         self.assertFalse((folder / "github.py").exists())
-        self.assertEqual(adapters.KINDS, {"tracker": ("repo", "Tracker"), "code_host": ("repo", "CodeHost")})
+        self.assertEqual(adapters.KINDS, {"tracker": ("repo", "Tracker"), "code_host": ("repo", "CodeHost"),
+                                          "cost": ("cost", "Cost")})
 
     def test_the_interfaces_name_every_method_the_spec_does(self):
         self.assertEqual(repo.METHODS["tracker"],

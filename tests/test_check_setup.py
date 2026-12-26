@@ -123,6 +123,16 @@ class CheckSetupTest(unittest.TestCase):
         self.assertEqual(check_setup.check_agents(self.root, lambda tool: "/bin/x", {"agent": " "})[0], "FAIL")
         self.assertEqual(check_setup.check_agents(self.root, lambda tool: "/bin/x", {"agent": 'claude "'})[0], "FAIL")
 
+    def test_a_budget_that_cant_see_codex_spend_is_a_warning(self):
+        codex = {"max_issue_cost_usd": 5, "agent": "codex exec -", "reader_agent": "claude -p"}
+        status, line, fix = check_setup.check_cost(codex)
+        self.assertEqual(status, "WARN")
+        self.assertIn("loop.json's agent, spends", line)
+        self.assertIn("./factory add usage", fix)
+        for cfg in ({}, {"max_issue_cost_usd": 5}, dict(codex, cost="usage"), dict(codex, max_issue_cost_usd=0),
+                    {"max_issue_cost_usd": 5, "agent": " "}):
+            self.assertIsNone(check_setup.check_cost(cfg), cfg)
+
     def test_on_windows_a_cmd_file_has_to_be_named_with_its_extension(self):
         """subprocess finds a bare name there only when it's an .exe, though the PATH search finds claude.cmd too."""
         with mock.patch.object(check_setup.loop, "on_windows", lambda: True):

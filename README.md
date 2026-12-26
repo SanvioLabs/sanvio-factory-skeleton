@@ -279,6 +279,8 @@ Settings go in a `loop.json` at the root. Every key is optional:
 | `worktree_dir` | `~/.sanvio-loop/<your factory's folder name>`. Where each issue's checkout goes |
 | `max_rounds` | `5` |
 | `max_issue_cost_usd` | `0` (no budget) |
+| `cost` | none. The extension that estimates what a session cost when its agent doesn't say, such as `usage` ([*Set a budget*](#set-a-budget)) |
+| `stop_on_unknown_cost` | `false`. `true`, with a budget, blocks an issue whose agent's cost can't be known |
 | `agent_timeout`, `test_timeout` | `1800` seconds each |
 | `egress_allow` | none. Hosts the container may reach besides GitHub and the agent's API ([*In a container*](#in-a-container)) |
 | `pre_commit` | `false`. `true` makes the setup check require the pre-commit hook |
@@ -489,15 +491,22 @@ Codex, set `"agent": "codex exec --sandbox workspace-write -"` and
 codex-cli 0.177.4: plan, build, tests, review and pull request. An agent's
 reply is what it prints on stdout; Codex prints its whole session on stderr,
 and the loop keeps that in `.loop/issue-N/<agent>.stderr.txt`. Codex reports
-no cost, so `max_issue_cost_usd` can't see what it spends.
+no cost, so a budget needs the `usage` extension to estimate it ([*Set a budget*](#set-a-budget)).
 
 ### Set a budget
 
 `max_issue_cost_usd` is the most one issue may spend, added
 up from what each agent reports. It's checked before each agent starts, so an
 issue can go over by one agent's spend, and then it's blocked. Claude reports
-its cost: the loop asks it for JSON output to read it. An agent that reports
-none counts as $0, and the log says so once per issue.
+its cost: the loop asks it for JSON output to read it.
+
+Codex reports none. To have the budget count it, `./factory add usage` and set
+`"cost": "usage"` in `loop.json`: the loop then estimates each session from its
+tokens, at the provider's standard API prices, and says the total is estimated.
+On a subscription that isn't a bill, but it still limits the work.
+
+A session with no cost and no estimate isn't counted, and the log says so once
+per issue. Set `"stop_on_unknown_cost": true` to block the issue instead.
 
 Label only issues you wrote or have read. A ticket is an instruction to an
 agent that runs without anyone watching. The `loop-control` skill checks one

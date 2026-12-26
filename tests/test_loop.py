@@ -1549,6 +1549,61 @@ if event["round"] == 1:
         budget = [l for l in self.lines() if step_of(l) == "BUDGET"]
         self.assertEqual(len(budget), 1)
         self.assertIn("reported no cost, so max_issue_cost_usd can't see its spend", budget[0])
+        self.assertEqual(self.status()["issues"][0]["state"], "pr")  # said, and the issue goes on
+
+    def price(self, estimate):
+        """Set loop.json's cost to an adapter with this estimate(record). test_adapters.py loads one from its file."""
+        load = loop.adapters.load
+        patch = mock.patch.object(loop.adapters, "load", lambda kind, *rest: mock.Mock(estimate=estimate)
+                                  if kind == "cost" else load(kind, *rest))
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.cfg.update(cost="table", max_issue_cost_usd=1)
+
+    def test_a_budget_counts_an_estimate_where_no_cost_was_reported(self):
+        self.price(lambda record: 0.6 if record["issue"] == 12 else None)
+        self.go()
+        self.assertEqual([step_of(l) for l in self.lines()], ["DISCOVER", "SHAPE", "BUILD", "BLOCKED"])
+        self.assertIn("spent about $1.20 this run, over max_issue_cost_usd $1.00 (estimated)", self.lines()[-1])
+        row = self.status()["issues"][0]
+        self.assertEqual((row["cost_usd"], row["cost_estimated"]), (1.2, True))
+        self.assertIn("raise max_issue_cost_usd", self.comments()[-1])
+
+    def test_a_budget_takes_what_was_reported_over_an_estimate(self):
+        (self.state / "cost").write_text("0.10")
+        self.price(lambda record: 5)
+        self.go()
+        row = self.status()["issues"][0]
+        self.assertEqual((row["state"], row["cost_usd"], row["cost_estimated"]), ("pr", 0.3, False))
+
+    def test_a_budget_goes_on_when_an_estimate_isnt_a_price(self):
+        def broken(record):
+            raise ValueError("x")
+
+        for value in (None, -1, "free", float("nan"), float("inf"), True, broken):
+            with self.subTest(value=value):
+                self.price(broken if value is broken else lambda record, value=value: value)
+                runner = loop.Loop(self.work, self.cfg)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertIsNone(runner.estimate(12, [{}]))
+
+    def test_an_unknown_cost_stops_the_issue_only_when_asked(self):
+        self.cfg.update(max_issue_cost_usd=1, stop_on_unknown_cost=True)
+        self.go()
+        self.assertEqual([step_of(l) for l in self.lines()], ["DISCOVER", "BUDGET", "SHAPE", "BLOCKED"])
+        self.assertIn("what reader_agent cost can't be known, and stop_on_unknown_cost is on", self.lines()[-1])
+        self.assertIn("set stop_on_unknown_cost to false", self.comments()[-1])
+        self.assertNotIn("raise max_issue_cost_usd", self.comments()[-1])
+
+    def test_an_unknown_cost_with_no_budget_stops_nothing(self):
+        self.cfg["stop_on_unknown_cost"] = True
+        self.go()
+        self.assertEqual(self.status()["issues"][0]["state"], "pr")
+
+    def test_a_cost_setting_with_no_extension_stops_the_loop_and_says_what_to_do(self):
+        self.cfg["cost"] = "usage"
+        self.assertEqual(self.go(), 1)
+        self.assertIn("scripts/adapters/cost/usage.py: add the extension that supplies it, or take it out", self.lines()[-1])
 
     def test_a_budget_that_isnt_a_number_stops_the_loop_before_any_agent(self):
         self.cfg["max_issue_cost_usd"] = "15"

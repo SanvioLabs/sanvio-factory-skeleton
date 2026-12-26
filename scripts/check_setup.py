@@ -24,6 +24,7 @@ import loop  # noqa: E402 (its defaults, and how it splits a command)
 import sessions  # noqa: E402
 import extensions  # noqa: E402 (its own folder, put on the path above)
 import adapters  # noqa: E402 (the tracker and code host loop.json names, SPEC-008)
+import usage_records  # noqa: E402
 import adapters.repo  # noqa: E402 (their interfaces)
 
 
@@ -41,14 +42,17 @@ def check_python():
 
 def loaded(cfg, run=None):
     """loop.json's tracker and code host, built with run, or AdapterError."""
-    return [adapters.load(kind, cfg.get(kind, "github"), run, cfg) for kind in ("tracker", "code_host")]
+    found = [adapters.load(kind, cfg.get(kind, "github"), run, cfg) for kind in ("tracker", "code_host")]
+    if cfg.get("cost"):
+        adapters.load("cost", cfg["cost"], run, cfg)
+    return found
 
 
 def check_adapters(cfg):
     try:
         loaded(cfg)
     except adapters.AdapterError as err:
-        return ("FAIL", "adapters: " + str(err), "Fix tracker or code_host in loop.json, or add the extension "
+        return ("FAIL", "adapters: " + str(err), "Fix tracker, code_host or cost in loop.json, or add the extension "
                                                   "that supplies it.")
     return ("PASS", "adapters: tracker {}, code_host {}".format(cfg.get("tracker", "github"),
                                                                  cfg.get("code_host", "github")), None)
@@ -98,6 +102,25 @@ def check_agents(root, which=shutil.which, cfg=None):
             name, " and ".join(settings), "" if len(settings) > 1 else "s") for name, settings in missing.items()),
                 "Install it and sign in, or set another command (README.md, Using Codex)")
     return ("PASS", "agents: the commands loop.json starts are installed", None)
+
+
+def check_cost(cfg):
+    """A budget that can't see what an agent spends, or None. Claude Code reports its cost, and Codex doesn't."""
+    limit = loop.cost_budget(cfg)[0]
+    if limit is None or cfg.get("cost"):
+        return None
+    silent = []
+    for setting in ("agent", "reader_agent"):
+        try:
+            name = usage_records.program(loop.split_command(cfg.get(setting, loop.DEFAULTS[setting])))
+        except (AttributeError, IndexError, ValueError, TypeError):
+            continue  # check_agents says so
+        if name == "codex" and setting not in silent:
+            silent.append(setting)
+    if not silent:
+        return None
+    return ("WARN", "budget: max_issue_cost_usd is ${:,.2f}, and it can't see what Codex, loop.json's {}, spends".format(
+        limit, " and ".join(silent)), './factory add usage, then set "cost": "usage" in loop.json')
 
 
 def check_sign_in(cfg, run=None):
@@ -341,7 +364,7 @@ def run(root=ROOT, which=shutil.which, protection=None, repo=None, sign_in=None,
         signed = (sign_in or (lambda: check_sign_in(cfg, ask)))()
         if signed is None or signed[0] == "PASS":  # signed out, the labels can't be read, and that line says why
             marked = (labels or (lambda: check_labels(cfg, ask)))()
-    results = [check_python(), check_adapters(cfg), tools, check_agents(root, which, cfg), signed,
+    results = [check_python(), check_adapters(cfg), tools, check_agents(root, which, cfg), check_cost(cfg), signed,
                (origin or (lambda: check_origin(root, base)))(), repo(), marked, check_hooks(root),
                check_entry(root), check_tests(root), check_sessions(root), check_extensions(root), protection(base)]
     results = [result for result in results if result]

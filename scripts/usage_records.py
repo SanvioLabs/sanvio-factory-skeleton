@@ -152,8 +152,8 @@ def read(cmd, out, err):
 
 def keep(folder, cmd, out, err, **where):
     """Append a line for each model a session used to folder's usage.jsonl. where is what the loop knows: repo, issue,
-    round, step, seconds, ok. Returns what to warn about, or None. It never raises for what an agent printed or a
-    file it can't write: a record is never a reason to stop the work."""
+    round, step, seconds, ok. Returns (the records, what to warn about or None). It never raises for what an agent
+    printed or a file it can't write: a record is never a reason to stop the work."""
     agent, why = program(cmd), None
     try:
         agent, session, found = read(cmd, out, err)
@@ -163,12 +163,13 @@ def keep(folder, cmd, out, err, **where):
         why = "couldn't read what {} used, so {} counts it as unknown".format(agent, FILE)
     base = {"v": VERSION, "time": stamp(datetime.now(timezone.utc)), "who": "loop", "session": session, "agent": agent}
     base.update({key: where.get(key) for key in ("repo", "issue", "round", "step", "seconds", "ok")})
+    records = [dict(base, **row) for row in found]
     try:
         with (Path(folder) / FILE).open("a", encoding="utf-8") as lines:
-            lines.write("".join(json.dumps(dict(base, **row)) + "\n" for row in found))
+            lines.write("".join(json.dumps(record) + "\n" for record in records))
     except OSError as error:
         why = "couldn't write {}: {}".format(FILE, error.strerror or type(error).__name__)
-    return why
+    return records, why
 
 
 def stamp(when):

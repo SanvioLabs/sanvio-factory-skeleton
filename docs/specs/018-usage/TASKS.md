@@ -54,14 +54,16 @@ Test first in every task.
 
 ## Phase 3: The limit (both repos)
 
-- [ ] T008 The `cost` seam, and `max_issue_cost_usd` counting an estimate where no dollars were reported
+- [x] T008 The `cost` seam, and `max_issue_cost_usd` counting an estimate where no dollars were reported
   - Requirements: REQ-006, AC-004
   - Depends on: T003, T005
   - Verification: `python3 -m unittest tests.test_loop -k budget`
-- [ ] T009 `stop_on_unknown_cost`, and the setup check's warning
+  - Evidence: 2026-12-25: seam in `adapters/cost/`, 4 loop tests and 1 adapter test OK
+- [x] T009 `stop_on_unknown_cost`, and the setup check's warning
   - Requirements: REQ-006, Q3
   - Depends on: T008
   - Verification: `python3 -m unittest tests.test_loop tests.test_check_setup -k cost`
+  - Evidence: 2026-12-25: 3 loop tests and 1 setup-check test OK. Only Codex gets the setup check's warning, since it's the one agent known to report no dollars
 
 ## Phase 4: Your own sessions (extensions repo)
 
