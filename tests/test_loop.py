@@ -1220,10 +1220,12 @@ if event["round"] == 1:
             self.assertEqual(one.run(dry_run=True), 0)
             self.assertEqual(running, [False])
             self.assertTrue(two.take_lock())
-            self.addCleanup(two.release_lock)
-            self.assertEqual(one.run(dry_run=True), 0)
+            try:
+                self.assertEqual(one.run(dry_run=True), 0)
+                self.assertTrue(loop.running(self.work / ".loop"))
+            finally:
+                two.release_lock()  # here, not in a cleanup: Windows won't delete an open file in tearDown
         self.assertEqual(running, [False, True])
-        self.assertTrue(loop.running(self.work / ".loop"))
 
     def test_the_status_says_when_the_queue_was_read_and_which_epic_a_step_is_of(self):
         (self.state / "issues.json").write_text(json.dumps([issue(12)]))
