@@ -7,6 +7,16 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-25 · Run one loop for each repo
+
+The README now says so. Two loops on one repo, on two machines, can build the same
+issue: the second one's push is refused, and it labels the issue `loop-blocked`.
+Nothing in the loop has changed.
+
+Files: `README.md`.
+
+**Do:** if two machines run a loop on the same repo, stop one of them.
+
 ## 2026-12-25 · A release no longer conflicts in the changelog
 
 Your entries, such as the one each extension adds, and a release's both go at the
