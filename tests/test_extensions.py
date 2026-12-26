@@ -447,8 +447,8 @@ class Repos(unittest.TestCase):
             self.addCleanup(patch.stop)
         self.said = []
 
-    def add(self, **kw):
-        return ext.add(self.work, "notes", repo=self.source.as_uri(), path="extensions/notes", ref="main",
+    def add(self, ref="main", **kw):
+        return ext.add(self.work, "notes", repo=self.source.as_uri(), path="extensions/notes", ref=ref,
                        allow_file=True, out=self.said.append, **kw)
 
     def merge(self, branch):
@@ -462,6 +462,14 @@ class Repos(unittest.TestCase):
         out = run_git(self.work, "ls-tree", "-r", "--name-only", "origin/main")
         return {p: subprocess.run(["git", "-C", str(self.work), "show", "origin/main:" + p], capture_output=True,
                                   check=True).stdout for p in out.split()}
+
+
+class LocalRecords(unittest.TestCase):
+    def test_git_ignores_the_records_an_extension_keeps(self):
+        """The workflows extension writes its run records in local-data/, and the loop commits all it finds."""
+        done = subprocess.run(["git", "check-ignore", "-q", "--no-index", "local-data/workflow-runs/terms.jsonl"],
+                              cwd=str(ext.ROOT))
+        self.assertEqual(done.returncode, 0)
 
 
 class Commands(unittest.TestCase):
@@ -642,6 +650,28 @@ class Packs(Repos):
         self.assertEqual(item["source"]["path"], "examples/workflows/intake")
         self.assertEqual(len(item["source"]["commit"]), 40)
         self.assertEqual(files["workflows/intake/README.md"], b"# Intake\n")
+
+    def pack_refs(self):
+        """The branch each recorded pack, then each installed item, says it came from."""
+        files = self.main_files()
+        entry = ext.read_manifest(files["factory.json"].decode())["extensions"]["notes"]
+        return ([pack["source"]["ref"] for pack in entry["packs"]],
+                json.loads(files["workflows/intake/workflow.json"].decode())["source"]["ref"])
+
+    def test_the_default_pack_names_the_branch_its_extension_came_from(self):
+        """A blank one made workflows.py refuse every workflow the workflows extension installed (2026-12-26)."""
+        run_git(self.source, "checkout", "-q", "-b", "next")
+        self.add(ref="next")
+        self.merge("extension/add-notes")
+        self.assertEqual(self.pack_refs(), (["next"], "next"))
+
+    def test_a_pack_given_with_no_branch_names_its_repos_default_one(self):
+        other = Path(self.tmp.name) / "other"
+        run_git(Path(self.tmp.name), "clone", "-q", str(self.source), str(other))
+        run_git(other, "checkout", "-q", "-b", "trunk")
+        self.add(pack=other.as_uri() + "//examples/workflows")
+        self.merge("extension/add-notes")
+        self.assertEqual(self.pack_refs(), (["trunk"], "trunk"))
 
     def test_a_file_an_item_names_lands_where_its_path_points_from_the_copy(self):
         self.add()

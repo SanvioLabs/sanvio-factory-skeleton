@@ -7,6 +7,21 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-26 · The example workflows an extension installs can run
+
+`./factory add workflows` left each example workflow's source branch blank, and
+`workflows.py show` refuses a workflow with a blank one, so none of the installed
+workflows would run. `add` now writes the branch the pack came from. For a pack you
+name with `--pack`, that's its repo's default branch. Git also ignores
+`local-data/` now, where the extension keeps each run's record. Before this, a
+commit of everything, as the loop makes, took those records with it.
+
+Files: `scripts/extensions.py`, `.gitignore`, `tests/test_extensions.py`.
+
+**Do:** if you added `workflows` before this, set `"ref": "main"` in the `source` of
+each `workflows/<name>/workflow.json` where it's `""`. Run `git ls-files local-data`,
+and if it lists anything, take it out of git with `git rm -r --cached local-data`.
+
 ## 2026-12-26 · An extension can ask whether a loop is running
 
 After a power cut, `voice` and `projects` could say a loop was running when it

@@ -478,6 +478,16 @@ def resolve(repo, ref, allow_file=None):
     return shas[0]
 
 
+def default_branch(repo, allow_file=None):
+    """The name of the branch repo's HEAD points at, for a source given with none. The repo is checked first."""
+    check_source({"repo": repo, "commit": "0" * 40}, allow_file=allow_file)
+    code, out = git("ls-remote", "--symref", "--", repo, "HEAD")
+    found = re.search(r"(?m)^ref: refs/heads/(\S+)\tHEAD$", out) if code == 0 else None
+    if not found:
+        raise Refused("couldn't find the default branch of {}: {}".format(repo, out.strip()[:200]))
+    return found.group(1)
+
+
 class Source:
     """A source repo's files at one commit, fetched into a bare repo with no working tree, so no checkout
     happens and no hook, filter or driver, the source's or the person's own, ever runs (SEC-002). Files are read
@@ -830,10 +840,13 @@ def add(root, name, repo=None, path=None, ref=None, pack=None, dry_run=False, al
                 pack_repo, pack_path = split_pack(wanted)
                 wanted = {"repo": pack_repo, "path": pack_path}
             pack_source = {"repo": wanted["repo"], "path": wanted.get("path", ""), "ref": wanted.get("ref", "")}
+            # Each item records its branch, which its own update reads, so it's never left blank.
             if pack_source["repo"] == source["repo"] and not pack:
+                pack_source["ref"] = source.get("ref") or default_branch(source["repo"], allow_file)
                 pack_source["commit"] = source["commit"]
                 pack_fetched = fetched
             else:
+                pack_source["ref"] = pack_source["ref"] or default_branch(pack_source["repo"], allow_file)
                 pack_source["commit"] = resolve(pack_source["repo"], pack_source["ref"], allow_file)
                 os.mkdir(os.path.join(tmp, "pack"))
                 pack_fetched = Source(pack_source, os.path.join(tmp, "pack"), allow_file=allow_file)
