@@ -321,14 +321,15 @@ def invoke(caller, job, door, request=None, parent=None, policy=None, timeout=TI
             write_state(job, state)
         step = "pre:invoke"
         why = run_hooks(entry, step)
-        if why:
-            stop(entry, step, why)
+        check_hook_result(entry, step, why)
         return run
     except (Refused, Failed):
         raise
     except Exception:
         with locked(job):
             state = read_state(job)
+            if step == "pre:invoke":
+                require_open(state, entry, step)
             if state["open"].pop(run, None) is not None:
                 write_state(job, state)
             record(entry, "failed", now, step)
@@ -355,12 +356,21 @@ def refuse(state, entry, now, step, why):
     raise Refused(why)
 
 
-def stop(entry, step, why):
-    """A hook that may block failed at step: the open request is closed as refused there, and Refused raised."""
+def require_open(state, entry, step):
+    """Another caller may have closed this request while the hooks ran outside the job lock."""
+    current = state["open"].get(entry["run"])
+    if current is None or current["request"] != entry["request"]:
+        raise Refused("{} was closed while its {} hooks ran".format(entry["run"], step)) from None
+
+
+def check_hook_result(entry, step, why):
+    """Only a still-open request can start or be closed as refused by a hook."""
     with locked(entry["job"]):
         state = read_state(entry["job"])
-        state["open"].pop(entry["run"], None)
-        refuse(state, entry, clock(), step, "{} stopped: {}".format(entry["run"], why))
+        require_open(state, entry, step)
+        if why:
+            del state["open"][entry["run"]]
+            refuse(state, entry, clock(), step, "{} stopped: {}".format(entry["run"], why))
 
 
 def open_entry(run):
@@ -386,7 +396,7 @@ def at(run, point, fields=None):
             point, run, ", ".join(entry.get("steps", [])) or "none"))
     why = run_hooks(entry, point, fields=fields)
     if why:
-        stop(entry, point, why)
+        check_hook_result(entry, point, why)
 
 
 @contextmanager
