@@ -11,12 +11,15 @@ someone has to act on.
 
 A run in a checkout linked with `git worktree`, as the loop's are, now gets the hooks
 in the main folder's `loop.json`, and they run from the main folder. The call log
-stays in the checkout.
+stays in the checkout. A checkout whose main folder can't be found, such as one of
+a bare repo, is refused. A hook's warning no longer shows its command, and a refusal
+always names the run.
 
 Files: `scripts/gateway.py`, `tests/test_gateway.py`, `README.md`.
 
 **Do:** nothing, unless you keep a `loop.json` of its own in a linked checkout: the
-gateway doesn't read that one any more. A caller that passes a job's own hooks reads
+gateway doesn't read that one any more. With a bare repo, make your calls from an
+ordinary clone. A caller that passes a job's own hooks reads
 them under `gateway.MAIN`, the main folder.
 
 ## 2026-12-26 · The container starts when GitHub changes address
