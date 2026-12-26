@@ -7,6 +7,19 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-26 · An extension can ask whether a loop is running
+
+After a power cut, `voice` and `projects` could say a loop was running when it
+wasn't: each read the process number in `.loop/lock`, which another program can have
+by then. The core now answers. `loop.running(folder)` gives yes, no, or `None` when
+it can't tell, as with a loop in a container. `.loop/lock.guard` holds the machine's
+name beside the process number, which is how it knows. The file stays on your machine.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** nothing here. For the fix itself, run `./factory update voice` and
+`./factory update projects` once you have this version.
+
 ## 2026-12-25 · An edit a reviewer or a hook stages is thrown away too
 
 The loop throws away what the reviewer, the tests or a hook change in the checkout.
