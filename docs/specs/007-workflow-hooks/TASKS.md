@@ -2,7 +2,7 @@
 spec: SPEC-007
 status: ready
 created: 2026-12-21
-updated: 2026-12-21
+updated: 2026-12-25
 ---
 
 # Tasks: SPEC-007
@@ -35,10 +35,11 @@ the checkboxes and the traceability table. Test first in every task.
 
 ## Phase 2: The first caller (Sanvio Factory, on its loop)
 
-- [ ] T005 A hash-pinned copy of `scripts/gateway.py` and its tests, as #1117 did for `hooks.py`
+- [x] T005 A hash-pinned copy of `scripts/gateway.py` and its tests, as #1117 did for `hooks.py`
   - Requirements: REQ-017
   - Depends on: T004 released to `main`, Sanvio Factory #1119 merged
   - Verification: `python3 -m unittest tests.test_gateway`
+  - Evidence: 2026-12-25, Sanvio Factory #1132, merged to its `staging`. The copy is byte for byte the file at `95af83f`, which `main` still has, and its tests differ only by the hash test. `staging` here has a newer `gateway.py` (#130), so the copy and its hash are updated after the next release
 - [ ] T006 `workflows.py invoke`/`at`/`finish` call the gateway with `refusal()` as policy and `draft`, `gate`, `review`, `approve` as steps; `workflow_runs.py record --run`; refusal without the gateway
   - Requirements: REQ-002, REQ-007, REQ-020; AC-009
   - Depends on: T005
@@ -75,7 +76,7 @@ the checkboxes and the traceability table. Test first in every task.
 | REQ-014 | T001 | PASS (`scripts/gateway.py`) |
 | REQ-015 | T003, T004 | PASS (`scripts/loop.py`) |
 | REQ-016 | T002 | PASS (`scripts/gateway.py`) |
-| REQ-017 | T002, T005 | NOT STARTED |
+| REQ-017 | T002, T005 | PASS (`scripts/hooks.py`, Sanvio Factory #1119 and #1132) |
 | REQ-018 | T003 | PASS (`scripts/loop.py`) |
 | REQ-019 | T007 | NOT STARTED |
 | REQ-020 | T006 | NOT STARTED |
