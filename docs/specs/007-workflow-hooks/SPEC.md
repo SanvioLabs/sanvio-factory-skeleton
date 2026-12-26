@@ -2,7 +2,7 @@
 id: SPEC-007
 status: in-progress
 created: 2026-12-21
-updated: 2026-12-21
+updated: 2026-12-25
 owner: Pat
 ---
 
@@ -197,7 +197,7 @@ approved copy and nothing an agent wrote.
 | REQ-003 | Ubiquitous | `invoke` shall record who or what asked: the OS user for `chat`, the request id for `loop` and `schedule`, the parent run for a hand-off. It adds no check on who may ask beyond what each door already has. |
 | REQ-004 | Ubiquitous | Each request shall carry a request id: given by the caller for `loop` (the repo, issue and round), `schedule` (the job, trigger and time it fired) and a hand-off (the parent run and the next job), and new for each `chat` call. `loop` and `schedule` without one are refused. |
 | REQ-005 | Unwanted | If a request with the same id is open or finished, then `invoke` shall refuse it, naming the run that has it. A refused id is not finished, so a retry can run. |
-| REQ-006 | Unwanted | If another run of the same job is open and younger than its timeout, then `invoke` shall refuse, from every door. An older one is closed first, recorded as `abandoned`. |
+| REQ-006 | Unwanted | If another run of the same job is open and younger than its timeout, then `invoke` shall refuse, from every door. An older one is closed first, recorded as `abandoned`. This holds within one checkout: the call log and the lock are kept in it, so a loop run, which works in a checkout of its own, can overlap a run in the main one (Q10). |
 | REQ-007 | Ubiquitous | Every request that reaches `invoke` with a readable job shall leave exactly one call-log line, with its outcome: `refused`, `failed`, `abandoned`, or `done`. A caller's own record, such as `workflow_runs.py`'s, is written by the caller in `finish`, after the call-log line. |
 | REQ-008 | Event-Driven | When a call reaches a point in the table, the gateway shall run that point's hooks through `scripts/hooks.py` (SPEC-006): one at a time, in order, from the factory's root, the event on stdin, with SPEC-006's timeout and `on_fail`. |
 | REQ-009 | Unwanted | If a gateway entry names a point outside the table and the caller's steps, or a `during` hook anywhere but `request` and `invoke`, then `invoke` shall refuse and name the entry. |
@@ -284,3 +284,8 @@ Answered by Pat, 2026-12-21:
 - [x] Q8. The gateway's hooks sit in the same `hooks` list in `loop.json`,
   each marked with `"for"`; the loop ignores them (REQ-018).
 - [x] Q9. The call log and open requests live in `.loop/calls/` (REQ-014).
+- [x] Q10. A loop run may overlap another run of the same job (Pat,
+  2026-12-25). Each drafts in its own checkout, so neither can overwrite the
+  other, and a person approves each draft. The loop saves a run's record and
+  call-log line to the main checkout before it removes its own: Sanvio Factory
+  #1142.

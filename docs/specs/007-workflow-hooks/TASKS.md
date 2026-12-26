@@ -2,7 +2,7 @@
 spec: SPEC-007
 status: ready
 created: 2026-12-21
-updated: 2026-12-21
+updated: 2026-12-26
 ---
 
 # Tasks: SPEC-007
@@ -35,14 +35,16 @@ the checkboxes and the traceability table. Test first in every task.
 
 ## Phase 2: The first caller (Sanvio Factory, on its loop)
 
-- [ ] T005 A hash-pinned copy of `scripts/gateway.py` and its tests, as #1117 did for `hooks.py`
+- [x] T005 A hash-pinned copy of `scripts/gateway.py` and its tests, as #1117 did for `hooks.py`
   - Requirements: REQ-017
   - Depends on: T004 released to `main`, Sanvio Factory #1119 merged
   - Verification: `python3 -m unittest tests.test_gateway`
-- [ ] T006 `workflows.py invoke`/`at`/`finish` call the gateway with `refusal()` as policy and `draft`, `gate`, `review`, `approve` as steps; `workflow_runs.py record --run`; refusal without the gateway
+  - Evidence: 2026-12-25, Sanvio Factory #1132, merged to its `staging`. The copy is byte for byte the file at `95af83f`, which `main` still has, and its tests differ only by the hash test. `staging` here has a newer `gateway.py` (#130), so the copy and its hash are updated after the next release
+- [x] T006 `workflows.py invoke`/`at`/`finish` call the gateway with `refusal()` as policy and `draft`, `gate`, `review`, `approve` as steps; `workflow_runs.py record --run`; refusal without the gateway
   - Requirements: REQ-002, REQ-007, REQ-020; AC-009
   - Depends on: T005
   - Verification: `python3 -m unittest tests.test_workflows_script tests.test_workflow_runs`
+  - Evidence: 2026-12-26, Sanvio Factory #1145, merged to its `staging` (`163f6cf`). Its CI passes on Linux and Windows. A run whose approval takes over 30 minutes is closed as abandoned once another run of the workflow starts, and `record --run` still takes it; T007's ticket (#1130) has the skill do that
 - [ ] T007 `run-workflow` calls the gateway first and last; `due` opens the request and passes its run id to the agent; `run_agent` judges by that run's line; a hand-off goes through `invoke`
   - Requirements: REQ-011, REQ-019; AC-009
   - Depends on: T006
@@ -60,12 +62,12 @@ the checkboxes and the traceability table. Test first in every task.
 | ID | Task | Status |
 |---|---|---|
 | REQ-001 | T001, T004 | PASS (`scripts/gateway.py`) |
-| REQ-002 | T001, T006 | NOT STARTED |
+| REQ-002 | T001, T006 | PASS (`scripts/gateway.py`; `scripts/workflows.py`, Sanvio Factory #1145) |
 | REQ-003 | T001 | PASS (`scripts/gateway.py`) |
 | REQ-004 | T001 | PASS (`scripts/gateway.py`) |
 | REQ-005 | T001 | PASS (`scripts/gateway.py`) |
 | REQ-006 | T001 | PASS (`scripts/gateway.py`) |
-| REQ-007 | T001, T006 | NOT STARTED |
+| REQ-007 | T001, T006 | PASS (`scripts/gateway.py`; `scripts/workflow_runs.py`, Sanvio Factory #1145) |
 | REQ-008 | T002 | PASS (`scripts/gateway.py`) |
 | REQ-009 | T002 | PASS (`scripts/gateway.py`) |
 | REQ-010 | T002 | PASS (`scripts/gateway.py`) |
@@ -75,10 +77,10 @@ the checkboxes and the traceability table. Test first in every task.
 | REQ-014 | T001 | PASS (`scripts/gateway.py`) |
 | REQ-015 | T003, T004 | PASS (`scripts/loop.py`) |
 | REQ-016 | T002 | PASS (`scripts/gateway.py`) |
-| REQ-017 | T002, T005 | NOT STARTED |
+| REQ-017 | T002, T005 | PASS (`scripts/hooks.py`, Sanvio Factory #1119 and #1132) |
 | REQ-018 | T003 | PASS (`scripts/loop.py`) |
 | REQ-019 | T007 | NOT STARTED |
-| REQ-020 | T006 | NOT STARTED |
+| REQ-020 | T006 | PASS (`scripts/workflows.py`, Sanvio Factory #1145) |
 | AC-001 to AC-006, AC-008 | T001, T002 | NOT STARTED |
 | AC-007 | T003 | NOT STARTED |
 | AC-009 | T006, T007 | NOT STARTED |
