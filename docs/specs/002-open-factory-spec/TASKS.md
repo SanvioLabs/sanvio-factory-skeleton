@@ -99,6 +99,10 @@ The tests live in the extensions repo and run inside a skeleton:
     11. The export wrote two kinds of key it couldn't read back, and took `python3 -m` for a model
     12. Uncommitted changes were exported unsaid
 
+    The same reviewer replayed all 12 on the fixed code: 11 held, and the seventh had a way round it. It found 7
+    smaller problems, 2 of them medium: a disguised spelling of `.gitattributes` got through, and Windows line endings
+    made an import too slow. All 7 are fixed, each with a test
+
 ## Final Verification
 
 - [ ] Acceptance criteria pass
