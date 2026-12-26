@@ -89,6 +89,7 @@ DEFAULTS = {
 
 VERDICT = re.compile(r"^\s*VERDICT:\s*(PASS|FIX)\s*$", re.I | re.M)
 OUTPUT_CAP = 100_000
+STATE_WAITS = (5, 30)  # seconds before each new try at reading the issue's state, once its work has passed
 # Where a hook can go: before, beside or after each of these, and post:pr, once a pull request is merged or closed.
 HOOK_STEPS = ("loop", "discover", "issue", "shape", "build", "validate", "scale")
 HOOK_POINTS = [when + ":" + step for step in HOOK_STEPS for when in ("pre", "during", "post")] + ["post:pr"]
@@ -436,15 +437,18 @@ def pr_comment(url, rounds, tested=True):
 FIX_TICKET = "fix the ticket (usually the Done means)"
 FIX_BUDGET = "raise max_issue_cost_usd in loop.json, or split the issue so one run spends less"
 FIX_MACHINE = "fix what stopped it on the machine that ran it (its log is {where}/loop.log)"
+FIX_TRACKER = "restore tracker access and confirm the issue is still open"
 
 
-def block_comment(number, why, rounds, cfg, fix=FIX_TICKET, where=".loop"):
+def block_comment(number, why, rounds, cfg, fix=FIX_TICKET, where=".loop", advice=None):
     """Why it stopped and how to put it back. The reason is the loop's own words, never agent output."""
     took = " after {} round{}".format(rounds, "" if rounds == 1 else "s") if rounds else ""
+    if advice is None:
+        advice = "To try again, {}, then take {} off and put {} back".format(
+            fix.format(where=where), cfg["blocked_label"], cfg["ready_label"])
     return ("The loop stopped on this issue{took}: {why}. The plan, test output and review are in "
-            "{where}/issue-{n}/ on the machine that ran it. To try again, {fix}, then take {blocked} off and put "
-            "{ready} back.").format(took=took, why=why, n=number, fix=fix.format(where=where), where=where,
-                                    blocked=cfg["blocked_label"], ready=cfg["ready_label"])
+            "{where}/issue-{n}/ on the machine that ran it. {advice}.").format(
+        took=took, why=why, n=number, where=where, advice=advice)
 
 
 class Loop:
@@ -722,10 +726,17 @@ class Loop:
                 self.once("-", "WAIT", why + ", and stop_on_block is on, so no other issue is taken until it's "
                                         "unblocked")
                 return None
+        failed_lookups = set()
         for issue in waiting:
             if only is None or issue["number"] == only:
-                work = self.epic_step(issue, dry_run=dry_run)
-                if work is not None:
+                try:
+                    work = self.epic_step(issue, dry_run=dry_run)
+                except adapters.AdapterError as err:
+                    self.once(issue["number"], "ERROR", str(err))
+                    failed_lookups.add(issue["number"])
+                    continue
+                # A later epic may name the same issue as its first open child.
+                if work is not None and work["number"] not in failed_lookups:
                     return work
         return None
 
@@ -750,13 +761,10 @@ class Loop:
     def epic_step(self, issue, dry_run=False):
         """The issue to work for a ready issue: itself, or, for an epic, its first open sub-issue, in the epic's
         order. None while that one is blocked, someone else's or has a pull request open, and once every one is
-        closed, when a real run takes the epic's ready label off."""
+        closed, when a real run takes the epic's ready label off. A failed lookup goes to discover() to hold this
+        issue."""
         number = issue["number"]
-        try:
-            subs = self.tracker.children(number)
-        except adapters.AdapterError as err:
-            self.once(number, "ERROR", str(err))
-            subs = []  # as with none: the issue is worked as itself
+        subs = self.tracker.children(number)
         if not subs:
             # Publishing may have succeeded even if removing the ready label failed.
             try:
@@ -853,18 +861,28 @@ class Loop:
             self.log("ERROR", "could not comment on the issue: " + (err.why or str(err)), number)
 
     def relabel(self, number, add=(), remove=()):
-        """Change the item's markers. A failure is logged, not fatal, as a comment's is."""
+        """Change the item's markers. Log a failure and return whether the tracker confirmed the change."""
         try:
             self.tracker.mark(number, add=add, remove=remove)
         except adapters.AdapterError as err:
             self.log("ERROR", str(err), number)
+            return False
+        return True
 
-    def block(self, number, why, rounds=None, fix=FIX_TICKET):
-        """Take the issue off the queue: drop the ready label first, then mark it blocked."""
-        self.relabel(number, add=[self.cfg["blocked_label"]], remove=[self.cfg["ready_label"]])
+    def block(self, number, why, rounds=None, fix=FIX_TICKET, stop_if_unmarked=False):
+        """Take the issue off the queue. Return true if polling must stop to avoid rebuilding it."""
+        blocked, ready = self.cfg["blocked_label"], self.cfg["ready_label"]
+        marked = self.relabel(number, add=[blocked], remove=[ready])
         self.log("BLOCKED", why, number)
-        self.comment(number, block_comment(number, why, rounds, self.cfg, fix, self.where()))
-        self.mark(number, state="blocked", note=why)
+        stop = stop_if_unmarked and not marked
+        advice = None
+        if stop:
+            advice = ("The tracker could not confirm the label changes, so polling stopped. To retry, {}, "
+                      "check that {} is off and {} is on, then restart the loop").format(fix, blocked, ready)
+            self.log("ERROR", advice, number)
+        self.comment(number, block_comment(number, why, rounds, self.cfg, fix, self.where(), advice=advice))
+        self.mark(number, state="blocked", note=why + ". " + advice if stop else why)
+        return stop
 
     def lesson(self, number, rounds, problems, passed):
         """Append an entry in the shape the learn skill reads: what went wrong, what should have happened."""
@@ -877,12 +895,13 @@ class Loop:
             handle.write(entry)
 
     def process(self, issue):
-        """Work one issue, with its hooks around it. post:issue runs once it has ended, not when it was stopped."""
+        """Finish the issue's hooks before returning any request to stop polling."""
         number = issue["number"]
         with self.during("issue", number):
-            self.work(issue)
+            stop = self.work(issue)
         if self.row(number)["state"] in ENDED:
             self.hooks("post:issue", number)
+        return stop
 
     def work(self, issue):
         number = issue["number"]
@@ -1021,14 +1040,21 @@ class Loop:
         if self.halt(number, "before its pull request"):
             return
         self.mark(number, step="SCALE")
-        try:
-            state = self.tracker.state(number)
-        except adapters.AdapterError as err:
-            self.log("ERROR", str(err), number)
-            state = "open"  # unknown: the pull request is opened, as before
+        for wait in STATE_WAITS + (None,):  # the work is done and paid for, so a brief failure shouldn't lose it
+            try:
+                state = self.tracker.state(number)
+                break
+            except adapters.AdapterError as err:
+                self.log("ERROR", str(err), number)
+                state = None
+            if wait is not None:
+                time.sleep(wait)
+        if state == "closed":
+            self.mark(number, state="skipped", note="issue is closed")
+            return self.log("SCALE", "skipped: issue is closed, no pull request opened", number)
         if state != "open":
-            self.mark(number, state="skipped", note="issue is {}".format(state))
-            return self.log("SCALE", "skipped: issue is {}, no pull request opened".format(state), number)
+            return self.block(number, "the final check could not confirm the issue was open, so nothing was pushed",
+                              rounds=rounds, fix=FIX_TRACKER, stop_if_unmarked=True)
         why = self.hooks("pre:scale", number)
         if why:
             return self.block(number, why, rounds=rounds, fix=FIX_MACHINE)
@@ -1326,7 +1352,8 @@ class Loop:
             idle = False
             if self.stopped():
                 break  # asked for while it looked, so the issue isn't started
-            self.process(issue)
+            if self.process(issue):
+                return 1
             if once:
                 break
         if self.stopped():

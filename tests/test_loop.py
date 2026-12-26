@@ -201,6 +201,9 @@ elif args[:2] == ["pr", "list"]:
     heads = open(path).read().split() if os.path.exists(path) else []
     print("https://example.test/pull/2" if head in heads else "")
 elif args[:2] == ["issue", "view"]:
+    if os.path.exists(os.path.join(state, "issue-view-fails")):
+        print("HTTP 503: tracker unavailable", file=sys.stderr)
+        sys.exit(1)
     path = os.path.join(state, "issue-state")
     print(open(path).read().strip() if os.path.exists(path) else "OPEN")
 elif args[:2] == ["pr", "create"]:
@@ -254,6 +257,9 @@ class TestAPass(unittest.TestCase):
         agent = '"{}" "{}"'.format(sys.executable, bin_dir / "agent")
         self.cfg = dict(loop.DEFAULTS, agent=agent, reader_agent=agent, test_command=exists_command("feature.txt"),
                         max_rounds=2, poll_seconds=0, worktree_dir=str(tmp / "trees"))
+        waits = mock.patch.object(loop, "STATE_WAITS", (0, 0))
+        waits.start()
+        self.addCleanup(waits.stop)
         (self.state / "issues.json").write_text(json.dumps([issue(12)]))
         (self.state / "verdict").write_text("PASS")
         os.environ["LOOP_TEST_STATE"] = str(self.state)
@@ -378,6 +384,48 @@ class TestAPass(unittest.TestCase):
         (self.state / "sub-12.json").write_text(json.dumps([self.sub(21, labels=("loop-blocked",))]))
         self.go()
         self.assertTrue(any(l.startswith("pr create") and "loop/issue-13" in l for l in self.calls()), self.calls())
+
+    def go_with_failed_sub_issue_lookup(self, **kwargs):
+        (self.state / "issues.json").write_text(json.dumps([issue(12), issue(13)]))
+        (self.state / "sub-12.json").write_text("{}")
+        self.assertEqual(self.go(**kwargs), 0)
+        self.assertTrue(any("ERROR #12" in l and "gh's answer wasn't a list" in l for l in self.lines()), self.lines())
+        self.assertFalse(self.branches())
+        self.assertFalse(any(c.startswith(("issue edit 12", "issue comment 12")) for c in self.calls()))
+
+    def test_preview_skips_an_issue_when_its_sub_issue_lookup_fails(self):
+        self.go_with_failed_sub_issue_lookup(dry_run=True)
+        picks = [l for l in self.lines() if "would pick" in l]
+        self.assertEqual(len(picks), 1)
+        self.assertIn("#13 DISCOVER", picks[0])
+
+    def test_failed_sub_issue_lookup_lets_the_next_ready_issue_go(self):
+        self.go_with_failed_sub_issue_lookup()
+        self.assertTrue(any(c.startswith("pr create") and "loop/issue-13" in c for c in self.calls()), self.calls())
+
+    def test_a_failed_lookup_also_holds_the_issue_as_an_epics_first_child(self):
+        (self.state / "issues.json").write_text(json.dumps([issue(12), issue(13), issue(14)]))
+        (self.state / "sub-12.json").write_text("{}")
+        (self.state / "sub-13.json").write_text(json.dumps([self.sub(12, labels=("loop-ready",)), self.sub(15)]))
+        with self.subTest(run="preview"):
+            self.assertEqual(self.go(dry_run=True), 0)
+            self.assertIn("#14 DISCOVER would pick", self.lines()[-1])
+        with self.subTest(run="normal"):
+            self.assertEqual(self.go(), 0)
+            self.assertEqual(self.status()["issues"][0]["number"], 14)
+            self.assertFalse(self.branches())
+            self.assertFalse(any(c.startswith(("issue edit 12", "issue comment 12")) for c in self.calls()))
+
+    def test_targeted_issue_waits_until_its_sub_issue_lookup_succeeds(self):
+        (self.state / "record-prompts").touch()
+        self.go_with_failed_sub_issue_lookup(only=12)
+        self.assertFalse(any(c.startswith(("issue edit", "issue comment", "pr create")) for c in self.calls()))
+        self.assertFalse(git(self.work, "branch", "--list", "loop/*").stdout)
+        self.assertFalse((self.state / "prompts").exists())
+
+        (self.state / "sub-12.json").write_text("[]")
+        self.assertEqual(self.go(only=12), 0)
+        self.assertTrue(any(c.startswith("pr create") and "loop/issue-12" in c for c in self.calls()), self.calls())
 
     def test_an_epic_with_every_sub_issue_closed_loses_its_label_and_says_so(self):
         (self.state / "issues.json").write_text(json.dumps([issue(12, title="The epic")]))
@@ -827,7 +875,8 @@ if event["round"] == 1:
         self.assertFalse((self.work / ".loop" / "lessons.md").exists())
         self.assertFalse((self.work / ".loop" / "lock").exists())
         remote = git(self.work, "ls-remote", "origin", "loop/issue-12").stdout
-        self.assertIn("refs/heads/loop/issue-12", remote)
+        tested = git(self.work, "rev-parse", "loop/issue-12").stdout.strip()
+        self.assertEqual(remote.split(), [tested, "refs/heads/loop/issue-12"])
 
     def test_switched_issue_checkout_is_left_alone_even_after_an_interruption(self):
         runner = loop.Loop(self.work, self.cfg)
@@ -973,6 +1022,80 @@ if event["round"] == 1:
         self.assertIn("**What went wrong:**", lesson)
         self.assertIn("feature.txt is wrong.", lesson)
         self.assertIn("**What should have happened:** unknown", lesson)
+
+    def test_a_failed_final_issue_check_keeps_the_tested_change_local(self):
+        (self.state / "issue-view-fails").touch()
+        self.assertEqual(self.go(), 0)
+        row = self.status()["issues"][0]
+        self.assertEqual((row["state"], row["step"], row["tests"], row["review"]), ("blocked", "SCALE", "passed", "PASS"))
+        self.assertIn("final check could not confirm the issue was open", row["note"])
+        log = "\n".join(self.lines())
+        self.assertIn("HTTP 503", log)
+        self.assertIn("BLOCKED " + row["note"], log)
+        self.assertEqual(git(self.work, "show", "loop/issue-12:feature.txt").stdout, "done")
+        tree = Path(self.cfg["worktree_dir"]) / "issue-12"
+        self.assertEqual((tree / "feature.txt").read_text(), "done")
+        self.assertEqual(git(self.work, "ls-remote", "origin", "loop/issue-12").stdout, "")
+        self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
+        comment = self.comments()[0]
+        self.assertIn("restore tracker access and confirm the issue is still open", comment)
+        self.assertIn("take loop-blocked off and put loop-ready back", comment)
+
+    def test_a_brief_failure_of_the_final_check_doesnt_lose_the_work(self):
+        errors = [loop.adapters.AdapterError("HTTP 503"), loop.adapters.AdapterError("HTTP 503"), "open"]
+        with mock.patch.object(github.Tracker, "state", side_effect=errors) as state:
+            self.go()
+        self.assertEqual(state.call_count, 3)
+        self.assertEqual(self.status()["issues"][0]["state"], "pr")
+
+    def test_a_failed_final_check_stops_polling_if_the_tracker_cant_block_the_issue(self):
+        (self.state / "issue-view-fails").touch()
+        (self.state / "comment-fails").touch()
+        runner = loop.Loop(self.work, self.cfg)
+        # The tracker can still list the issue as ready. Fail fast if the loop polls it again.
+        polls = [[github.as_item(issue(12))], AssertionError("polled again after failing to block")]
+        with mock.patch.object(runner.tracker, "ready", side_effect=polls), \
+                mock.patch.object(runner.tracker, "mark", side_effect=loop.adapters.AdapterError("labels unavailable")), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(runner.run(), 1)
+        row = self.status()["issues"][0]
+        self.assertEqual((row["state"], row["step"]), ("blocked", "SCALE"))
+        self.assertFalse(self.status()["running"])
+        self.assertEqual([step_of(line) for line in self.lines()].count("BUILD"), 1)
+        for text in ("final check", "could not confirm the label changes", "restore tracker access",
+                     "loop-blocked", "loop-ready", "restart the loop"):
+            self.assertIn(text, row["note"])
+            self.assertIn(text, "\n".join(self.lines()))
+        self.assertFalse((runner.dir / "STOP").exists())
+        self.assertEqual(git(self.work, "ls-remote", "origin", "loop/issue-12").stdout, "")
+        self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
+
+        (self.state / "issue-view-fails").unlink()
+        (self.state / "comment-fails").unlink()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(runner.run(once=True), 0)
+        self.assertEqual(self.status()["issues"][0]["state"], "pr")
+
+    def test_a_failed_final_check_reports_how_to_restart_when_only_comments_work(self):
+        (self.state / "issue-view-fails").touch()
+        with mock.patch.object(github.Tracker, "mark", side_effect=loop.adapters.AdapterError("labels unavailable")):
+            self.assertEqual(self.go(), 1)
+        comment, = self.comments()
+        advice = ("The tracker could not confirm the label changes, so polling stopped. To retry, "
+                  "restore tracker access and confirm the issue is still open, check that loop-blocked is off "
+                  "and loop-ready is on, then restart the loop")
+        self.assertIn(advice, comment)
+        self.assertIn(advice, self.status()["issues"][0]["note"])
+        self.assertIn(advice, "\n".join(self.lines()))
+        self.assertEqual(comment.count("restore tracker access"), 1)
+        self.assertNotIn("take loop-blocked off and put loop-ready back", comment)
+
+    def test_an_unrecognized_issue_state_blocks_publication(self):
+        (self.state / "issue-state").write_text("UNKNOWN")
+        self.go()
+        self.assertEqual(self.status()["issues"][0]["state"], "blocked")
+        self.assertEqual(git(self.work, "ls-remote", "origin", "loop/issue-12").stdout, "")
+        self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
 
     def test_a_change_for_an_issue_closed_meanwhile_opens_no_pull_request(self):
         (self.state / "issue-state").write_text("CLOSED")
