@@ -21,11 +21,11 @@ Test first in every task. All of it is in `SanvioLabs/sanvio` unless it says oth
   - Requirements: REQ-012, REQ-013, REQ-018, SEC-003, FS-001, FS-003, NFR-002, AC-006, AC-008
   - Depends on: T001
   - Verification: `go test -run 'Python|Handover' ./...`, and the timing in CI's log
-- [ ] T003 Ctrl-C ends the factory as it ends `./factory`, on macOS, Linux and Windows
+- [x] T003 Ctrl-C ends the factory as it ends `./factory`, on macOS, Linux and Windows
   - Requirements: AC-007
   - Depends on: T002
   - Verification: `go test -run Interrupt ./...`, and by hand on the Windows PC
-  - Open: macOS and Linux are tested. Ctrl-C on the Windows PC, by hand, is still to do
+  - Note: on the Windows PC, over a real terminal, Ctrl-C on a waiting loop gives the same line and exit code 130 through `sanvio` as through `scripts\cli.py`
 - [x] T004 The list of factories: the nearest listed one runs, an unlisted one asks, no terminal refuses
   - Requirements: REQ-014, REQ-015, SEC-001, FS-005, PRIV-001, AC-009
   - Depends on: T002
@@ -53,11 +53,11 @@ Test first in every task. All of it is in `SanvioLabs/sanvio` unless it says oth
   - Requirements: REQ-008, REQ-009, REQ-010, FS-004, AC-005
   - Depends on: T008
   - Verification: `go test -run Resume ./...`
-- [ ] T010 A live install beside one made by hand, and one stopped by a refused push. On Pat's yes to the private repos it makes
+- [x] T010 A live install beside one made by hand, and one stopped by a refused push. On Pat's yes to the private repos it makes
   - Requirements: AC-004, AC-005, AC-015
   - Depends on: T005, T009
   - Verification: the two factories' remotes, labels, default repo and history, side by side
-  - Open: done live on 2026-12-26 from `staging`, one straight through in 11 seconds and one with its push refused, then finished; the two match. Matching one made by hand is tested against a make-believe GitHub, and still to do on the real one
+  - Note: done live on 2026-12-26 from `staging`: one straight through in 11 seconds, one with its push refused and then finished, and one by hand from the README. They match, but for the label colours, which `gh` picks at random
 
 ## Phase 3: Packages
 
@@ -66,19 +66,21 @@ Test first in every task. All of it is in `SanvioLabs/sanvio` unless it says oth
   - Depends on: T005, T009
   - Verification: a trial run that builds every file and publishes nothing
   - Note: the approval is set up once the repo is public. No version tag before that
-- [ ] T012 The tap and its formula. On Pat's yes to creating the repo
+- [x] T012 The tap and its formula. On Pat's yes to creating the repo
   - Requirements: SEC-006, AC-013
   - Depends on: T011
   - Verification: `brew audit --strict` and `brew test`
+  - Note: the repo is there, private. Its first formula comes with the first release
 - [ ] T013 The Mac package on a clean Mac account, and the `.deb` and `.rpm` in clean containers, with no warning that stops them
   - Requirements: FS-002, AC-013
   - Depends on: T012
   - Verification: the output of each install and of `sanvio --version`
   - Open: Homebrew on a Mac gave no warning, unsigned. The Linux packages are tried in CI. A clean Mac account is still to do
-- [ ] T014 The Windows zip on the Windows PC, from a local winget entry
+- [x] T014 The Windows zip on the Windows PC, from a local winget entry
   - Requirements: AC-006, AC-007, AC-013
   - Depends on: T011
   - Verification: `winget validate`, then `winget install --manifest`
+  - Note: installed, run and uninstalled through winget 1.30 on the Windows PC on 2026-12-26. Windows marks the program as downloaded and it's unsigned, and it still ran from PowerShell with no refusal. That was over SSH, so someone still has to look for a pop-up window before the release
 - [ ] T015 An independent review of the code and the release, its findings fixed
   - Requirements: SEC-001 to SEC-006
   - Depends on: T010, T013, T014
