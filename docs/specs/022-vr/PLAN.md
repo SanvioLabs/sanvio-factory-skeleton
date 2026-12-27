@@ -58,7 +58,8 @@ it, and subclasses its `Handler` and `Server`. It adds:
 
 - **`layout(state)`**: a pure function from `monitor`'s state to where each column and
   card stands on a curved wall, in metres and degrees. Same state, same answer. A
-  card keeps its order within a column as long as its number does, so cards don't
+  card keeps its order within a column as long as its number does, except *Needs you*,
+  which is in order of wait, longest first, then by number. So cards don't
   shuffle when one moves. The wall is 2.6 m away. Column `i` of `monitor.COLUMNS` is at
   `(i - 4) * 21 + 8` degrees, which puts *Needs you* at 8. Heights are to a card's
   middle: full card `n` at `2.1 - 0.27 * n`, and tile row `r` at `0.82 - 0.095 * r`,
@@ -144,8 +145,8 @@ it's comfortable. Those are AC-006, AC-007 and AC-009, done by a person.
 
 ## How the factory builds it
 
-A factory loop takes T002 to T007, with T012 between T005 and T006, one issue each,
-labelled by Pat after reading each one. Three steps aren't the loop's:
+A factory loop takes T013, then T002 to T007 with T012 between T005 and T006, one
+issue each, labelled by Pat after reading each one. Three steps aren't the loop's:
 
 - **T001, copying three.js.** The builder can't run commands, and shouldn't type a
   library out. A person fetches the release from npm, checks it against npm's
@@ -160,6 +161,7 @@ The loop's issues are filed once `monitor` (this repo's #146, the extensions rep
 ## Rollout Plan
 
 1. After the January 19 cut, `monitor` merges.
-2. T001 by hand, then T002 to T007 and T012 through the loop.
+2. T001 by hand, then T013, T002 to T007 and T012 through the loop. T014 follows
+   `monitor`'s Trends.
 3. Review, the desktop check and the headset check.
 4. Ships as `2027.03`, beside `monitor`'s Trends.

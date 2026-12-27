@@ -96,7 +96,8 @@ as a flat 3D view with the mouse, and in a WebXR emulator.
 | Point at a card | A panel with its details from `monitor`, one part at a time, as plain text: *About* (its words from the board, the issue, and its links as text), then a tab for each file `monitor` gives, such as the plan, test output and review. Long text turns by the page. *Close* shuts it |
 | Right of the wall | *Right now*: the issue being worked on, its step out of plan, build, and test and review, the round, how long and cost, and the end of its last finished tests. Pointing at it opens that issue's tests. With more than one loop working it shows one at a time, says how many, and has a *Next* button |
 | Under *Right now* | *Open monitor's page*: leaves the room and shows the flat page in the headset's browser. *Back* returns to the room's page, where *Enter the room* is |
-| Further right | Trends, as `monitor` shows them, once `monitor` has them |
+| *Needs you* | The longest wait first, whether it's blocked or a pull request to review, with the wait in large words: *Waiting 3 days*. One whose wait isn't known goes last |
+| Further right | Trends, once `monitor` has them: its four figures as charts, with the day its history starts and how many issues they rest on. That's a long turn from a chair, so *Trends in front*, under *Right now*, brings them forward, and puts them back |
 | Above the wall | Whether a loop is running, as `monitor` says it, and when the board last read cleanly |
 
 Controllers and hands both point. A card that moves column slides there over a
@@ -121,10 +122,11 @@ words are drawn onto a canvas, so text from an issue can never become markup.
 
 ## Affected Areas
 
-In the extensions repo, a new `extensions/vr/`. `monitor` doesn't change: `vr` builds
-on its server and handler, and `monitor`'s `Host` check already accepts
-`localhost:<port>`. In this repo, `extensions/known.json` and the README's Extensions
-section.
+In the extensions repo, a new `extensions/vr/`. `monitor` changes in one way: a card
+in *Needs you* also gives its wait as a number of minutes, beside the words it gives
+now. `vr` builds on its server and handler, and `monitor`'s `Host` check already
+accepts `localhost:<port>`. In this repo, `extensions/known.json` and the README's
+Extensions section.
 
 ## Requirements
 
@@ -145,12 +147,14 @@ section.
 | REQ-013 | State-Driven | While a loop is working on an issue, the room shall show that issue's step, round, time, cost when reported, and last finished tests, without anything being opened. Tests from an earlier run shall not be shown there. |
 | REQ-014 | Event-Driven | When a person chooses *Open monitor's page*, the room shall end the headset view and open `monitor`'s page from the same server, with no key in the address. Going back shall reach the room's page with nothing to paste. |
 | REQ-015 | Unwanted | If something on that page asks for a change, then the server shall refuse it and say to run `./factory monitor`. |
+| REQ-016 | Ubiquitous | *Needs you* shall show the longest wait first, from the time `monitor` gives, and say each full card's wait in words. |
+| REQ-017 | Event-Driven | When `monitor` has Trends, the room shall show the same figures from the same data, to the right or in front as the person chooses, and show no figure `monitor` leaves out. |
 
 ## Acceptance Criteria
 
 | ID | Covers | Check | Method |
 |---|---|---|---|
-| AC-001 | REQ-001, REQ-003 | `monitor`'s saved boards for every column give the expected places, twice the same; a card that moves keeps its slot order; columns of 45, 46 and 100 lose no issue from the count | unit tests |
+| AC-001 | REQ-001, REQ-003 | `monitor`'s saved boards for every column give the expected places, twice the same; a card that moves keeps its slot order; *Needs you* is in order of wait, ties and unknown waits included; columns of 45, 46 and 100 lose no issue from the count | unit tests |
 | AC-002 | REQ-005, REQ-006 | A dead loop, a lock nobody can vouch for, and a board that fails then reads again | unit tests |
 | AC-003 | REQ-007, SEC-002 | The room's page carries no request that writes, and the server refuses one from it | unit tests |
 | AC-004 | REQ-008, REQ-009 | A stand-in `adb` with no headset, one, and two; the reverse is removed on stop and on Ctrl-C | unit tests |
@@ -159,7 +163,8 @@ section.
 | AC-007 | REQ-005, REQ-006, REQ-012 | The same issue followed in a desktop browser and in a WebXR emulator, then the made-up boards and failures T010 lists | live, a person |
 
 | AC-008 | REQ-015, REQ-014 | Every request that writes, on `monitor`'s paths and on `vr`'s, gets the refusal in words and changes nothing; the room opens only the fixed address `/`, without the key | unit tests |
-| AC-009 | REQ-004, REQ-013, REQ-014 | In a Quest 2, seated: read *Right now* and a card's tests without leaning in, go to `monitor`'s page and back into the room, and see the same issue and step on both. In a desktop browser: no loop, two loops, no tests yet, and tests from an earlier run | live, a person |
+| AC-009 | REQ-004, REQ-013, REQ-014, REQ-016, REQ-017 | In a Quest 2, seated: read the charts' smallest labels, and read *Right now* and a card's tests without leaning in, go to `monitor`'s page and back into the room, and see the same issue and step on both. In a desktop browser: no loop, two loops, no tests yet, and tests from an earlier run | live, a person |
+| AC-010 | REQ-017 | `monitor`'s made-up history gives the charts its own totals; an empty history, and four issues, show the words and no figure | unit tests |
 
 The loop builds and proves everything up to AC-006. Its checks run Python and
 can't see inside a headset, so AC-006, AC-007 and AC-009 are done by a person.
@@ -223,6 +228,8 @@ Answered by Pat, 2026-12-27:
 - [x] It's for a Meta Quest on USB first, so the server stays on this machine.
 - [x] It draws with a copied, pinned three.js, not raw WebGL.
 - [x] A factory loop builds it, after `monitor`'s board.
+- [x] *Needs you* is in order of how long each has waited, all on the wall at one distance.
+  Standing the longest ones nearer was tried in the headset, and looked like odd steps.
 - [x] It has both ways to watch the loop: a panel of what it's doing right now, and
   `monitor`'s own page a button away.
 - [x] Q1. The live check is on a Quest 2, the headset there is to test on and the slowest of

@@ -31,9 +31,13 @@ repo's #146 and the extensions repo's #45, after the January 19 cut.
 `python3 tests/in_skeleton.py skeleton monitor vr` does. Run a task's own command in
 that `skeleton` folder afterwards.
 
-- [ ] T002 `layout(state)` places each column and card on a curved wall: the same for the same state, *Needs you* nearest the middle, a card's order kept as cards move, five full cards a column with the rest as tiles, 44 and a counting tile in a column of more than 45, and 100 cards fitting, spread out or in one column
-  - Requirements: REQ-001, REQ-003, AC-001
-  - Depends on: T001
+- [ ] T013 In `monitor`: a card in *Needs you* gives `waited`, the whole minutes behind its *waiting for you* words, or null when it has none. Nothing on `monitor`'s page changes
+  - Requirements: REQ-016
+  - Depends on: `monitor` on `staging`
+  - Verification: `python3 -m unittest tests.test_monitor`
+- [ ] T002 `layout(state)` places each column and card on a curved wall: the same for the same state, *Needs you* nearest the middle, a card's order kept as cards move, *Needs you* in order of wait, five full cards a column with the rest as tiles, 44 and a counting tile in a column of more than 45, and 100 cards fitting, spread out or in one column
+  - Requirements: REQ-001, REQ-003, REQ-016, AC-001
+  - Depends on: T001, T013
   - Verification: `python3 -m unittest tests.test_vr -k layout`
 - [ ] T003 `./factory vr` serves `/vr`, the copied library and `/api/layout` through `monitor`'s server: its key, its `Host` check, no write of any kind, and a refusal to start when either library file's hash is wrong
   - Requirements: REQ-007, SEC-001, SEC-003, AC-003, AC-005
@@ -55,6 +59,10 @@ that `skeleton` folder afterwards.
   - Requirements: REQ-005, REQ-006, AC-002
   - Depends on: T012
   - Verification: `python3 -m unittest tests.test_vr -k unread`
+- [ ] T014 Trends in the room: `monitor`'s figures as four charts, to the right or in front, with the day the history starts and the number of issues
+  - Requirements: REQ-017, AC-010
+  - Depends on: T012, SPEC-019's Trends (its T019)
+  - Verification: `python3 -m unittest tests.test_vr -k trends`
 - [ ] T007 The guide, `extension.json`'s rows and setup steps, and the changelog
   - Requirements: Goals 1 to 3
   - Depends on: T004, T006
