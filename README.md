@@ -634,6 +634,9 @@ since is yours: `update` and `remove` leave it and say so, and `remove
 didn't place, and it's refused while another extension needs this one. The
 loop never reads `factory.json` and works the same with no extensions on.
 
+When something an extension or its pack brings has `hooks` of its own, the pull
+request lists each one, since a hook is a command that runs as you.
+
 An extension can bring a command of its own, such as `./factory voice`. It
 works once the extension's pull request is merged, and `./factory` then lists it.
 

@@ -464,6 +464,36 @@ class Repos(unittest.TestCase):
                                   check=True).stdout for p in out.split()}
 
 
+    def test_the_pull_request_shows_every_hook_a_pack_brings(self):
+        """A hook is a command that runs as you, so nobody merges one without being shown it (SPEC-007 SEC-002)."""
+        path = self.source / "examples/workflows/intake/workflow.json"
+        item = json.loads(path.read_text(encoding="utf-8"))
+        item["hooks"] = [{"at": "pre:request", "run": "echo `whoami`\n## Not a heading"}, "odd"]
+        path.write_text(json.dumps(item), encoding="utf-8")
+        run_git(self.source, "commit", "-qam", "Hooks")
+        body = self.body_of_add()
+        self.assertIn("**Hooks, commands that run here as you:**\n"
+                      '- `workflows/intake/workflow.json`: ``{"at": "pre:request", "run": '
+                      '"echo `whoami`\\n## Not a heading"}``\n'
+                      '- `workflows/intake/workflow.json`: `"odd"`\n', body)
+        self.assertNotIn("\n## Not a heading", body)
+
+    def test_a_pack_with_no_hooks_says_nothing_of_them(self):
+        self.assertNotIn("Hooks", self.body_of_add())
+
+    def body_of_add(self):
+        """What add's pull request says."""
+        said = []
+        real = ext.pr_body
+
+        def spy(*args):
+            said.append(real(*args))
+            return said[-1]
+        with mock.patch.object(ext, "pr_body", spy):
+            self.add()
+        return said[-1]
+
+
 class LocalRecords(unittest.TestCase):
     def test_git_ignores_the_records_an_extension_keeps(self):
         """The workflows extension writes its run records in local-data/, and the loop commits all it finds."""

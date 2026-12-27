@@ -766,6 +766,25 @@ def land(root, op, name, make_plan, describe, dry_run=False, out=print):
             git("worktree", "remove", "--force", str(where), cwd=root)
 
 
+def hook_lines(writes):
+    """A line for each hook in the JSON files a plan writes. It's a command from someone else's repo, so it's shown
+    whole, as JSON on one line, in a code span longer than any run of backticks in it."""
+    lines = []
+    for path, data in sorted(writes.items()):
+        if not path.endswith(".json"):
+            continue
+        try:
+            found = json.loads(data.decode("utf-8") if isinstance(data, bytes) else data)
+        except ValueError:
+            continue
+        hooks = found.get("hooks") if isinstance(found, dict) else None
+        for hook in hooks if isinstance(hooks, list) else [hooks] if hooks else []:
+            shown = json.dumps(hook)
+            ticks = "`" * (1 + max([len(run) for run in re.findall("`+", shown)] or [0]))
+            lines.append("- `{}`: {}{}{}".format(path, ticks, shown, ticks))
+    return lines
+
+
 def pr_body(op, name, plan, source=None, moved_from=None):
     lines = []
     if source is not None:
@@ -780,6 +799,9 @@ def pr_body(op, name, plan, source=None, moved_from=None):
                          ("Leaves, since the extension didn't place it", plan.left)):
         if paths:
             lines += ["**{}:**".format(label)] + ["- `{}`".format(p) for p in paths] + [""]
+    hooks = hook_lines(plan.writes)
+    if hooks:
+        lines += ["**Hooks, commands that run here as you:**"] + hooks + [""]
     commands = plan.manifest["extensions"].get(name, {}).get("commands", {})
     if commands:
         lines += ["**Commands:**"] + ["- `./factory {}`: {} (`{}`)".format(c, w["help"], w["script"])

@@ -21,6 +21,19 @@ Files: `scripts/loop.py`, `tests/test_loop.py`.
 
 **Do:** nothing.
 
+## 2026-12-27 · An extension's pull request lists the hooks it brings
+
+A workflow from a pack can carry `hooks` of its own, and each one is a command that
+runs as you. The pull request `./factory add` or `update` opens now lists every hook
+in the files it writes, whole. Before, it said nothing of them.
+
+**In short:** Before you merge an extension, its pull request shows you every hook it would run.
+
+Files: `scripts/extensions.py`, `tests/test_extensions.py`, `README.md`.
+
+**Do:** nothing. To check the workflows you already have, look for `hooks` in each
+`workflow.json`.
+
 ## 2026-12-26 · On Windows, Ctrl-C stops a working agent
 
 Ctrl-C did nothing on Windows until the agent, test run or hook the loop was waiting
