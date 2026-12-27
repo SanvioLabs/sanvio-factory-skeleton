@@ -1,0 +1,104 @@
+---
+spec: SPEC-021
+status: ready
+created: 2026-12-26
+updated: 2026-12-26
+---
+
+# Tasks: SPEC-021
+
+Execution state for this spec. A fresh session resumes from the checkboxes. Each
+task: the spec IDs it serves, what it depends on, and the command that proves it.
+Test first in every task. All of it is in `SanvioLabs/sanvio` unless it says otherwise.
+
+## Phase 1: Handing over
+
+- [ ] T001 The repo, private, with CI on Linux, macOS and Windows and `main` protected. On Pat's yes to creating it
+  - Requirements: Q3, Q4, NFR-001
+  - Depends on: None
+  - Verification: `go vet ./... && go test ./...` passes in CI on all three
+- [ ] T002 Find the machine's Python, and start a factory's `cli.py` with everything passed through
+  - Requirements: REQ-012, REQ-013, REQ-018, SEC-003, FS-001, FS-003, NFR-002, AC-006, AC-008
+  - Depends on: T001
+  - Verification: `go test -run 'Python|Handover' ./...`, and the timing in CI's log
+- [ ] T003 Ctrl-C ends the factory as it ends `./factory`, on macOS, Linux and Windows
+  - Requirements: AC-007
+  - Depends on: T002
+  - Verification: `go test -run Interrupt ./...`, and by hand on the Windows PC
+- [ ] T004 The list of factories: the nearest listed one runs, an unlisted one asks, no terminal refuses
+  - Requirements: REQ-014, REQ-015, SEC-001, FS-005, PRIV-001, AC-009
+  - Depends on: T002
+  - Verification: `go test -run Factories ./...`
+- [ ] T005 No factory, one from before 2027.01, help, the version, and no network for any of them
+  - Requirements: REQ-016, REQ-017, REQ-019, AC-010
+  - Depends on: T004
+  - Verification: `go test -run 'Missing|Help|Offline' ./...`
+
+## Phase 2: Installing
+
+- [ ] T006 The checks, all reported together with their fixes, and nothing changed
+  - Requirements: REQ-001, REQ-010, REQ-021, REQ-022, SEC-002, SEC-004, AC-001
+  - Depends on: T001
+  - Verification: `go test -run Checks ./...`
+- [ ] T007 The questions, the options, the plan, and what happens with no terminal
+  - Requirements: REQ-002, REQ-004, REQ-011, AC-002, AC-014
+  - Depends on: T006
+  - Verification: `go test -run Plan ./...`
+- [ ] T008 The steps, `loop.json` included, ending in `check` and what to do next
+  - Requirements: REQ-003, REQ-005, REQ-006, REQ-007, AC-003, AC-016
+  - Depends on: T007
+  - Verification: `go test -run Steps ./...`
+- [ ] T009 Stopping at any step, and picking up from there
+  - Requirements: REQ-008, REQ-009, REQ-010, FS-004, AC-005
+  - Depends on: T008
+  - Verification: `go test -run Resume ./...`
+- [ ] T010 A live install beside one made by hand, and one stopped by a refused push. On Pat's yes to the private repos it makes
+  - Requirements: AC-004, AC-005, AC-015
+  - Depends on: T005, T009
+  - Verification: the two factories' remotes, labels, default repo and history, side by side
+
+## Phase 3: Packages
+
+- [ ] T011 `release.yml`: every system's build, the `.deb` and `.rpm`, checksums and the signed record, held for approval
+  - Requirements: SEC-005, NFR-001
+  - Depends on: T005, T009
+  - Verification: a trial run that builds every file and publishes nothing
+- [ ] T012 The tap and its formula. On Pat's yes to creating the repo
+  - Requirements: SEC-006, AC-013
+  - Depends on: T011
+  - Verification: `brew audit --strict` and `brew test`
+- [ ] T013 The Mac package on a clean Mac account, and the `.deb` and `.rpm` in clean containers, with no warning that stops them
+  - Requirements: FS-002, AC-013
+  - Depends on: T012
+  - Verification: the output of each install and of `sanvio --version`
+- [ ] T014 The Windows zip on the Windows PC, from a local winget entry
+  - Requirements: AC-006, AC-007, AC-013
+  - Depends on: T011
+  - Verification: `winget validate`, then `winget install --manifest`
+- [ ] T015 An independent review of the code and the release, its findings fixed
+  - Requirements: SEC-001 to SEC-006
+  - Depends on: T010, T013, T014
+  - Verification: the review's report
+
+## Phase 4: Out, on or after January 26, 2027
+
+- [ ] T016 The repo and the tap made public, and the first release. On Pat's yes, once 2027.01 is out
+  - Requirements: AC-013, NFR-003
+  - Depends on: T015
+  - Verification: each command in the spec's table, on a clean machine
+- [ ] T017 The winget entry sent to Microsoft. On Pat's yes
+  - Requirements: AC-013
+  - Depends on: T016
+  - Verification: `winget install SanvioLabs.sanvio` on the Windows PC
+- [ ] T018 The website's `/factory` shows it, for each system that works
+  - Requirements: US-001
+  - Depends on: T016
+  - Verification: the live page
+- [ ] T019 This repo: `README.md`, `INSTALL.md`, `docs/start-here.md` and the changelog, for `2027.02`
+  - Requirements: REQ-020, AC-012, AC-015
+  - Depends on: T016
+  - Verification: Claude Code and Codex each follow `INSTALL.md` and ask before `--yes`
+- [ ] T020 One person on a Mac and one on Windows who haven't seen the factory, from the one line to a passing check
+  - Requirements: Goal 1, AC-011
+  - Depends on: T017, T018
+  - Verification: what each did, and where they stopped
