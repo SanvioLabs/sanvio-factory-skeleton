@@ -18,24 +18,6 @@ news. README.md, *Support*, says where to ask, and how to hear about each versio
 by email or in your own Slack.
 
 Files: `README.md`.
-## 2026-12-27 · Show the same publication day on both releases pages
-
-An optional docs build step uses GitHub's publication timestamp in UTC for
-each release, even on hosts in different time zones.
-
-Files: .github/release_dates.py, tests/test_release.py and docs/README.md.
-
-**Do:** Docs maintainers can enable the release dates step in docs/README.md.
-
-## 2026-12-27 · Put the stable security notice above the release preview
-
-A docs maintainer can show the 2026.12.4 advisory ahead of Coming next
-without moving the preview links or changing stable-only pages.
-
-Files: `.github/release_notice.py`, `docs/README.md` and `tests/test_release.py`.
-
-**Do:** Docs maintainers can enable the optional post-build step in docs/README.md.
-
 ## 2026-12-27 · Explain what the issue budget can count
 
 Setup warns when a positive budget includes a direct Codex command. Codex
