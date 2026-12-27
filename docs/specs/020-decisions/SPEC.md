@@ -182,7 +182,7 @@ The core needs no change.
 | REQ-012 | Unwanted | If a chosen model isn't cleared for the project, then no model shall be asked, and the reply shall say why. |
 | REQ-013 | Unwanted | If a model fails, is slow or gives no readable pick, then the others' picks shall still be shown, with why that one has none. |
 | REQ-014 | Ubiquitous | `score` shall give each model's result beside always taking the recommendation, under REQ-005's rule for too few. |
-| REQ-015 | Event-Driven | When a person runs `page`, a page shall open with every choice, how much is stored, how many of each choice's closest earlier ones went the same way, and `score`'s figures. |
+| REQ-015 | Event-Driven | When a person runs `page`, a page shall open with every choice in pages, how much is stored, how many of each choice's closest earlier ones went the same way, histograms of that and of when the choices were made, and `score`'s figures. |
 | REQ-009 | Event-Driven | When a line is added, lines older than the set number of days shall be dropped. |
 
 ## Acceptance Criteria
