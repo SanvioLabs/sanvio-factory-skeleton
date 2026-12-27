@@ -74,8 +74,14 @@ Test first in every task. All of it is in the extensions repo until T010.
   - Depends on: T009
   - Verification: the review's report
   - Done 2026-12-27: one review for security and one for correctness, both NOT-READY. The findings are fixed in the extensions repo's pull request, each with a test where one could be written. A second review, of the fixes alone, was NOT-READY too, and its findings are fixed the same way. Nobody else has reviewed that second set
-- [ ] T012 One live session: a recommendation close to three past choices carries the line, and the line is right. On Pat's yes to the cost
+- [x] T015 The page: `./factory decisions page`
+  - Requirements: REQ-015, SEC-007, AC-010
+  - Depends on: T009
+  - Verification: `python3 tests/in_skeleton.py skeleton decisions`, and the page used in a browser
+  - Done 2026-12-26. Nobody else has reviewed it yet
+- [x] T012 One live session: a recommendation close to three past choices carries the line, and the line is right. On Pat's yes to the cost
   - Requirements: Goal 2, AC-006
   - Depends on: T011
   - Verification: the record beside what the agent said
-  - Partly done 2026-12-26: in one session the agent checked every question by itself, and each line it wrote was right, but only one past choice was close. Three are still to be shown. The session found that answers were filed under the factory while lookups named the project, now fixed
+  - First session, 2026-12-26: in one session the agent checked every question by itself, and each line it wrote was right, but only one past choice was close. The session found that answers were filed under the factory while lookups named the project, now fixed
+  - Done 2026-12-26: a second session had three close past choices. The line said two of the three fit, which matched the lookup
