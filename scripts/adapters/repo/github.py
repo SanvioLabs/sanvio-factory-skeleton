@@ -18,6 +18,15 @@ class GitHubSide:
     TOOLS = ("gh",)
     SIGN_IN = "gh auth login"
 
+    def signed_in(self):
+        """gh's exit code alone: 4 is its own code for signed out. Its output is never read or said, and rate_limit
+        answers any token that works, a GitHub App's among them."""
+        code, _ = self.run(GH + ["api", "rate_limit", "--silent"])
+        if code == 0:
+            return True
+        return "gh is signed out" if code == 4 else ("couldn't use gh's sign-in: it has expired or was refused, or "
+                                                     "GitHub can't be reached from here")
+
     def gh(self, action, *args):
         """gh's output for args, or AdapterError naming action. gh writes an API error's JSON to stdout, so the
         exit code decides."""
@@ -39,10 +48,32 @@ def as_item(issue, state="open"):
                          [person["login"] for person in issue.get("assignees") or []], issue.get("state") or state)
 
 
+def valid_child(issue):
+    """Can the loop tell which child this is and whether it may work it?"""
+    if not isinstance(issue, dict) or type(issue.get("number")) is not int or issue["number"] <= 0:
+        return False
+    state = str(issue.get("state")).lower()
+    if state not in ("open", "closed"):
+        return False
+    for field, key in (("labels", "name"), ("assignees", "login")):
+        entries = issue.get(field, [] if state == "closed" else None)
+        if not isinstance(entries, list) or not all(
+                isinstance(entry, dict) and isinstance(entry.get(key), str) for entry in entries):
+            return False
+    return True
+
+
 class Tracker(GitHubSide, repo.Tracker):
     """GitHub Issues: labels are the markers, sub-issues an epic's children."""
 
     has_fields = False  # GitHub issues have no custom fields, so loop.json's "fields" is refused with this tracker
+    NEW_MARKER = "gh label create {}"
+
+    def markers(self):
+        found = self.json("list the labels", "label", "list", "--limit", str(LIMIT), "--json", "name")
+        if not isinstance(found, list):
+            raise AdapterError("list the labels", self.NAME, "gh's answer wasn't a list")
+        return [label["name"] for label in found]
 
     def me(self):
         return self.gh("read who is signed in", "api", "user", "-q", ".login").strip()
@@ -61,10 +92,18 @@ class Tracker(GitHubSide, repo.Tracker):
         return self.listed("list blocked issues", self.cfg["blocked_label"], 1, "number")
 
     def children(self, number):
-        found = self.json("read #{}'s sub-issues".format(number),
-                          "api", "repos/{owner}/{repo}/issues/" + str(number) + "/sub_issues?per_page=100")
+        action = "read #{}'s sub-issues".format(number)
+        try:
+            found = self.json(action, "api", "repos/{owner}/{repo}/issues/" + str(number) + "/sub_issues?per_page=100")
+        except AdapterError as err:
+            # A GitHub Enterprise Server from before sub-issues has none to list. The status can be cut off the end.
+            if '"message":"Not Found"' in err.why or "(HTTP 404)" in err.why:
+                return []
+            raise
         if not isinstance(found, list):
-            raise AdapterError("read #{}'s sub-issues".format(number), self.NAME, "gh's answer wasn't a list")
+            raise AdapterError(action, self.NAME, "gh's answer wasn't a list")
+        if not all(valid_child(issue) for issue in found):
+            raise AdapterError(action, self.NAME, "gh returned an unreadable sub-issue")
         return [as_item(issue) for issue in found]
 
     def state(self, number):
@@ -96,6 +135,8 @@ class CodeHost(GitHubSide, repo.CodeHost):
 
     PROTECT = ("In the repo's Settings > Branches, protect {} with \"Require a pull request before merging\" and "
                "\"Require status checks to pass\", naming the CI job.")
+    NO_PLAN = ("Move to a GitHub plan that has it, or make the repo public if nothing in it is private. Until then, "
+               "read the checks on each pull request yourself before you merge it.")
 
     def open_pr(self, branch):
         link = self.gh("list {}'s pull requests".format(branch), "pr", "list", "--state", "open", "--head", branch,
@@ -128,9 +169,16 @@ class CodeHost(GitHubSide, repo.CodeHost):
         except ValueError:
             found = None
         if code != 0:
-            if isinstance(found, dict) and found.get("message") == "Branch not protected":
+            said = str(found.get("message") or "") if isinstance(found, dict) else ""
+            if said == "Branch not protected":
                 return False, 0
-            raise AdapterError(action, self.NAME, "no access, no GitHub remote, or the plan doesn't offer it")
+            if said.startswith("Upgrade to GitHub"):
+                raise AdapterError(action, self.NAME, "this GitHub plan doesn't offer it for a private repo",
+                                   self.NO_PLAN)
+            if said == "Branch not found":
+                raise AdapterError(action, self.NAME, "there's no {} branch on GitHub".format(base),
+                                   "git push -u origin " + base)
+            raise AdapterError(action, self.NAME, "no access to it, or no GitHub remote")
         if not isinstance(found, dict):
             raise AdapterError(action, self.NAME, "gh's answer wasn't an object")
         checks = found.get("required_status_checks") or {}

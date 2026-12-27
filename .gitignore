@@ -1,6 +1,7 @@
 # The loop's working files and local state.
 .loop/
 .sanvio/
+local-data/
 __pycache__/
 .claude/settings.local.json
 .DS_Store

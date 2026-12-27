@@ -14,11 +14,26 @@ def item(number, title, body, markers, assignees, state):
             "assignees": list(assignees), "state": str(state).lower()}
 
 
+def has_marker(issue, cfg, key):
+    """Compare GitHub labels as the setup check does, keeping their spelling for edits."""
+    label = cfg[key]
+    if cfg.get("tracker", "github") == "github":
+        wanted = label.lower()
+        return any(name.lower() == wanted for name in issue["markers"])
+    return label in issue["markers"]
+
+
 class Tracker(Adapter):
     """Where the work items live. Markers are named by loop.json's ready_label and blocked_label."""
 
     METHODS = ("me", "ready", "blocked", "children", "state", "mark", "comment", "fields")
     has_fields = True  # False for a tracker with no custom fields, where loop.json's "fields" is refused
+    NEW_MARKER = ""  # the command that makes a marker, with {} for its name, for a tracker where each has to exist first
+
+    def markers(self):
+        """Every marker the tracker has, by name, for scripts/check_setup.py. None where one needs no making, as a
+        tag doesn't, or the adapter can't say."""
+        return None
 
     def me(self):
         """Who the loop acts as."""
