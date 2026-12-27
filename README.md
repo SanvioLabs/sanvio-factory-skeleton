@@ -754,11 +754,33 @@ Open an issue there with a small change, label it `loop-ready`, and run
 
 Best effort, with no service level. A new version reaches `main` on the last
 Tuesday of each month, and an urgent fix as soon as it's ready; older versions
-get none. The [Releases page](https://github.com/SanvioLabs/sanvio-factory-skeleton/releases)
-says what each one changes. Report a security problem privately, as
-[`SECURITY.md`](SECURITY.md) says, not in an issue.
+get none.
+
+### Get help
+
+- **A question:** ask in [Q&A](https://github.com/SanvioLabs/sanvio-factory-skeleton/discussions/categories/q-a).
+  Say what you ran, what you expected and what happened. It's public, so leave
+  out keys, customers' details and anything private.
+- **Something broken:** open [an issue](https://github.com/SanvioLabs/sanvio-factory-skeleton/issues).
+- **A security problem:** report it privately, as [`SECURITY.md`](SECURITY.md) says.
 
 Opening a pull request? Send it to `staging`.
+
+### Get updates
+
+- **By email or on GitHub:** choose **Watch > Custom** at the top of the repo.
+  *Releases* tells you about each new version, and *Discussions* about every
+  announcement and question.
+- **In your own Slack:** add Slack's [RSS app](https://slack.com/help/articles/218688467-Add-RSS-feeds-to-Slack),
+  then send this in the channel you want. It posts each new version there.
+
+  ```text
+  /feed subscribe https://github.com/SanvioLabs/sanvio-factory-skeleton/releases.atom
+  ```
+
+The [Releases page](https://github.com/SanvioLabs/sanvio-factory-skeleton/releases)
+says what each version changes, and [Coming next](https://docs.sanviolabs.com/skeleton/coming-next/)
+what the next one brings.
 
 ## Licence
 

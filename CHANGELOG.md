@@ -11,6 +11,16 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-27 · Ask a question, or get updates
+
+The repo has GitHub Discussions now: *Q&A* for questions and *Announcements* for
+news. README.md, *Support*, says where to ask, and how to hear about each version
+by email or in your own Slack.
+
+Files: `README.md`.
+
+**Do:** nothing.
+
 ## 2026-12-27 · A waiting loop stops within a second or so
 
 With nothing ready, the loop waits `poll_seconds`, 60 unless you set it, before it
