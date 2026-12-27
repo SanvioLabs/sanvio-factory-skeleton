@@ -153,6 +153,33 @@ class GitHub(unittest.TestCase):
         self.assertEqual([(i["number"], i["state"], i["markers"]) for i in found],
                          [(21, "open", ["loop-blocked"]), (20, "closed", [])])
 
+    def test_a_github_without_sub_issues_has_no_children_and_another_error_is_raised(self):
+        key = "api repos/{owner}/{repo}/issues/12/sub_issues?per_page=100"
+        gone = '{"message":"Not Found","documentation_url":"https://docs.example.test/' + "x" * 200 + '"}gh: Not Found (HTTP 404)'
+        for said in (gone, "gh: Not Found (HTTP 404)"):
+            self.answers[key] = (1, said)
+            self.assertEqual(self.tracker().children(12), [])
+        self.answers[key] = (1, '{"message":"Server Error"}gh: Server Error (HTTP 503)')
+        with self.assertRaises(adapters.AdapterError):
+            self.tracker().children(12)
+
+    def test_one_unreadable_child_fails_the_whole_lookup(self):
+        key = "api repos/{owner}/{repo}/issues/12/sub_issues?per_page=100"
+        valid = {"number": 20, "state": "open", "labels": [], "assignees": []}
+        for bad in (None, {}, dict(valid, number=True), dict(valid, state="unknown"),
+                    {"number": 21, "state": "open", "assignees": []}, {"number": 21, "state": "open", "labels": []},
+                    dict(valid, labels=None), dict(valid, assignees={}),
+                    dict(valid, labels=[{}]), dict(valid, assignees=[{"login": None}])):
+            with self.subTest(child=bad):
+                self.answers[key] = (0, json.dumps([valid, bad]))
+                with self.assertRaisesRegex(adapters.AdapterError, "^github could not read #12's sub-issues"):
+                    self.tracker().children(12)
+
+    def test_closed_children_need_no_labels_or_assignees(self):
+        key = "api repos/{owner}/{repo}/issues/12/sub_issues?per_page=100"
+        self.answers[key] = (0, json.dumps([{"number": 20, "state": "closed"}]))
+        self.assertEqual(self.tracker().children(12), [repo.item(20, "", "", [], [], "closed")])
+
     def test_state_is_open_or_closed(self):
         self.answers["issue view"] = (0, "CLOSED\n")
         self.assertEqual(self.tracker().state(12), "closed")
