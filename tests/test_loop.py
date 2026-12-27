@@ -1,5 +1,6 @@
 """Run with: python3 -m unittest discover -s tests"""
 import contextlib
+import errno
 import io
 import json
 import os
@@ -8,12 +9,15 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import quiet_git  # noqa: E402,F401 (git does no upkeep behind a test that removes its repo)
 import loop  # noqa: E402
 from adapters.repo import github  # noqa: E402 (the default tracker and code host, where the stand-in gh is patched in)
 
@@ -54,6 +58,18 @@ class TestPureParts(unittest.TestCase):
                                               issue(4, labels=("bug",)), issue(7))]
         self.assertEqual([i["number"] for i in loop.ready(issues, "pat", CFG)], [7, 9])
         self.assertEqual([i["number"] for i in loop.ready(issues, "sam", CFG)], [3, 7, 9])
+
+    def test_github_label_case_does_not_change_the_names_used_for_writes(self):
+        cfg = dict(CFG, ready_label="Loop-Ready", blocked_label="Loop-Blocked")
+        item = github.as_item(issue(12, labels=("LOOP-READY",)))
+        self.assertEqual(loop.ready([item], "pat", cfg), [item])
+        self.assertEqual(item["markers"], ["LOOP-READY"])
+        self.assertEqual(cfg["ready_label"], "Loop-Ready")
+
+    def test_other_trackers_keep_exact_marker_matching(self):
+        items = [github.as_item(issue(12, labels=("Loop-Ready",))),
+                 github.as_item(issue(13, labels=("loop-ready", "Loop-Blocked")))]
+        self.assertEqual(loop.ready(items, "pat", dict(CFG, tracker="board")), [items[1]])
 
     def test_config_overlays_defaults_from_loop_json(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -134,10 +150,21 @@ out = []
 if "You are planning" in prompt:
     if os.path.exists(os.path.join(state, "fail-plan")):
         sys.exit(3)
+    if os.path.exists(os.path.join(state, "blank-plan")):
+        sys.stderr.write("session transcript\\nVERDICT: PASS\\n")
+        sys.exit(0)
     out.append("Plan: add feature.txt.")
 elif "You are the reviewer" in prompt:
+    if os.path.exists(os.path.join(state, "blank-review")):
+        print("   ")
+        sys.stderr.write("session transcript\\nVERDICT: PASS\\n")
+        sys.exit(0)
     if os.path.exists(os.path.join(state, "reviewer-edits")):
         open("sneaky.txt", "w").write("x")
+    if os.path.exists(os.path.join(state, "reviewer-stages")):
+        import subprocess
+        open("sneaky.txt", "w").write("x")
+        subprocess.run(["git", "add", "sneaky.txt"], check=True)
     verdict = open(os.path.join(state, "verdict")).read().strip()
     out.append("Looks right." if verdict == "PASS" else "feature.txt is wrong.")
     out.append("VERDICT: " + verdict)
@@ -180,6 +207,9 @@ elif args[:2] == ["pr", "list"]:
     heads = open(path).read().split() if os.path.exists(path) else []
     print("https://example.test/pull/2" if head in heads else "")
 elif args[:2] == ["issue", "view"]:
+    if os.path.exists(os.path.join(state, "issue-view-fails")):
+        print("HTTP 503: tracker unavailable", file=sys.stderr)
+        sys.exit(1)
     path = os.path.join(state, "issue-state")
     print(open(path).read().strip() if os.path.exists(path) else "OPEN")
 elif args[:2] == ["pr", "create"]:
@@ -233,6 +263,9 @@ class TestAPass(unittest.TestCase):
         agent = '"{}" "{}"'.format(sys.executable, bin_dir / "agent")
         self.cfg = dict(loop.DEFAULTS, agent=agent, reader_agent=agent, test_command=exists_command("feature.txt"),
                         max_rounds=2, poll_seconds=0, worktree_dir=str(tmp / "trees"))
+        waits = mock.patch.object(loop, "STATE_WAITS", (0, 0))
+        waits.start()
+        self.addCleanup(waits.stop)
         (self.state / "issues.json").write_text(json.dumps([issue(12)]))
         (self.state / "verdict").write_text("PASS")
         os.environ["LOOP_TEST_STATE"] = str(self.state)
@@ -268,6 +301,28 @@ class TestAPass(unittest.TestCase):
 
     def prompts(self):
         return [p for p in (self.state / "prompts").read_text().split("\n=====\n") if p.strip()]
+
+    def test_a_failed_login_lookup_retries_next_poll_and_keeps_a_success(self):
+        issues = [issue(11, assignees=("sam",)), issue(12, assignees=("pat",))]
+        (self.state / "issues.json").write_text(json.dumps(issues))
+        runner = loop.Loop(self.work, self.cfg)
+        replies = [loop.adapters.AdapterError("offline"), "pat"]
+        with mock.patch.object(runner.tracker, "me", side_effect=replies) as me:
+            self.assertIsNone(runner.discover())
+            self.assertEqual(runner.discover()["number"], 12)
+            self.assertEqual(runner.discover()["number"], 12)
+            self.assertEqual(me.call_count, 2)
+
+    def test_an_epic_reuses_a_failed_login_lookup_in_the_same_poll(self):
+        (self.state / "issues.json").write_text(json.dumps([issue(12), issue(13)]))
+        (self.state / "sub-12.json").write_text(json.dumps([self.sub(21, assignees=("pat",))]))
+        runner = loop.Loop(self.work, self.cfg)
+        replies = [loop.adapters.AdapterError("offline"), "pat"]
+        with mock.patch.object(runner.tracker, "me", side_effect=replies) as me:
+            self.assertEqual(runner.discover()["number"], 13)
+            self.assertEqual(me.call_count, 1)
+            self.assertEqual(runner.discover()["number"], 21)
+            self.assertEqual(me.call_count, 2)
 
     # -- stop_on_block (SPEC-005 REQ-006) --------------------------------
 
@@ -311,6 +366,17 @@ class TestAPass(unittest.TestCase):
         self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
         self.assertTrue(any("epic #12 waits" in l and "#21 is blocked" in l for l in self.lines()), self.lines())
 
+    def test_mixed_case_blocked_label_skips_a_github_issue(self):
+        issues = [issue(12, labels=("loop-ready", "Loop-Blocked")), issue(13)]
+        (self.state / "issues.json").write_text(json.dumps(issues))
+        self.assertEqual(loop.Loop(self.work, self.cfg).discover()["number"], 13)
+
+    def test_mixed_case_blocked_label_holds_a_github_epic(self):
+        (self.state / "issues.json").write_text(json.dumps([issue(12), issue(13)]))
+        children = [self.sub(21, labels=("Loop-Blocked",)), self.sub(22)]
+        (self.state / "sub-12.json").write_text(json.dumps(children))
+        self.assertEqual(loop.Loop(self.work, self.cfg).discover()["number"], 13)
+
     def test_an_epic_waits_while_its_sub_issue_has_an_open_pull_request(self):
         (self.state / "issues.json").write_text(json.dumps([issue(12, title="The epic")]))
         (self.state / "sub-12.json").write_text(json.dumps([self.sub(21), self.sub(22)]))
@@ -324,6 +390,48 @@ class TestAPass(unittest.TestCase):
         (self.state / "sub-12.json").write_text(json.dumps([self.sub(21, labels=("loop-blocked",))]))
         self.go()
         self.assertTrue(any(l.startswith("pr create") and "loop/issue-13" in l for l in self.calls()), self.calls())
+
+    def go_with_failed_sub_issue_lookup(self, **kwargs):
+        (self.state / "issues.json").write_text(json.dumps([issue(12), issue(13)]))
+        (self.state / "sub-12.json").write_text("{}")
+        self.assertEqual(self.go(**kwargs), 0)
+        self.assertTrue(any("ERROR #12" in l and "gh's answer wasn't a list" in l for l in self.lines()), self.lines())
+        self.assertFalse(self.branches())
+        self.assertFalse(any(c.startswith(("issue edit 12", "issue comment 12")) for c in self.calls()))
+
+    def test_preview_skips_an_issue_when_its_sub_issue_lookup_fails(self):
+        self.go_with_failed_sub_issue_lookup(dry_run=True)
+        picks = [l for l in self.lines() if "would pick" in l]
+        self.assertEqual(len(picks), 1)
+        self.assertIn("#13 DISCOVER", picks[0])
+
+    def test_failed_sub_issue_lookup_lets_the_next_ready_issue_go(self):
+        self.go_with_failed_sub_issue_lookup()
+        self.assertTrue(any(c.startswith("pr create") and "loop/issue-13" in c for c in self.calls()), self.calls())
+
+    def test_a_failed_lookup_also_holds_the_issue_as_an_epics_first_child(self):
+        (self.state / "issues.json").write_text(json.dumps([issue(12), issue(13), issue(14)]))
+        (self.state / "sub-12.json").write_text("{}")
+        (self.state / "sub-13.json").write_text(json.dumps([self.sub(12, labels=("loop-ready",)), self.sub(15)]))
+        with self.subTest(run="preview"):
+            self.assertEqual(self.go(dry_run=True), 0)
+            self.assertIn("#14 DISCOVER would pick", self.lines()[-1])
+        with self.subTest(run="normal"):
+            self.assertEqual(self.go(), 0)
+            self.assertEqual(self.status()["issues"][0]["number"], 14)
+            self.assertFalse(self.branches())
+            self.assertFalse(any(c.startswith(("issue edit 12", "issue comment 12")) for c in self.calls()))
+
+    def test_targeted_issue_waits_until_its_sub_issue_lookup_succeeds(self):
+        (self.state / "record-prompts").touch()
+        self.go_with_failed_sub_issue_lookup(only=12)
+        self.assertFalse(any(c.startswith(("issue edit", "issue comment", "pr create")) for c in self.calls()))
+        self.assertFalse(git(self.work, "branch", "--list", "loop/*").stdout)
+        self.assertFalse((self.state / "prompts").exists())
+
+        (self.state / "sub-12.json").write_text("[]")
+        self.assertEqual(self.go(only=12), 0)
+        self.assertTrue(any(c.startswith("pr create") and "loop/issue-12" in c for c in self.calls()), self.calls())
 
     def test_an_epic_with_every_sub_issue_closed_loses_its_label_and_says_so(self):
         (self.state / "issues.json").write_text(json.dumps([issue(12, title="The epic")]))
@@ -466,6 +574,14 @@ class TestAPass(unittest.TestCase):
 
     def test_an_edit_a_hook_makes_to_the_checkout_is_never_tested_or_pushed(self):
         self.hook("pre:validate", "open(os.path.join(event['checkout'], 'extra.txt'), 'w').close()")
+        self.cfg["test_command"] = '"{}" -c "import os, sys; sys.exit(os.path.exists(\'extra.txt\'))"'.format(sys.executable)
+        self.assertEqual(self.go(), 0)
+        self.assertTrue(any("a hook edited files; discarded" in l for l in self.lines()), self.lines())
+        self.assertEqual(self.status()["issues"][0]["tests"], "passed")
+
+    def test_an_edit_a_hook_stages_is_never_tested_either(self):
+        self.hook("pre:validate", "import subprocess; open(os.path.join(event['checkout'], 'extra.txt'), 'w').close(); "
+                                  "subprocess.run(['git', 'add', 'extra.txt'], cwd=event['checkout'], check=True)")
         self.cfg["test_command"] = '"{}" -c "import os, sys; sys.exit(os.path.exists(\'extra.txt\'))"'.format(sys.executable)
         self.assertEqual(self.go(), 0)
         self.assertTrue(any("a hook edited files; discarded" in l for l in self.lines()), self.lines())
@@ -727,6 +843,38 @@ class CodeHost(CodeHost):
         self.go()
         self.assertTrue(self.prompts()[0].startswith("You are planning"))
 
+    def test_a_requeued_issue_only_retries_with_feedback_from_this_run(self):
+        (self.state / "record-prompts").write_text("")
+        (self.state / "verdict").write_text("FIX")
+        self.cfg.update(max_rounds=1, test_command="echo old output")
+        self.go()
+        self.assertEqual(self.status()["issues"][0]["state"], "blocked")
+
+        # The stand-in tracker still lists the issue as ready. Save what a person
+        # can read just before the new run replaces the previous run's evidence.
+        self.hook("pre:validate", """
+from pathlib import Path
+if event["round"] == 1:
+    for name in ("review.md", "test-output.txt"):
+        Path(os.environ["LOOP_TEST_STATE"], name).write_bytes(Path(event["folder"], name).read_bytes())
+""")
+        (self.state / "verdict").write_text("PASS")
+        self.cfg.update(max_rounds=2, test_command="echo new output && " + exists_command("missing.txt"))
+        self.go()
+        self.assertIn("feature.txt is wrong.", (self.state / "review.md").read_text())
+        self.assertIn("old output", (self.state / "test-output.txt").read_text())
+
+        first, requeued, retry = [p for p in self.prompts() if p.startswith("Make the change")]
+        for prompt in (first, requeued, retry):
+            self.assertNotIn("feature.txt is wrong.", prompt)
+            self.assertNotIn("old output", prompt)
+        for prompt in (first, requeued):
+            self.assertNotIn("An earlier round failed", prompt)
+            self.assertNotIn("Looks right.", prompt)
+            self.assertNotIn("new output", prompt)
+        for part in ("An earlier round failed", "Looks right.", "new output"):
+            self.assertIn(part, retry)
+
     def test_a_good_change_opens_a_pull_request_in_five_steps(self):
         self.assertEqual(self.go(), 0)
         steps = [step_of(l) for l in self.lines()]
@@ -741,7 +889,51 @@ class CodeHost(CodeHost):
         self.assertFalse((self.work / ".loop" / "lessons.md").exists())
         self.assertFalse((self.work / ".loop" / "lock").exists())
         remote = git(self.work, "ls-remote", "origin", "loop/issue-12").stdout
-        self.assertIn("refs/heads/loop/issue-12", remote)
+        tested = git(self.work, "rev-parse", "loop/issue-12").stdout.strip()
+        self.assertEqual(remote.split(), [tested, "refs/heads/loop/issue-12"])
+
+    def test_switched_issue_checkout_is_left_alone_even_after_an_interruption(self):
+        runner = loop.Loop(self.work, self.cfg)
+        tree, branch = runner.worktree(12)
+        git(tree, "switch", "-qc", "my-followup")
+        before = git(tree, "rev-parse", "HEAD").stdout
+        (tree / "draft.txt").write_text("mine")
+        runner.mark(12, state="working", step="BUILD", round=1)
+        self.go()
+        self.assertEqual((tree / "draft.txt").read_text(), "mine")
+        for name in (branch, "my-followup"):
+            self.assertEqual(git(self.work, "rev-parse", name).stdout, before)
+        self.assertEqual(self.status()["issues"][0]["state"], "blocked")
+        self.assertIn(branch, self.comments()[-1])
+        self.assertFalse(git(self.work, "ls-remote", "origin", branch).stdout)
+
+    def test_same_branch_name_in_another_clone_is_not_our_checkout(self):
+        tree = Path(self.cfg["worktree_dir"]) / "issue-12"
+        git(self.work, "clone", "-q", str(self.work), str(tree))
+        git(tree, "switch", "-qc", "loop/issue-12")
+        self.go()
+        self.assertFalse((tree / "feature.txt").exists())
+        self.assertEqual(self.status()["issues"][0]["state"], "blocked")
+        self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
+
+    def test_a_commit_after_validation_blocks_the_push(self):
+        self.hook("pre:scale", "subprocess.run(['git', 'commit', '-qm', 'newer', '--allow-empty'], "
+                  "cwd=event['checkout'], check=True)")
+        self.go()
+        self.assertEqual(git(self.work, "log", "-1", "--format=%s", "loop/issue-12").stdout.strip(), "newer")
+        self.assertFalse(git(self.work, "ls-remote", "origin", "loop/issue-12").stdout)
+        self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
+        self.assertEqual(self.status()["issues"][0]["state"], "blocked")
+
+    def test_the_push_names_the_validated_commit(self):
+        self.hook("pre:validate", "with open(os.path.join(event['folder'], 'tested'), 'w') as f:\n"
+                  "    subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=event['checkout'], stdout=f, check=True)")
+        with mock.patch.object(loop.Loop, "git", autospec=True, side_effect=loop.Loop.git) as commands:
+            self.go()
+        tested = (self.work / ".loop" / "issue-12" / "tested").read_text().strip()
+        self.assertEqual(git(self.work, "ls-remote", "origin", "loop/issue-12").stdout.split()[0], tested)
+        push = next(c.args for c in commands.call_args_list if c.args[1] == "push")
+        self.assertIn(tested + ":refs/heads/loop/issue-12", push)
 
     def test_status_says_what_waited_and_where_the_issue_ended(self):
         (self.state / "issues.json").write_text(json.dumps([issue(12), issue(15, title="Next one")]))
@@ -795,6 +987,32 @@ class CodeHost(CodeHost):
         self.assertLess(calls.index("issue edit 12 --add-label loop-blocked"),
                         next(i for i, c in enumerate(calls) if c.startswith("issue comment 12")))
 
+    def test_an_open_pr_prevents_rebuilding_after_a_failed_label_change(self):
+        (self.state / "issues.json").write_text(json.dumps([issue(12), issue(13)]))
+        with mock.patch.object(github.Tracker, "mark", side_effect=loop.adapters.AdapterError("label unavailable")):
+            self.assertEqual(self.go(), 0)
+        published = self.status()["issues"][0]
+        self.assertEqual(published["state"], "pr")
+        (self.state / "open-prs").write_text("loop/issue-12")
+        self.assertEqual(self.go(), 0)
+        rows = self.status()["issues"]
+        self.assertEqual(rows[0]["number"], 13)
+        self.assertEqual(rows[1], published)
+        self.assertEqual(sum("loop/issue-12" in c for c in self.calls() if c.startswith("pr create")), 1)
+        self.assertEqual(sum("#12 BUILD" in line for line in self.lines()), 1)
+
+    def test_a_failed_open_pr_lookup_holds_the_issue_until_a_later_pass(self):
+        runner = loop.Loop(self.work, self.cfg)
+        with mock.patch.object(runner.code_host, "open_pr", side_effect=loop.adapters.AdapterError("unreachable")):
+            self.assertIsNone(runner.discover())
+        self.assertEqual(runner.discover()["number"], 12)
+
+    def test_a_closed_pr_can_be_requeued(self):
+        runner, tree, tip = self.opened()
+        (self.state / "pr-state").write_text("CLOSED " + tip)
+        runner.tidy()
+        self.assertEqual(runner.discover()["number"], 12)
+
     def test_a_comment_that_fails_is_logged_and_the_pull_request_stands(self):
         (self.state / "comment-fails").write_text("")
         self.assertEqual(self.go(), 0)
@@ -819,6 +1037,80 @@ class CodeHost(CodeHost):
         self.assertIn("feature.txt is wrong.", lesson)
         self.assertIn("**What should have happened:** unknown", lesson)
 
+    def test_a_failed_final_issue_check_keeps_the_tested_change_local(self):
+        (self.state / "issue-view-fails").touch()
+        self.assertEqual(self.go(), 0)
+        row = self.status()["issues"][0]
+        self.assertEqual((row["state"], row["step"], row["tests"], row["review"]), ("blocked", "SCALE", "passed", "PASS"))
+        self.assertIn("final check could not confirm the issue was open", row["note"])
+        log = "\n".join(self.lines())
+        self.assertIn("HTTP 503", log)
+        self.assertIn("BLOCKED " + row["note"], log)
+        self.assertEqual(git(self.work, "show", "loop/issue-12:feature.txt").stdout, "done")
+        tree = Path(self.cfg["worktree_dir"]) / "issue-12"
+        self.assertEqual((tree / "feature.txt").read_text(), "done")
+        self.assertEqual(git(self.work, "ls-remote", "origin", "loop/issue-12").stdout, "")
+        self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
+        comment = self.comments()[0]
+        self.assertIn("restore tracker access and confirm the issue is still open", comment)
+        self.assertIn("take loop-blocked off and put loop-ready back", comment)
+
+    def test_a_brief_failure_of_the_final_check_doesnt_lose_the_work(self):
+        errors = [loop.adapters.AdapterError("HTTP 503"), loop.adapters.AdapterError("HTTP 503"), "open"]
+        with mock.patch.object(github.Tracker, "state", side_effect=errors) as state:
+            self.go()
+        self.assertEqual(state.call_count, 3)
+        self.assertEqual(self.status()["issues"][0]["state"], "pr")
+
+    def test_a_failed_final_check_stops_polling_if_the_tracker_cant_block_the_issue(self):
+        (self.state / "issue-view-fails").touch()
+        (self.state / "comment-fails").touch()
+        runner = loop.Loop(self.work, self.cfg)
+        # The tracker can still list the issue as ready. Fail fast if the loop polls it again.
+        polls = [[github.as_item(issue(12))], AssertionError("polled again after failing to block")]
+        with mock.patch.object(runner.tracker, "ready", side_effect=polls), \
+                mock.patch.object(runner.tracker, "mark", side_effect=loop.adapters.AdapterError("labels unavailable")), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(runner.run(), 1)
+        row = self.status()["issues"][0]
+        self.assertEqual((row["state"], row["step"]), ("blocked", "SCALE"))
+        self.assertFalse(self.status()["running"])
+        self.assertEqual([step_of(line) for line in self.lines()].count("BUILD"), 1)
+        for text in ("final check", "could not confirm the label changes", "restore tracker access",
+                     "loop-blocked", "loop-ready", "restart the loop"):
+            self.assertIn(text, row["note"])
+            self.assertIn(text, "\n".join(self.lines()))
+        self.assertFalse((runner.dir / "STOP").exists())
+        self.assertEqual(git(self.work, "ls-remote", "origin", "loop/issue-12").stdout, "")
+        self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
+
+        (self.state / "issue-view-fails").unlink()
+        (self.state / "comment-fails").unlink()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(runner.run(once=True), 0)
+        self.assertEqual(self.status()["issues"][0]["state"], "pr")
+
+    def test_a_failed_final_check_reports_how_to_restart_when_only_comments_work(self):
+        (self.state / "issue-view-fails").touch()
+        with mock.patch.object(github.Tracker, "mark", side_effect=loop.adapters.AdapterError("labels unavailable")):
+            self.assertEqual(self.go(), 1)
+        comment, = self.comments()
+        advice = ("The tracker could not confirm the label changes, so polling stopped. To retry, "
+                  "restore tracker access and confirm the issue is still open, check that loop-blocked is off "
+                  "and loop-ready is on, then restart the loop")
+        self.assertIn(advice, comment)
+        self.assertIn(advice, self.status()["issues"][0]["note"])
+        self.assertIn(advice, "\n".join(self.lines()))
+        self.assertEqual(comment.count("restore tracker access"), 1)
+        self.assertNotIn("take loop-blocked off and put loop-ready back", comment)
+
+    def test_an_unrecognized_issue_state_blocks_publication(self):
+        (self.state / "issue-state").write_text("UNKNOWN")
+        self.go()
+        self.assertEqual(self.status()["issues"][0]["state"], "blocked")
+        self.assertEqual(git(self.work, "ls-remote", "origin", "loop/issue-12").stdout, "")
+        self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
+
     def test_a_change_for_an_issue_closed_meanwhile_opens_no_pull_request(self):
         (self.state / "issue-state").write_text("CLOSED")
         self.go()
@@ -837,6 +1129,16 @@ class CodeHost(CodeHost):
         self.go()
         self.assertEqual(step_of(self.lines()[-1]), "BLOCKED")
         self.assertIn("tests failed", "\n".join(self.lines()))
+
+    def test_a_file_the_reviewer_stages_isnt_in_the_next_rounds_commit(self):
+        (self.state / "reviewer-stages").write_text("")
+        (self.state / "verdict").write_text("FIX")
+        self.cfg["max_rounds"] = 2
+        self.go()
+        self.assertIn("reviewer edited files; discarded", "\n".join(self.lines()))
+        tree = Path(self.cfg["worktree_dir"]) / "issue-12"
+        self.assertNotIn("sneaky.txt", git(tree, "ls-files").stdout)
+        self.assertFalse((tree / "sneaky.txt").exists())
 
     def test_a_reviewer_that_edits_files_has_them_thrown_away(self):
         (self.state / "reviewer-edits").write_text("")
@@ -858,6 +1160,26 @@ class CodeHost(CodeHost):
         self.assertEqual(self.status()["issues"][0]["state"], "pr")
         self.assertIn("session transcript", (folder / "reader_agent.stderr.txt").read_text())
         self.assertIn("session transcript", (folder / "agent.stderr.txt").read_text())
+
+    def test_a_transcript_without_a_plan_blocks_before_build(self):
+        (self.state / "blank-plan").touch()
+        (self.state / "record-prompts").touch()
+        self.go()
+        self.assertEqual(self.status()["issues"][0]["state"], "blocked")
+        self.assertEqual(len(self.prompts()), 1)
+        folder = self.work / ".loop" / "issue-12"
+        self.assertFalse((folder / "plan.md").exists())
+        self.assertIn("session transcript", (folder / "reader_agent.stderr.txt").read_text())
+
+    def test_a_pass_on_stderr_cannot_approve_a_blank_review(self):
+        (self.state / "blank-review").touch()
+        self.go()
+        row = self.status()["issues"][0]
+        self.assertEqual((row["tests"], row["review"], row["state"]), ("passed", "FIX", "blocked"))
+        self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
+        folder = self.work / ".loop" / "issue-12"
+        self.assertEqual((folder / "review.md").read_text().strip(), "")
+        self.assertIn("VERDICT: PASS", (folder / "reader_agent.stderr.txt").read_text())
 
     def test_an_agent_that_fails_says_why_from_its_stderr(self):
         code, said = self.failing_agent()
@@ -889,6 +1211,16 @@ class CodeHost(CodeHost):
         self.assertIn("would pick", self.lines()[0])
         self.assertFalse((self.work / ".loop" / "issue-12").exists())
 
+    def test_a_dry_run_skips_a_finished_epic_without_changing_it(self):
+        (self.state / "issues.json").write_text(json.dumps([issue(12), issue(13)]))
+        (self.state / "sub-12.json").write_text(json.dumps([self.sub(20, "closed")]))
+        self.assertEqual(self.go(dry_run=True), 0)
+        self.assertIn("#13 DISCOVER would pick", self.lines()[-1])
+        self.assertEqual(self.go(dry_run=True, only=12), 0)
+        self.assertIn("IDLE nothing ready", self.lines()[-1])
+        self.assertFalse(any(c.startswith(("issue edit", "issue comment")) for c in self.calls()), self.calls())
+        self.assertFalse((self.work / ".loop" / "status.json").exists())
+
     def test_nothing_ready_logs_idle_once(self):
         (self.state / "issues.json").write_text("[]")
         self.go()
@@ -899,6 +1231,131 @@ class CodeHost(CodeHost):
         (self.work / ".loop" / "lock").write_text(str(os.getpid()))
         self.assertEqual(self.go(), 1)
         self.assertFalse((self.work / ".loop" / "loop.log").exists())
+
+    def try_lock_in_child(self):
+        # A winning child exits without cleanup, as a killed loop would.
+        code = "import loop, sys; runner = loop.Loop(sys.argv[1]); print(runner.take_lock())"
+        return subprocess.run([sys.executable, "-c", code, str(self.work)], cwd=loop.ROOT / "scripts",
+                              capture_output=True, text=True, check=True, timeout=30).stdout.strip()
+
+    def test_simultaneous_starts_and_stale_recovery_choose_one_owner(self):
+        lock = self.work / ".loop" / "lock"
+        write = Path.write_text
+
+        def while_claiming(path, *args, **kwargs):
+            if path == lock:
+                # Stop just before the PID write, where the other process used to see a free lock.
+                attempts.append(self.try_lock_in_child())
+            return write(path, *args, **kwargs)
+
+        for stale in (False, True):
+            with self.subTest(stale=stale):
+                lock.unlink(missing_ok=True)
+                if stale:
+                    self.assertEqual(self.try_lock_in_child(), "True")
+                attempts = []
+                runner = loop.Loop(self.work, self.cfg)
+                with mock.patch.object(Path, "write_text", while_claiming):
+                    self.assertTrue(runner.take_lock())
+                self.assertEqual(attempts, ["False"])
+                self.assertEqual(self.try_lock_in_child(), "False")
+                self.assertEqual(lock.read_text(), str(os.getpid()))
+                runner.release_lock()
+                self.assertFalse(lock.exists())
+
+    def test_release_keeps_another_owners_pid(self):
+        runner = loop.Loop(self.work, self.cfg)
+        lock = runner.dir / "lock"
+        self.assertTrue(runner.take_lock())
+        lock.write_text("234567")
+        runner.release_lock()
+        self.assertEqual(lock.read_text(), "234567")
+
+    def test_a_killed_loops_pid_that_another_process_has_now_doesnt_keep_the_lock(self):
+        code = "import loop, sys, time; print(loop.Loop(sys.argv[1]).take_lock(), flush=True); time.sleep(60)"
+        env = dict(os.environ, PYTHONPATH=str(loop.ROOT / "scripts"))
+        proc = subprocess.Popen([sys.executable, "-c", code, str(self.work)], stdout=subprocess.PIPE, text=True, env=env)
+        try:
+            self.assertEqual(proc.stdout.readline().strip(), "True")
+            self.assertFalse(loop.Loop(self.work, self.cfg).take_lock())  # it's running
+        finally:
+            proc.kill()  # as in a power cut
+            proc.communicate()
+        lock = self.work / ".loop" / "lock"
+        self.assertEqual(lock.read_text(), str(proc.pid))
+        runner = loop.Loop(self.work, self.cfg)
+        with mock.patch.object(loop, "pid_alive", return_value=True):
+            lock.write_text("4242")  # one from before the guard, which is all there is to go on
+            self.assertFalse(runner.take_lock())
+            lock.write_text(str(proc.pid))
+            self.assertTrue(runner.take_lock())
+        self.assertEqual(lock.read_text(), str(os.getpid()))
+        runner.release_lock()
+        self.assertFalse(lock.exists())
+
+    def test_running_says_yes_no_or_cant_tell_and_never_writes(self):
+        folder = self.work / ".loop"
+        lock, guard = folder / "lock", folder / "lock.guard"
+        self.assertIs(loop.running(folder), False)  # no folder yet, and looking makes none
+        self.assertFalse(folder.exists())
+        runner = loop.Loop(self.work, self.cfg)
+        self.assertIs(loop.running(folder), False)
+        self.assertTrue(runner.take_lock())
+        self.assertIs(loop.running(folder), True)
+        self.assertIs(loop.running(str(folder)), True)
+        runner.release_lock()
+        self.assertIs(loop.running(folder), False)
+
+        self.assertEqual(self.try_lock_in_child(), "True")  # it ended with no cleanup, as in a power cut
+        left = (lock.read_bytes(), guard.read_bytes())
+        with mock.patch.object(loop, "pid_alive", return_value=True):  # its PID is another program's now
+            self.assertIs(loop.running(folder), False)
+            with mock.patch.object(loop.platform, "node", return_value="another-machine"):
+                self.assertIs(loop.running(folder), None)  # in a container, say, whose lock can't be seen here
+        self.assertEqual((lock.read_bytes(), guard.read_bytes()), left)
+
+        for kept in (b"", b"4242", b"17 " + loop.guard_text(17).split(b" ", 1)[1]):
+            with self.subTest(guard=kept):  # an older loop's, or one that isn't this lock's
+                lock.write_text("4242")
+                guard.write_bytes(kept)
+                self.assertIs(loop.running(folder), None)
+        guard.write_bytes(loop.guard_text(4242))
+        for held in ("", "not a pid"):
+            with self.subTest(lock=held):
+                lock.write_text(held)
+                self.assertIs(loop.running(folder), None)
+        guard.unlink()
+        self.assertIs(loop.running(folder), None)
+        self.assertFalse(guard.exists())
+
+    def test_running_cant_tell_where_the_lock_cant_be_asked_for(self):
+        self.assertEqual(self.try_lock_in_child(), "True")
+        for why in (OSError(errno.ENOLCK, "no locks here"), ImportError("fcntl")):
+            with self.subTest(why=why), mock.patch.object(loop, "try_lock", side_effect=why):
+                self.assertIs(loop.running(self.work / ".loop"), None)
+
+    def test_a_look_doesnt_stop_a_loop_from_starting_and_two_looks_dont_say_running(self):
+        self.assertEqual(self.try_lock_in_child(), "True")
+        folder = self.work / ".loop"
+        for start in (False, True):
+            with self.subTest(start=start), (folder / "lock.guard").open("rb") as look:
+                self.assertTrue(loop.try_lock(look))
+                threading.Timer(0.05, look.close).start()
+                if start:
+                    runner = loop.Loop(self.work, self.cfg)
+                    self.assertTrue(runner.take_lock())
+                    runner.release_lock()
+                else:
+                    self.assertIs(loop.running(folder), False)
+
+    def test_a_status_write_error_still_releases_the_lock(self):
+        runner = loop.Loop(self.work, self.cfg)
+        with mock.patch.object(runner, "loop_until_done", return_value=0), \
+                mock.patch.object(runner, "save_status", side_effect=OSError("full")):
+            with self.assertRaisesRegex(OSError, "full"):
+                runner.run(once=True)
+        self.assertFalse((runner.dir / "lock").exists())
+        self.assertEqual(self.try_lock_in_child(), "True")
 
     def dirty_checkout(self):
         self.go()
@@ -919,6 +1376,26 @@ class CodeHost(CodeHost):
         self.assertIn("ERROR #12 discarded the edits nobody committed in issue-12's checkout",
                       (self.work / ".loop" / "loop.log").read_text())
 
+    def test_a_dry_run_leaves_recovery_for_the_next_real_run(self):
+        runner, tree, _ = self.dirty_checkout()
+        runner.mark(12, state="working", step="BUILD", round=1)
+        before = self.status()
+        child, stop = runner.dir / "child", runner.dir / "STOP"
+        child.write_text('{"pid": 999999, "started": 0}')
+        stop.touch()
+        (self.state / "issues.json").write_text(json.dumps([issue(12), issue(13)]))
+        self.assertEqual(self.go(dry_run=True, only=13), 0)
+        self.assertIn("#13 DISCOVER would pick", self.lines()[-1])
+        self.assertEqual(self.status(), before)
+        self.assertTrue(child.exists() and stop.exists())
+        self.assertEqual((tree / "feature.txt").read_text(), "half written")
+        self.assertEqual((tree / "stray.txt").read_text(), "left over")
+
+        self.assertEqual(self.go(only=13), 0)
+        self.assertFalse(child.exists() or stop.exists())
+        self.assertEqual(git(tree, "status", "--porcelain").stdout, "")
+        self.assertEqual(loop.Loop(self.work, self.cfg).row(12)["state"], "interrupted")
+
     def test_a_checkout_an_issue_that_ended_cleanly_left_keeps_a_persons_edits(self):
         runner, tree, _ = self.dirty_checkout()
         runner.recover()
@@ -930,26 +1407,92 @@ class CodeHost(CodeHost):
         (self.work / ".loop" / "lock").write_text("999999")
         self.assertEqual(self.go(dry_run=True), 0)
 
-    def test_a_stop_file_ends_the_loop_between_steps(self):
-        loop_obj = loop.Loop(self.work, self.cfg)
-        (loop_obj.dir / "STOP").write_text("")
-        # run() clears a stop left from before it started, so stop mid-pass instead
-        original = loop_obj.agent
+    # -- stop: the loop ends at its next step, and the next run goes on from what was committed --
 
-        def agent_then_stop(which, prompt, cwd):
-            result = original(which, prompt, cwd)
-            if which == "reader_agent" and "You are planning" in prompt:
-                (loop_obj.dir / "STOP").write_text("")
-            return result
+    def stop_during(self, during):
+        """One run of issue 12 with a stop asked for while a step is under way: plan, build, tests, review, or
+        a hook before shape or scale. The step itself finishes, as `stop` promises. Returns the steps the log has."""
+        stop, cfg = self.work / ".loop" / "STOP", dict(self.cfg)
+        script = Path(self.tmp.name) / "stops.py"
+        text = "import pathlib\npathlib.Path({!r}).write_text('')\n".format(str(stop))
+        command = '"{}" "{}"'.format(sys.executable, script)
+        if during == "tests":
+            text += "pathlib.Path('leftover.txt').write_text('x')\n"  # as a test run may leave in the checkout
+            cfg["test_command"] = command
+        elif during.startswith("pre:"):
+            cfg["hooks"] = [{"at": during, "run": command}]
+        script.write_text(text, encoding="utf-8")
+        runner = loop.Loop(self.work, cfg)
+        original = runner.agent
 
-        loop_obj.agent = agent_then_stop
+        def agent(which, prompt, cwd):
+            said = original(which, prompt, cwd)
+            now = ("build" if which == "agent" else "plan" if "You are planning" in prompt else "review")
+            if now == during:
+                stop.write_text("")
+            return said
+
+        runner.agent = agent
         with contextlib.redirect_stdout(io.StringIO()):
-            loop_obj.run(once=True)
-        steps = [step_of(l) for l in self.lines()]
-        self.assertEqual(steps, ["DISCOVER", "SHAPE", "STOPPED", "STOPPED"])
-        self.assertEqual(self.status()["issues"][0]["state"], "stopped")
-        self.assertFalse((loop_obj.dir / "STOP").exists())
+            self.assertEqual(runner.run(once=True), 0)
+        self.assertFalse(stop.exists())
+        return [step_of(l) for l in self.lines()]
 
+    def test_a_stop_ends_the_loop_at_the_next_step_and_opens_no_pull_request(self):
+        reached = {"pre:shape": ([], "SHAPE"), "plan": (["SHAPE"], "SHAPE"), "build": (["SHAPE", "BUILD"], "BUILD"),
+                   "tests": (["SHAPE", "BUILD", "CLEANUP"], "VALIDATE"),
+                   "review": (["SHAPE", "BUILD", "VALIDATE"], "VALIDATE"),
+                   "pre:scale": (["SHAPE", "BUILD", "VALIDATE"], "SCALE")}
+        for during, (steps, last) in reached.items():
+            with self.subTest(during=during):
+                self.tearDown()
+                self.setUp()
+                self.assertEqual(self.stop_during(during), ["DISCOVER"] + steps + ["STOPPED", "STOPPED"])
+                calls = "\n".join(self.calls())
+                self.assertNotIn("pr create", calls)
+                self.assertNotIn("issue edit", calls)  # it keeps its label, so the next run takes it again
+                self.assertNotIn("issue comment", calls)
+                self.assertEqual(git(self.work, "ls-remote", "origin", "loop/issue-12").stdout, "")
+                row = self.status()["issues"][0]
+                self.assertEqual((row["state"], row["step"]), ("stopped", last))
+        self.tearDown()
+        self.setUp()
+
+    def test_a_stop_before_the_review_starts_no_reviewer(self):
+        (self.state / "record-prompts").write_text("")
+        self.stop_during("tests")
+        self.assertFalse(any("You are the reviewer" in p for p in self.prompts()))
+
+    def test_the_run_after_a_stop_keeps_what_was_committed_and_opens_the_pull_request(self):
+        for during in ("build", "tests", "review", "pre:scale"):
+            with self.subTest(during=during):
+                self.tearDown()
+                self.setUp()
+                self.stop_during(during)
+                kept = git(self.work, "rev-parse", "loop/issue-12").stdout.strip()
+                self.assertNotEqual(kept, git(self.work, "rev-parse", "main").stdout.strip())
+                self.assertEqual(self.go(), 0)
+                git(self.work, "merge-base", "--is-ancestor", kept, "loop/issue-12")  # raises if it was dropped
+                self.assertTrue(any(c.startswith("pr create") for c in self.calls()))
+                self.assertEqual(self.status()["issues"][0]["state"], "pr")
+                files = git(self.work, "ls-tree", "-r", "--name-only", "loop/issue-12").stdout.split()
+                self.assertEqual(files, ["README.md", "feature.txt"])  # and nothing the stopped test run left
+        self.tearDown()
+        self.setUp()
+
+    def test_a_stop_while_it_looks_for_an_issue_starts_none(self):
+        runner = loop.Loop(self.work, self.cfg)
+        original = runner.discover
+
+        def discover(only=None):
+            (runner.dir / "STOP").write_text("")
+            return original(only)
+
+        runner.discover = discover
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(runner.run(once=True), 0)
+        self.assertEqual([step_of(l) for l in self.lines()], ["STOPPED"])
+        self.assertEqual(self.status()["issues"], [])
 
     def test_an_issue_over_its_cost_budget_is_blocked_before_the_next_agent(self):
         (self.state / "cost").write_text("0.60")
@@ -1025,6 +1568,41 @@ class CodeHost(CodeHost):
         (self.state / "pr-state").write_text("MERGED " + tip)
         runner.tidy()
         self.assertEqual(self.branches(), "")
+
+    def test_an_unpushed_commit_stays_even_when_its_checkout_is_gone(self):
+        runner, tree, tip = self.opened()
+        (tree / "more.txt").write_text("new work")
+        git(tree, "add", "more.txt")
+        git(tree, "commit", "-qm", "after the pull request")
+        newer = git(tree, "rev-parse", "HEAD").stdout.strip()
+        git(self.work, "worktree", "remove", str(tree))
+        (self.state / "pr-state").write_text("MERGED " + tip)
+        runner.tidy()
+        self.assertEqual(git(self.work, "rev-parse", "loop/issue-12").stdout.strip(), newer)
+        self.assertIn("KEPT loop/issue-12 has commits its pull request doesn't", self.lines()[-1])
+
+    def test_a_missing_checkout_is_no_reason_to_guess_ancestry(self):
+        runner, tree, tip = self.opened()
+        git(self.work, "worktree", "remove", str(tree))
+        (self.state / "pr-state").write_text("CLOSED " + "f" * 40)
+        runner.tidy()
+        self.assertEqual(self.branches(), "loop/issue-12")
+        self.assertIn("KEPT", self.lines()[-1])
+
+    def test_a_branch_in_another_checkout_is_kept_until_removable(self):
+        runner, tree, tip = self.opened()
+        other = tree.with_name("other")
+        git(self.work, "worktree", "move", str(tree), str(other))
+        (self.state / "pr-state").write_text("MERGED " + tip)
+        runner.tidy()
+        self.assertEqual(self.status()["issues"][0]["state"], "pr")
+        self.assertTrue(other.exists())
+        self.assertIn("KEPT", self.lines()[-1])
+        git(self.work, "worktree", "remove", str(other))
+        self.assertEqual(self.branches(), "loop/issue-12")
+        runner.tidy()
+        self.assertEqual(self.branches(), "")
+        self.assertEqual(self.status()["issues"][0]["state"], "merged")
 
     def test_an_open_pull_requests_checkout_stays(self):
         runner, tree, tip = self.opened()

@@ -3,10 +3,15 @@
 
     python3 .github/release.py version             print the version to cut today, or nothing
     python3 .github/release.py notes OLD NEW       draft the notes: NEW's changelog entries that OLD lacks
+    python3 .github/release.py sources KNOWN       check that every extension KNOWN, extensions/known.json, names is
+                                                   where it says, on the branch it says. Exits 1 when one isn't
 """
 import datetime
+import json
 import re
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 LIMIT = 60000  # GitHub refuses a pull request body over 65,536 characters
@@ -69,11 +74,34 @@ def notes(old, new):
     return draft[:LIMIT].rsplit("\n", 1)[0] + "\n"
 
 
+def there(source):
+    """None when a known extension's extension.json can be read where known.json says, or what went wrong."""
+    url = "{}/{}/{}/extension.json".format(source["repo"].replace("https://github.com/", "https://raw.githubusercontent.com/"),
+                                           source["ref"], source["path"])
+    try:
+        with urllib.request.urlopen(url, timeout=30) as found:
+            json.loads(found.read().decode("utf-8"))
+    except (urllib.error.URLError, OSError, ValueError) as why:
+        return "{}: {}".format(url, why)
+    return None
+
+
+def sources(text, check=there):
+    """What's wrong with each extension known.json names, a line for each."""
+    found = ((name, check(source)) for name, source in sorted(json.loads(text).items()))
+    return ["{} can't be added by name: {}".format(name, why) for name, why in found if why]
+
+
 def main(argv):
     if argv == ["version"]:
         print(version(datetime.datetime.now(datetime.timezone.utc).date()))
     elif len(argv) == 3 and argv[0] == "notes":
         print(notes(*(Path(path).read_text(encoding="utf-8") for path in argv[1:])), end="")
+    elif len(argv) == 2 and argv[0] == "sources":
+        wrong = sources(Path(argv[1]).read_text(encoding="utf-8"))
+        if wrong:
+            sys.exit("\n".join(wrong) + "\nRelease the extensions first, then run this check again.")
+        print("Every extension is where known.json says.")
     else:
         sys.exit(__doc__)
 

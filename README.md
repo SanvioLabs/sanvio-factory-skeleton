@@ -18,7 +18,7 @@ Everything else Sanvio Factory does comes as extensions you switch on at a
 version you pin, each as a pull request you review. Workflows is the first:
 [Extensions](#extensions).
 
-**On this page:** [Set up](#set-up) · [Where things live](#where-things-live) · [Where something new goes](#where-something-new-goes) · [One file, every tool](#one-file-every-tool) · [Rules versus enforcement](#rules-versus-enforcement) · [Gates](#gates-done-is-a-scripts-call) · [The loop](#the-loop) · [The flywheel](#the-flywheel-and-the-loop-that-improves-it) · [Support](#support) · [Licence](#licence)
+**On this page:** [Set up](#set-up) · [Where things live](#where-things-live) · [Where something new goes](#where-something-new-goes) · [One file, every tool](#one-file-every-tool) · [Rules versus enforcement](#rules-versus-enforcement) · [Gates](#gates-done-is-a-scripts-call) · [The loop](#the-loop) · [The flywheel](#the-flywheel-and-the-loop-that-improves-it) · [Extensions](#extensions) · [Updates](#updates) · [Support](#support) · [Licence](#licence)
 
 ![scripts/loop.py takes issue #12 through five steps. Discover picks the loop-ready issue and writes ticket.md. Shape: a fresh agent writes plan.md. Build: another fresh agent makes the change in a worktree outside the clone. Validate: the script runs the tests and a second agent reads the diff; round 1 fails with review FIX, so it goes back to Build. Round 2 passes the tests and the review says PASS. Scale opens a pull request that closes #12 and doesn't merge it, and what went wrong goes to lessons.md. Each step writes one line to .loop/loop.log as it happens.](docs/one-issue-through-the-loop.png)
 
@@ -26,8 +26,33 @@ version you pin, each as a pull request you review. Workflows is the first:
 
 ## Set up
 
+New here? [Start here](docs/start-here.md) has the line to give your coding agent, and a route
+for people who don't write code. The steps by hand are below.
+
 The loop pushes branches and opens pull requests on `origin`, so your factory
-needs a GitHub repo of its own that you can push to. Fork this one:
+needs a GitHub repo of its own that you can push to. Copy this one into a private
+repo you own:
+
+```bash
+git clone https://github.com/SanvioLabs/sanvio-factory-skeleton.git my-factory && cd my-factory
+gh repo create <you>/my-factory --private
+git remote rename origin upstream
+git remote add origin https://github.com/<you>/my-factory.git
+git push -u origin main
+gh repo set-default <you>/my-factory
+gh label create loop-ready && gh label create loop-blocked
+./factory check
+```
+
+**Keep it private.** Your company notes and settings end up in it. That's why
+this is a clone and not a fork: on GitHub, a fork of a public repo stays public.
+
+This repo stays on as `upstream`, so a new version is a `git fetch upstream`
+away. `set-default` matters: without it `gh` could read this repo's issues, and
+open pull requests here, instead of in yours.
+
+Fork it instead if you're happy for your factory to be public, or want to send
+changes back here:
 
 ```bash
 gh repo fork SanvioLabs/sanvio-factory-skeleton --clone --fork-name my-factory && cd my-factory
@@ -37,45 +62,35 @@ gh label create loop-ready && gh label create loop-blocked
 ./factory check
 ```
 
-`gh repo fork` keeps this repo as the `upstream` remote, so each release is a
-`git fetch upstream` away, and it points `gh` at `upstream` too.
-`set-default` points it back at your fork: without it the loop would read this
-repo's issues and open its pull requests here. A fork starts with issues off,
-and GitHub runs none of its workflows until you open its **Actions** tab once
-and turn them on. The setup check fails on the first two and asks for CI on
-`main`, which needs the third.
-
-**A fork of a public repo stays public.** If your factory will hold anything
-private, such as your rules in [`company/`](company/), create an empty private
-repo instead and push a copy to it:
-
-```bash
-git clone https://github.com/SanvioLabs/sanvio-factory-skeleton.git my-factory && cd my-factory
-git remote rename origin upstream
-git remote add origin https://github.com/<you>/<your-factory>.git && git push -u origin main
-gh repo set-default <you>/<your-factory>
-gh label create loop-ready && gh label create loop-blocked
-./factory check
-```
+A fork starts with issues off, and GitHub runs none of its workflows until you
+open its **Actions** tab once and turn them on. The setup check fails on the first
+and asks for CI on `main`, which needs the second.
 
 `./factory` on its own lists everything you can run, and
 `./factory <command> --help` says more about one. It's a thin launcher for the
 Python files in [`scripts/`](scripts/), which you can still run by their paths.
 
-The labels are the ones the loop reads and writes. The setup check also asks
-for `main` to require CI before a merge; it names the setting when it's off.
+This much works the factory's own issues. To work issues in a code repo of
+yours, turn on the `projects` extension ([Extensions](#extensions)):
+[`INSTALL.md`](INSTALL.md) has every step, for you or your agent.
+
+The labels are the ones the loop reads and writes. The setup check fails, with
+the fix, when `gh` is signed out, your agent's command isn't installed, `origin`
+can't be reached, lacks `main` or is still this repo, or `loop-ready` is missing.
+It also asks for `main` to require CI before a merge; it names the setting when
+it's off, and says so when your GitHub plan doesn't offer that for a private repo.
 
 The hook in [`.githooks/`](.githooks/), which stops a commit holding a credential file or key
 and runs any gates you add, is off by default; CI runs it over every file on
 each pull request either way. To check commits on your machine too, see
-*Turning on the pre-commit hook*, below.
+[*Turning on the pre-commit hook*](#turning-on-the-pre-commit-hook).
 
 To keep a log of the sessions you hold with the agent yourself, not only the
-loop's, run `./factory sessions on` (*Logging*, below).
+loop's, run `./factory sessions on` ([*Logging*](#logging)).
 
 You need Python 3.9 or newer, `git`, the GitHub CLI signed in
 (`gh auth login`), and an agent to do the work: Claude Code's `claude` CLI,
-signed in, or Codex (*Using Codex*, below). No packages. CI runs the tests on
+signed in, or Codex ([*Using Codex*](#using-codex)). No packages. CI runs the tests on
 Linux, macOS and Windows.
 
 On Windows, a command installed as a `.cmd` file, such as `claude` installed
@@ -185,7 +200,7 @@ One gate runs in three places, and each catches what the one before missed.
 The job's skill runs it as its last step, so the agent fixes what it names
 before you see the work. That's the cheapest catch, but an agent can skip a
 step. The hook runs it on every commit from any tool, unless the hook is off
-in that clone or someone uses `--no-verify`. CI runs it on every push, and
+in that clone or someone uses `--no-verify`. CI runs it on every pull request and every push to `main` and `staging`, and
 once it's a required check, it's the one nobody can skip.
 
 A check earns a gate when a script can decide it, missing it costs more than
@@ -199,7 +214,7 @@ the work.
 ```bash
 ./factory run --dry-run    # which issue it would take, and nothing else
 ./factory run --once       # take one issue
-./factory run              # keep taking issues until none are ready
+./factory run              # keep taking issues, and wait for more, until stopped
 ./factory stop             # end at the next step
 tail -f .loop/loop.log     # watch it
 ```
@@ -208,7 +223,7 @@ One issue is one turn of five steps:
 
 | Step | What happens |
 |---|---|
-| Discover | Takes the lowest-numbered open issue labelled `loop-ready` that isn't blocked or someone else's. For an epic, its next sub-issue (*Epics*, below) |
+| Discover | Takes the lowest-numbered open issue labelled `loop-ready` that isn't blocked or someone else's. For an epic, its next sub-issue ([*Epics*](#epics)) |
 | Shape | A fresh agent writes the smallest plan that would count as done |
 | Build | A fresh agent makes the change in a git worktree in `~/.sanvio-loop/`, outside this clone |
 | Validate | The loop runs your tests itself, then a fresh agent reads the plan, the diff and the test output and ends with `VERDICT: PASS` or `VERDICT: FIX` |
@@ -238,7 +253,10 @@ why.
 
 ### Stopping it
 
-`stop` ends the loop at the next step. Ctrl-C, closing the
+`stop` ends the loop at the next step: the plan, build, test run
+or review under way finishes, and nothing after it starts, so no pull request
+opens. The issue keeps its label, and the next run plans it again on the same
+branch, with every round already committed still there. Ctrl-C, closing the
 terminal or a `kill` end it at once, and the agent or test command it was
 waiting on ends with it, along with anything that started. A run that dies
 outright, from `kill -9` or a power cut, can't do that, so it records the
@@ -255,16 +273,19 @@ Settings go in a `loop.json` at the root. Every key is optional:
 | `agent` | `claude -p --permission-mode acceptEdits` |
 | `reader_agent` | `claude -p` |
 | `test_command` | `python3 -m unittest discover -s tests`. Empty (`""`) skips the tests |
-| `base` | `main` |
+| `base` | `main`. The branch every round is built from |
+| `ready_label`, `blocked_label` | `loop-ready`, `loop-blocked` |
+| `poll_seconds` | `60`. How long `./factory run` waits before looking again when nothing is ready |
+| `worktree_dir` | `~/.sanvio-loop/<your factory's folder name>`. Where each issue's checkout goes |
 | `max_rounds` | `5` |
 | `max_issue_cost_usd` | `0` (no budget) |
 | `agent_timeout`, `test_timeout` | `1800` seconds each |
-| `egress_allow` | none. Hosts the container may reach besides GitHub and the agent's API (*In a container*, below) |
+| `egress_allow` | none. Hosts the container may reach besides GitHub and the agent's API ([*In a container*](#in-a-container)) |
 | `pre_commit` | `false`. `true` makes the setup check require the pre-commit hook |
 | `stop_on_block` | `false`. `true` takes no issue while any open issue is blocked |
-| `log_level` | `info`. The lowest level logged: `debug`, `info`, `warn` or `error` (*Logging*, below) |
-| `log_sessions` | `false`. `true` logs ordinary sessions too. Set it with `./factory sessions on` (*Logging*, below) |
-| `hooks` | none. Your own commands before, beside and after the loop's steps (*Hooks*, below) |
+| `log_level` | `info`. The lowest level logged: `debug`, `info`, `warn` or `error` ([*Logging*](#logging)) |
+| `log_sessions` | `false`. `true` logs ordinary sessions too. Set it with `./factory sessions on` ([*Logging*](#logging)) |
+| `hooks` | none. Your own commands before, beside and after the loop's steps ([*Hooks*](#hooks)) |
 
 ### Skipping the tests
 
@@ -371,7 +392,7 @@ entry in `hooks` says when, and what to run:
 | `pr` | | | It was merged or closed |
 
 - **What it's told:** one JSON object on stdin, with the same keys at every
-  point: `at`, `time`, `repo`, `issue`, `round`, `outcome`, `tests`, `review`,
+  point: `v` (the format's version, `1`), `at`, `time`, `repo`, `issue`, `round`, `outcome`, `tests`, `review`,
   `cost_usd`, `minutes`, `pr`, `pr_closed_at`, `folder` and `checkout`, the
   last two being paths. Never the issue's text or anything an agent wrote.
 - **When it fails:** one `WARN` line, its output in `hooks.txt` in the issue's
@@ -379,7 +400,8 @@ entry in `hooks` says when, and what to run:
   `"on_fail": "block"`, on a `pre` hook or `post:validate`, the step doesn't
   happen: the issue is blocked, or, before `discover`, no issue is taken until
   it passes, or, before `loop`, the loop doesn't start.
-- **How long it has:** `timeout` seconds, 60 unless you say. A `during` hook is
+- **How long it has:** `timeout` seconds, 60 unless you say, and no limit for a `during`
+  hook without `every`. A `during` hook is
   ended when its step ends, and `every` starts it again that many seconds after
   it finishes.
 - A `post` hook runs only when its step finished. An edit a hook makes to the
@@ -478,7 +500,7 @@ run starts: from chat, the loop, a schedule or another job (SPEC-007).
 `gateway.py invoke <job> --caller <name> --as chat|loop|schedule` prints
 `run <id>` or refuses, and `gateway.py finish <id>` closes it. Between the two:
 a request id (a loop or scheduled call must give one), no request run twice,
-the caller's own refusals, and one open run of a job at a time. A run left open
+the caller's own refusals, and one open run of a job at a time in each checkout. A run left open
 past its timeout (30 minutes unless the caller says) is closed as `abandoned`
 by the next call. Every call leaves one line in `.loop/calls/<job>.jsonl`:
 `done`, `failed`, `refused` with the step, or `abandoned`. Lines are kept 90
@@ -494,7 +516,10 @@ names (`gateway.py at <run> pre:draft`), `post:invoke` and `post:request` (at
 starts. `"on_fail": "block"` works at the `pre:` points and stops the call there,
 recorded as refused at that point. A job's own hooks, passed by its caller, run
 after the factory's and can't change one. The event holds the call's keys and
-never the caller's input. They're read once, when the call opens.
+never the caller's input. They're read once, when the call opens. In a checkout
+linked with `git worktree`, as the loop's are, they come from the main folder's
+`loop.json` and run from the main folder. If the main folder can't be found, as
+with a bare repo, the call is refused.
 
 ![One call through the gateway. A caller (chat, the loop, a schedule or another job) runs invoke. pre:handoff runs for a call with a parent, then pre:request for every call, then the checks (dedupe, policy, lock), then pre:invoke once the run is open, and the caller gets its run id. A block at pre:handoff, pre:request or pre:invoke, or a no from the checks, ends the call as refused, and the refusal is a line in the call log. While the job runs, during: hooks run beside it, and gateway.py at runs pre: and post: each step it names. finish runs post:invoke, writes the done or failed line to the call log, then runs post:request.](docs/gateway-hooks.png)
 
@@ -541,7 +566,7 @@ Both lines work as they are in PowerShell too, braces included.
 come from the environment, never the image: `GH_TOKEN` for `gh` and git, and
 `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` for Claude Code.
 For Azure DevOps, put the `azure-devops` extension and its `loop.json` settings in
-your clone first (*Trackers and code hosts*, above). The container then also
+your clone first ([*Trackers and code hosts*](#trackers-and-code-hosts)). The container then also
 allows Azure DevOps and Microsoft's sign-in, and signs `az` in as a service
 principal:
 
@@ -601,6 +626,11 @@ sbx exec -u root my-factory sh -c "cp root-ca.crt /usr/local/share/ca-certificat
 ```
 
 ### Where to run it
+
+Run one loop for each repo. The loop's lock covers its own clone, so a second
+loop on another machine can build the same issue, and its push is then refused:
+you pay for the run, and an issue that has a good pull request gets labelled
+`loop-blocked`.
 
 The loop runs your tests, on code an agent just wrote,
 as the user you start it as, with that user's `gh` login, SSH keys and any
@@ -669,8 +699,8 @@ Nine extensions are listed so far. `workflows` runs and builds workflows, from
 [Sanvio Factory extensions](https://github.com/SanvioLabs/sanvio-factory-extensions). `projects` runs the loop on your other
 code repos, cloned under [`projects/`](projects/), with your factory's rules in every
 prompt. `azure-devops` runs it on Azure Boards and Azure Repos, signed in
-through `az login` with your organisation's own Microsoft Entra ID (*Trackers
-and code hosts*, above). `discovery` shows a team where the factory could help,
+through `az login` with your organisation's own Microsoft Entra ID ([*Trackers
+and code hosts*](#trackers-and-code-hosts)). `discovery` shows a team where the factory could help,
 in a report with draft tickets. `evals` tests whether the loop's reviewer
 still catches bad work. `findings` turns a scanner's report into
 a few tickets, and scans again before a fix's pull request opens.
@@ -714,8 +744,8 @@ same way and open the pull request there.
 
 Git keeps your changes. Where you and the skeleton changed the same lines, the
 merge stops on a conflict: keep yours, take ours or combine them, then
-`git add` the file and `git commit`. In [`CHANGELOG.md`](CHANGELOG.md), keep both, the
-skeleton's entries above yours. Each entry's **Do:** line says what a version
+`git add` the file and `git commit`. [`CHANGELOG.md`](CHANGELOG.md) keeps both sides by itself
+once your factory has this version's `.gitattributes`. Before that, keep both by hand. Each entry's **Do:** line says what a version
 asks of you, so read them before you merge the pull request. A version holds
 every one before it, so you can skip a month but not part of one. The loop
 never takes an update by itself, and extensions update on their own, with
@@ -727,8 +757,8 @@ expect a conflict in every file you changed; merges after that are ordinary.
 
 ### Trying the next version early
 
-Everything merged since the last release waits on `staging` until the next
-one, and the top of its [`CHANGELOG.md`](https://github.com/SanvioLabs/sanvio-factory-skeleton/blob/staging/CHANGELOG.md)
+What's merged to `staging` goes out in the next release, which is cut from it
+a week before it ships, and the top of its [`CHANGELOG.md`](https://github.com/SanvioLabs/sanvio-factory-skeleton/blob/staging/CHANGELOG.md)
 says what's coming. To try it before it reaches `main`, merge it into a branch
 of your own in a second working copy, so your factory's `main` and the loop
 running on it stay as they are:
@@ -741,14 +771,34 @@ git merge upstream/staging
 ./factory check && python3 -m unittest discover -s tests
 ```
 
-Run the loop there on a test issue, or read the changes against your own rules
-and gates. `staging` passes CI on Linux, macOS and Windows, but it has no
+Read the changes there against your own rules and gates. The loop always
+builds from your `main`, so to watch it work on what's coming, use a throwaway
+factory instead (*No factory yet?*, below). `staging` passes CI on Linux, macOS and Windows, but it has no
 release notes and no support, and what's on it can still change before the
 release. Don't merge `try/next` into your `main`: take the release when it's
-tagged, as above. Git already has what you tried, so that merge only brings
-what changed since. Found a problem? Open an issue, and say it's on `staging`.
-When you're done, `git worktree remove ../my-factory-next` and
+tagged, as above. That merge brings the whole release, so a conflict you
+settled here comes up again there. Until the release, name the branch for every
+extension too, `projects` included: `./factory add projects --ref staging`. Found a problem? Open an
+issue, and say it's on `staging`. When you're done, `git worktree remove ../my-factory-next` and
 `git branch -D try/next`.
+
+No factory yet, or want to watch the loop on what's coming? Start a throwaway one from `staging` instead of `main`, in a
+private repo of its own:
+
+```bash
+gh repo create my-factory-next --private
+git clone -b staging https://github.com/SanvioLabs/sanvio-factory-skeleton.git my-factory-next && cd my-factory-next
+git switch -c main
+git remote rename origin upstream
+git remote add origin https://github.com/<you>/my-factory-next.git && git push -u origin main
+gh repo set-default <you>/my-factory-next
+gh label create loop-ready && gh label create loop-blocked
+./factory check
+```
+
+Open an issue there with a small change, label it `loop-ready`, and run
+`./factory run --once`. To pick up what lands on `staging` later, run
+`git fetch upstream` and merge `upstream/staging` again. Delete the repo when you're done.
 
 ## Support
 

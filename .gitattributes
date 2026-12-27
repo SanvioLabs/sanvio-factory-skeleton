@@ -3,3 +3,5 @@
 * text=auto eol=lf
 # Command Prompt can misread a batch file with LF line endings.
 *.cmd text eol=crlf
+# Your entries and a release's both go at the top, so a merge keeps both sides rather than stopping on a conflict.
+CHANGELOG.md merge=union

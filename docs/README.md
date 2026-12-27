@@ -4,6 +4,7 @@ Longer write-ups that don't belong in a rule or a skill.
 
 | Folder | Holds |
 |---|---|
+| [`start-here.md`](start-here.md) | The first page for someone new: a route for people who write code, with the line to give an agent, and one for people who don't |
 | [`specs/`](specs/) | One folder per feature, `specs/<NNN>-<name>/SPEC.md`: what it must do, how to check it, and the questions still open |
 | `*.gif`, `*.png` | The pictures in the [README](../README.md), from Sanvio Factory. Each one shows only what this skeleton has. The README shows a still `.png` of each animation, its last complete frame, and links the `.gif`, since an animation that loops can't be paused |
 | `gateway-hooks.png` | Where hooks run around one call through `scripts/gateway.py`, for the README's *The gateway*, drawn for [SPEC-007](specs/007-workflow-hooks/SPEC.md) |
