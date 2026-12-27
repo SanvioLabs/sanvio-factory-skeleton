@@ -193,7 +193,7 @@ None identified for this spec.
   needs the server to listen beyond this machine, with a certificate, and gets a
   spec of its own if it's wanted.
 - The four buttons in the room.
-- Talking to the room. The `voice` extension could join it later.
+- Talking to the room. SPEC-023 has it, and is built after this.
 - A loop on another machine, as for `monitor`.
 
 ## Open Questions
