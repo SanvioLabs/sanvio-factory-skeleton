@@ -75,8 +75,9 @@ person did, never from the agent's own half of the event. Text shaped like a key
 list of the extension's own: the check before a commit knows only two shapes.
 
 The project is the folder under `projects/` the session is in, or the factory itself.
-A session at the factory's root can't be told apart by project, so its choices go under
-the factory unless the agent names the project, which only `add` and `like` can do.
+A session at the factory's root can't be told apart by project. So `like` and `ask` note
+the project the agent named, and the answer to the same question, with the same options,
+is filed under it. An answer to a question the agent didn't check goes under the factory.
 
 Whether it's on is the hook's presence in the person's own settings, and nothing in
 `loop.json`: a factory shares that file, and each person says yes to their own record.
@@ -227,8 +228,8 @@ yes, and a customer's project needs its name in that model's settings.
 
 `like` shows one project's choices only. Sessions start at the factory's root, since one
 started inside `projects/` has none of the factory's hooks and records nothing. An answer
-in the question box is then filed under the factory unless the agent had moved into a
-project's folder, so a question about one customer could be shown while working on another. `on`
+in the question box is then filed under the factory unless the agent checked the question
+first or had moved into a project's folder, so a question about one customer could be shown while working on another. `on`
 and the guide say to leave it off where projects belong to different customers.
 
 ## Evaluation Requirements

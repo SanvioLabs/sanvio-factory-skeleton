@@ -13,11 +13,11 @@ Test first in every task. All of it is in the extensions repo until T010.
 
 ## Phase 1: The record
 
-- [ ] T001 Save the real events Claude Code gives a hook after its question box, with made-up questions, and write down what each holds
+- [x] T001 Save the real events Claude Code gives a hook after its question box, with made-up questions, and write down what each holds
   - Requirements: REQ-001, AC-001
   - Depends on: None
   - Verification: the saved events, in the tests' folder
-  - Open: T002 was built on the shape Claude Code's own session files show for these answers. A hook's real event is still to be saved, in T012's session
+  - Done 2026-12-26 with Claude Code 2.1.358: one pick, several with typed words, typed words alone, and a cancelled question, which gives a hook nothing. Each had the shape T002 was built on. Typed words with a comma come in double quotes
 - [x] T002 The hook turns an event into one line: a pick, several, typed words, a cancelled question and a malformed one
   - Requirements: REQ-001, REQ-002, AC-001
   - Depends on: T001
@@ -78,3 +78,4 @@ Test first in every task. All of it is in the extensions repo until T010.
   - Requirements: Goal 2, AC-006
   - Depends on: T011
   - Verification: the record beside what the agent said
+  - Partly done 2026-12-26: in one session the agent checked every question by itself, and each line it wrote was right, but only one past choice was close. Three are still to be shown. The session found that answers were filed under the factory while lookups named the project, now fixed
