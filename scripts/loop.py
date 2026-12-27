@@ -44,7 +44,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import hooks as hook_runner  # noqa: E402 (beside this file, however this one was loaded)
-from hooks import end_group, on_windows, own_group  # noqa: E402
+from hooks import end_group, finish, on_windows, own_group  # noqa: E402
 import logs  # noqa: E402 (the log's levels)
 import adapters  # noqa: E402 (the tracker and code host, SPEC-008; beside this file too)
 from adapters.repo import has_marker  # noqa: E402
@@ -672,7 +672,7 @@ class Loop:
         if which:
             self.record_child(child, proc.pid, which, cmd, cwd or self.root, shell, self.current)
         try:
-            out, err = proc.communicate(stdin, timeout=timeout)
+            out, err = finish(proc, stdin, timeout)
         except subprocess.TimeoutExpired:
             end_group(proc.pid)
             proc.communicate()

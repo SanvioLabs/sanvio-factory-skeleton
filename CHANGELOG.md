@@ -7,6 +7,17 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-26 · On Windows, Ctrl-C stops a working agent
+
+Ctrl-C did nothing on Windows until the agent, test run or hook the loop was waiting
+for had finished, so an agent could go on working, and spending, for as long as it
+took. The loop now ends it within a second or so, as it always has on macOS and Linux.
+
+Files: `scripts/hooks.py`, `scripts/loop.py`, `tests/test_interrupt.py`.
+
+**Do:** on Windows, take this version. Until you do, stop an agent by ending its
+process in Task Manager, since Ctrl-C and `./factory stop` both wait for it.
+
 ## 2026-12-26 · The gateway uses the main folder's hooks in every checkout
 
 A run in a checkout linked with `git worktree`, as the loop's are, now gets the hooks

@@ -57,6 +57,21 @@ def end_group(pid):
         pass
 
 
+def finish(proc, text=None, timeout=None):
+    """proc.communicate(), which a Ctrl-C can cut short. On Windows, Python can't answer one while it waits for
+    another program, so there it waits half a second at a time."""
+    if not on_windows():
+        return proc.communicate(text, timeout=timeout)
+    ends = None if timeout is None else time.monotonic() + timeout
+    while True:
+        try:
+            return proc.communicate(text, timeout=0.5 if ends is None else max(0, min(0.5, ends - time.monotonic())))
+        except subprocess.TimeoutExpired:
+            if ends is not None and time.monotonic() >= ends:
+                raise subprocess.TimeoutExpired(proc.args, timeout) from None
+            text = None  # it's been given
+
+
 def entry_problem(hook, points, may_block):
     """Why one entry can't be used, or None."""
     if not isinstance(hook, dict):
@@ -144,7 +159,7 @@ class Runner:
         self.started(name, proc.pid, subject)
         code, said = None, ""
         try:
-            said = proc.communicate(text, timeout=hook.get("timeout", TIMEOUT))[0]
+            said = finish(proc, text, hook.get("timeout", TIMEOUT))[0]
             code = proc.returncode
         except subprocess.TimeoutExpired:
             end_group(proc.pid)
