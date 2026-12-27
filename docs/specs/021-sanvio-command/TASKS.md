@@ -92,7 +92,7 @@ Test first in every task. All of it is in `SanvioLabs/sanvio` unless it says oth
 - [ ] T016 The repo and the tap made public, and the first release. On Pat's yes, once 2027.01 is out
   - Requirements: AC-013, NFR-003
   - Depends on: T015
-  - Before the tag: one live install without `--ref`, which can't work until 2027.01, and SEC-005's three settings, in place and read back. Someone watches the Windows screen during one install, for a pop-up
+  - Before the tag: one live install without `--ref`, which can't work until 2027.01, and SEC-005's three settings, in place and read back. Someone watches the Windows screen during one install, for a pop-up. `sanvio`'s README loses its "Not released yet" note
   - Verification: each command in the spec's table, on a clean machine
 - [ ] T017 The winget entry sent to Microsoft. On Pat's yes
   - Requirements: AC-013
@@ -102,6 +102,10 @@ Test first in every task. All of it is in `SanvioLabs/sanvio` unless it says oth
   - Requirements: US-001
   - Depends on: T016
   - Verification: the live page
+- [ ] T021 docs.sanviolabs.com gets a *Quick install* page, made from `sanvio`'s README, on the day of the first release
+  - Requirements: US-001
+  - Depends on: T016, since the site can only read a public repo and anyone can open its staging copy
+  - Verification: the live page, and its links
 - [ ] T019 This repo: `README.md`, `INSTALL.md`, `docs/start-here.md` and the changelog, for `2027.02`
   - Requirements: REQ-020, AC-012, AC-015
   - Depends on: T016

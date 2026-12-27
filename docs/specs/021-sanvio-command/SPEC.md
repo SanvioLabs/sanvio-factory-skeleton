@@ -192,7 +192,8 @@ Affected:
 - SanvioLabs/sanvio, SanvioLabs/homebrew-tap: new repos
 - microsoft/winget-pkgs: a pull request for each release
 - this repo: README.md (Set up), INSTALL.md (steps 1 to 5), docs/start-here.md
-- docs.sanviolabs.com: Set up comes from the README, so it follows
+- docs.sanviolabs.com: a *Quick install* page from `sanvio`'s README on the day of its
+  first release. Set up comes from this README, so it follows in 2027.02
 - sanviolabs.com: the commands on /factory
 ```
 
