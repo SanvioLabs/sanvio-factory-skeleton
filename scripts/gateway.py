@@ -83,6 +83,7 @@ NAME = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 LOCK_WAIT = 60  # seconds invoke or finish waits for a job's lock
 LOCK_STALE = 30  # seconds after which a lock nobody released is taken: it's only held for a read and a write
 VERSION = 1
+OUTCOMES = ("done", "failed", "refused", "abandoned")
 OWN_POINTS = ["pre:handoff", "pre:request", "during:request", "post:request", "pre:invoke", "during:invoke",
               "post:invoke"]
 OWN_BLOCKS = ["pre:handoff", "pre:request", "pre:invoke"]
@@ -173,13 +174,19 @@ def replace(source, target):
             time.sleep(0.05)
 
 
+def write_synced(path, data, mode="wb"):
+    """Write data and wait until it's on the disk, before a file takes another's name or lines leave the one they were
+    in: a power cut could otherwise keep the second step and lose the first."""
+    with open(str(path), mode) as out:
+        out.write(data)
+        out.flush()
+        os.fsync(out.fileno())
+
+
 def write_state(job, state):
     path = CALLS / (job + ".json")
     spare = path.with_suffix(".json.new")
-    with open(str(spare), "w", encoding="utf-8") as out:
-        out.write(json.dumps(state, indent=1, sort_keys=True) + "\n")
-        out.flush()
-        os.fsync(out.fileno())  # or a power cut could keep the new name and lose what's in it
+    write_synced(spare, (json.dumps(state, indent=1, sort_keys=True) + "\n").encode("utf-8"))
     replace(spare, path)
 
 
@@ -210,12 +217,13 @@ def read_lines(job):
     return good, bad
 
 
-def logged(entry, but=()):
-    """The outcome the call log already has for this request, other than those in but, or None."""
+def logged(entry):
+    """The outcome the call log already has for this request's run, or None. A duplicate refused in the clock tick the
+    run opened in has the same run and request, and isn't the run's own line."""
     for _, line in read_lines(entry["job"])[0]:
         ours = (line.get("run"), line.get("request")) == (entry["run"], entry["request"])
-        if ours and line.get("outcome") not in but:
-            return line.get("outcome")
+        if ours and line.get("outcome") in OUTCOMES and line.get("step") != "dedupe":
+            return line["outcome"]
     return None
 
 
@@ -233,14 +241,13 @@ def prune(job, state, now):
         aside.unlink()
     good, bad = read_lines(job)
     if bad:
-        with open(str(aside), "ab") as out:
-            out.write(b"".join(raw + b"\n" for raw in bad))
+        write_synced(aside, b"".join(raw + b"\n" for raw in bad), "ab")
         print("WARN {} of {}'s call-log lines can't be read, as a power cut can leave one: moved to {}".format(
             len(bad), job, aside), file=sys.stderr)
     kept = [raw for raw, entry in good if entry["time"] >= cutoff]
     if bad or len(kept) != len(good):
         spare = path.with_suffix(".jsonl.new")
-        spare.write_bytes(b"".join(raw + b"\n" for raw in kept))
+        write_synced(spare, b"".join(raw + b"\n" for raw in kept))
         replace(spare, path)
 
 
@@ -257,7 +264,7 @@ def record(entry, outcome, now, step=None, fields=None):
 def close(state, entry, outcome, now, step=None, fields=None):
     """Take the request off the open ones, and return its outcome: the one in the call log where an earlier close got
     that far and no further, so a request never has two lines."""
-    earlier = logged(entry, but=("refused",))
+    earlier = logged(entry)
     if earlier is None:
         record(entry, outcome, now, step, fields)
     outcome = earlier or outcome
@@ -458,7 +465,10 @@ def check_hook_result(entry, step, why):
         require_open(state, entry, step)
         if why:
             del state["open"][entry["run"]]
-            refuse(state, entry, clock(), step, "{} stopped: {}".format(entry["run"], why))
+            if logged(entry) is None:
+                refuse(state, entry, clock(), step, "{} stopped: {}".format(entry["run"], why))
+            write_state(entry["job"], state)  # an earlier try got as far as its line
+            raise Refused("{} stopped: {}".format(entry["run"], why))
 
 
 def open_entry(run):
@@ -516,11 +526,13 @@ def finish(run, outcome="done", fields=None):
         if entry is None:
             raise Refused("{} was closed while its post:invoke hooks ran".format(run))
         try:
-            outcome = close(state, entry, outcome, now, fields=fields)
+            asked, outcome = outcome, close(state, entry, outcome, now, fields=fields)
             prune(job, state, now)
             write_state(job, state)
         except Exception:
             raise Failed("the gateway failed at finish for {}".format(run))
+    if outcome != asked:
+        print("WARN {0} was already logged as {1}, so it stays {1}".format(run, outcome), file=sys.stderr)
     run_hooks(entry, "post:request", outcome=outcome, fields=fields)
 
 

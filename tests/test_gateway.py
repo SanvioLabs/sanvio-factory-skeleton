@@ -344,6 +344,75 @@ class HalfLine(Gate):
                 self.assertIn({"run": run, "closed": self.now.isoformat(), "outcome": "done"},
                               list(self.state()["done"].values()))
 
+    def test_a_retry_naming_another_outcome_says_which_one_the_log_has(self):
+        run = self.invoke()
+        with mock.patch.object(gateway, "write_state", side_effect=OSError("disk")), self.assertRaises(gateway.Failed):
+            gateway.finish(run)
+        _, said = self.said(gateway.finish, run, "failed")
+        self.assertEqual(said, ["WARN {} was already logged as done, so it stays done".format(run)])
+
+    def test_a_blocked_step_whose_state_write_fails_leaves_one_line(self):
+        for close in ("finish", "sweep"):
+            with self.subTest(close=close):
+                run = self.invoke(steps=["draft"])
+                with mock.patch.object(gateway, "run_hooks", return_value="blocked"), \
+                        mock.patch.object(gateway, "write_state", side_effect=OSError("disk")), \
+                        self.assertRaises((gateway.Failed, gateway.Refused, OSError)):
+                    gateway.at(run, "pre:draft")
+                self.assertEqual(list(self.state()["open"]), [run])
+                if close == "finish":
+                    self.said(gateway.finish, run, "failed")
+                else:
+                    self.later(minutes=31)
+                    gateway.finish(self.invoke())
+                self.assertEqual([line["outcome"] for line in self.log() if line["run"] == run], ["refused"])
+
+    def test_a_blocked_step_tried_again_after_its_state_write_failed_leaves_one_line(self):
+        run = self.invoke(steps=["draft"])
+        with mock.patch.object(gateway, "run_hooks", return_value="blocked"):
+            with mock.patch.object(gateway, "write_state", side_effect=OSError("disk")), self.assertRaises(OSError):
+                gateway.at(run, "pre:draft")
+            with self.assertRaisesRegex(gateway.Refused, "stopped: blocked"):
+                gateway.at(run, "pre:draft")
+        self.assertEqual([line["outcome"] for line in self.log() if line["run"] == run], ["refused"])
+        self.assertEqual(self.state()["open"], {})
+
+    def test_a_duplicate_refused_in_the_same_clock_tick_doesnt_stand_in_for_the_run(self):
+        run = self.invoke("loop", request="twice")
+        with self.assertRaisesRegex(gateway.Refused, "duplicate"):
+            gateway.invoke("workflows", "report", "loop", request="twice")
+        gateway.finish(run)
+        self.assertEqual([line["outcome"] for line in self.log() if line["run"] == run], ["refused", "done"])
+
+    def test_a_line_with_an_outcome_the_gateway_never_writes_isnt_taken_for_the_runs(self):
+        run = self.invoke()
+        request = self.state()["open"][run]["request"]
+        with open(self.path, "a") as out:
+            for outcome in ("\x1b[2Jfine", ["done"], None):
+                out.write(json.dumps({"time": self.now.isoformat(), "run": run, "request": request,
+                                      "outcome": outcome}) + "\n")
+        self.assertEqual(self.said(gateway.finish, run), (None, []))
+        self.assertEqual(self.log()[-1]["outcome"], "done")
+        self.assertEqual([done["outcome"] for done in self.state()["done"].values()], ["done", "done"])
+
+    def test_every_file_it_replaces_or_moves_lines_to_is_synced_first(self):
+        with open(self.path, "ab") as out:
+            out.write(self.HALF)
+        done, real_replace, real_sync = [], gateway.os.replace, gateway.os.fsync
+
+        def sync(handle):
+            done.append("sync")
+            real_sync(handle)
+
+        def replace(source, target):
+            done.append(Path(target).name)
+            real_replace(source, target)
+        with mock.patch.object(gateway.os, "fsync", sync), mock.patch.object(gateway.os, "replace", replace):
+            self.said(gateway.finish, self.invoke())
+        self.assertEqual(done[:3], ["sync", "sync", "report.jsonl"])  # the lines moved aside, then the log without them
+        for before, name in zip(done, done[1:]):
+            self.assertTrue(name == "sync" or before == "sync", done)
+
     def test_a_run_a_failed_finish_left_open_isnt_logged_again_as_abandoned(self):
         run = self.invoke()
         with mock.patch.object(gateway, "write_state", side_effect=OSError("disk")), self.assertRaises(gateway.Failed):
