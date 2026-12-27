@@ -128,7 +128,7 @@ section.
 | REQ-007 | Ubiquitous | The room shall offer no action that changes a label, the loop or a file. |
 | REQ-008 | Event-Driven | When `--quest` is given, the command shall reverse the port, open the room in the headset, and remove that reverse when it stops. |
 | REQ-009 | Unwanted | If `adb` is missing, or sees no headset or more than one, then `--quest` shall say which, and serve the page anyway. |
-| REQ-010 | Ubiquitous | The room shall hold 72 frames a second on a Quest 3 or 3S with 100 cards on the board. |
+| REQ-010 | Ubiquitous | The room shall hold 72 frames a second on a Quest 2 with 100 cards on the board. |
 | REQ-011 | Ubiquitous | The room shall need no movement, move the view only with the person's head, show nothing flashing, and never tell a state by colour alone. |
 | REQ-012 | Ubiquitous | The same address shall work in a desktop browser as a flat 3D view. |
 
@@ -204,4 +204,6 @@ Answered by Pat, 2026-12-27:
 - [x] It's for a Meta Quest on USB first, so the server stays on this machine.
 - [x] It draws with a copied, pinned three.js, not raw WebGL.
 - [x] A factory loop builds it, after `monitor`'s board.
-- [x] Q1. The live check is on a Quest 3 or 3S. A Quest 2 is best effort.
+- [x] Q1. The live check is on a Quest 2, the headset there is to test on and the slowest of
+  the three. A Quest 3 or 3S should do at least as well, and isn't checked. This replaces
+  the first answer, which was a Quest 3 or 3S.

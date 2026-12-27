@@ -73,7 +73,7 @@ that `skeleton` folder afterwards.
   - Requirements: REQ-005, REQ-006, REQ-012, AC-007
   - Depends on: T009
   - Verification: what the room showed beside `monitor`'s page at each step
-- [ ] T011 Pat follows one sandbox issue from label to merge in a Quest 3, seated, pointing at its card at each step, once with a controller and once with a hand. Then a made-up board of 100 cards, with the frame rate on screen
+- [ ] T011 Pat follows one sandbox issue from label to merge in a Quest 2, seated, pointing at its card at each step, once with a controller and once with a hand. Then a made-up board of 100 cards, with the frame rate on screen
   - Requirements: REQ-002, REQ-004, REQ-010, REQ-011, AC-006
   - Depends on: T010, Pat's yes to the cost
   - Verification: the issue's log beside what the room showed, and the lowest frame rate seen with 100 cards, against 72

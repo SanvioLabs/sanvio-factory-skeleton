@@ -38,6 +38,10 @@ view, and picked a card with the mouse and with a controller, all under `monitor
 content security policy as it is. It took about 140 draw calls a frame for both eyes. An
 emulator says nothing about frame rate or comfort, which stay with AC-006.
 
+The same room then opened in a real Quest 2 over USB, with `adb reverse` and
+`am start` as this plan has them, and kept asking for the board. Pat sat in it and said
+it felt good, so the layout stands. Its frame rate wasn't measured.
+
 ## Architecture Impact
 
 None in the core. `vr.py` sits beside `monitor.py` in the factory's `scripts/`, imports
