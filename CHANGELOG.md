@@ -7,6 +7,10 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+The few changes people would take a release for also say, in one plain sentence,
+what they get: **In short:**, on a line of its own above *Files*. The docs site's
+*Coming next* page puts those first.
+
 ## 2026-12-27 · A waiting loop stops within a second or so
 
 With nothing ready, the loop waits `poll_seconds`, 60 unless you set it, before it
@@ -22,6 +26,8 @@ Files: `scripts/loop.py`, `tests/test_loop.py`.
 Ctrl-C did nothing on Windows until the agent, test run or hook the loop was waiting
 for had finished, so an agent could go on working, and spending, for as long as it
 took. The loop now ends it within a second or so, as it always has on macOS and Linux.
+
+**In short:** On Windows, Ctrl-C stops a working agent within a second or so, so it can't go on spending.
 
 Files: `scripts/hooks.py`, `scripts/loop.py`, `tests/test_interrupt.py`.
 
@@ -178,6 +184,8 @@ The loop checks a local branch against its pull request even if the
 checkout is gone. If it cannot verify or remove the branch, it logs
 `KEPT` and checks again on the next pass.
 
+**In short:** Work your factory hasn't published yet is kept if its folder goes missing.
+
 Files: `scripts/loop.py`, `tests/test_loop.py`.
 
 **Do:** Check the `KEPT` line before removing a branch by hand.
@@ -295,6 +303,8 @@ account: it keeps everything in `company/work/`, which git ignores. `INSTALL.md`
 a part for it, *Without GitHub*, and Start here says which AI plan to use with real
 customers' details.
 
+**In short:** Say "get me started" and your agent takes you from setup to your first piece of work, even if you don't write code.
+
 Files: `skills/orientation/SKILL.md`, `skills/README.md`, `AGENTS.md`, `INSTALL.md`,
 `docs/start-here.md`.
 
@@ -318,6 +328,8 @@ committed.
 
 The tests no longer fail now and then with `Directory not empty: 'objects'`: git
 was repacking in the background while a test removed its repo.
+
+**In short:** The setup check catches more of what stops a factory running, and `./factory stop` works partway through an issue.
 
 Files: `scripts/check_setup.py`, `scripts/loop.py`, `scripts/extensions.py`,
 `scripts/adapters/__init__.py`, `scripts/adapters/repo/__init__.py`,
@@ -404,6 +416,8 @@ Files: `README.md`.
 changes whose right answer is known, so you can compare two models or check an
 edit to your rules.
 
+**In short:** Measure how well your factory's reviewer catches mistakes, so you can compare models or rules.
+
 Files: `extensions/known.json`, `README.md`,
 `docs/specs/011-evals/SPEC.md`.
 
@@ -415,6 +429,8 @@ Files: `extensions/known.json`, `README.md`,
 technical debt or security. It drafts a few tickets for the loop, and can scan
 again before a fix's pull request opens.
 
+**In short:** Turn a security or code scanner's report into a few tickets your factory can work on.
+
 Files: `extensions/known.json`, `README.md`.
 
 **Do:** nothing.
@@ -425,6 +441,8 @@ Files: `extensions/known.json`, `README.md`.
 hello` checks it and runs its tests in a throwaway copy of your factory, with
 nothing pushed. `./factory try hello hello Pat` runs its command there.
 [`extensions/README.md`](extensions/README.md) has the steps.
+
+**In short:** Start an extension of your own and test it safely before you share it.
 
 Files: `scripts/make_extension.py`, `scripts/cli.py`, `scripts/extensions.py`,
 `tests/test_make_extension.py`, `extensions/README.md`, `README.md`.
@@ -444,6 +462,8 @@ permission rules that name them still work.
 `update` also follows an extension that moved to another folder in its repo.
 You no longer edit `factory.json` first.
 
+**In short:** Run, check and extend your factory with one command, `./factory`, on Mac, Linux and Windows.
+
 Files: `factory`, `factory.cmd`, `scripts/cli.py`, `scripts/extensions.py`,
 `scripts/check_setup.py`, `scripts/sessions.py`, `extensions/known.json`,
 `.gitattributes`, `tests/test_cli.py`, and the guides.
@@ -455,6 +475,8 @@ each one whose command you want.
 
 `./factory add` now finds `discovery`, `review-replies`,
 `pqc` and `voice` by name. README.md, *Extensions*, says what each one does.
+
+**In short:** Add discovery, review replies, a post-quantum check or voice to your factory by name.
 
 Files: `extensions/known.json`, `README.md`, `tests/test_extensions.py`.
 
