@@ -1,6 +1,6 @@
 ---
 id: SPEC-022
-status: draft
+status: ready
 created: 2026-12-27
 updated: 2026-12-27
 owner: Pat
@@ -106,10 +106,10 @@ onto a canvas, so text from an issue can never become markup.
 
 ## Affected Areas
 
-In the extensions repo, a new `extensions/vr/`, and two changes to `monitor`: one way
-for another extension to add a page to its server, and its `Host` check accepting
-`localhost:<port>` while `vr` is on (SEC-001). In this repo, `extensions/known.json` and
-the README's Extensions section.
+In the extensions repo, a new `extensions/vr/`. `monitor` doesn't change: `vr` builds
+on its server and handler, and `monitor`'s `Host` check already accepts
+`localhost:<port>`. In this repo, `extensions/known.json` and the README's Extensions
+section.
 
 ## Requirements
 
@@ -124,7 +124,7 @@ the README's Extensions section.
 | REQ-007 | Ubiquitous | The room shall offer no action that changes a label, the loop or a file. |
 | REQ-008 | Event-Driven | When `--quest` is given, the command shall reverse the port, open the room in the headset, and remove that reverse when it stops. |
 | REQ-009 | Unwanted | If `adb` is missing, or sees no headset or more than one, then `--quest` shall say which, and serve the page anyway. |
-| REQ-010 | Ubiquitous | The room shall keep the headset's frame rate with 100 cards on the board. |
+| REQ-010 | Ubiquitous | The room shall hold 72 frames a second on a Quest 3 or 3S with 100 cards on the board. |
 | REQ-011 | Ubiquitous | The room shall need no movement, move the view only with the person's head, show nothing flashing, and never tell a state by colour alone. |
 | REQ-012 | Ubiquitous | The same address shall work in a desktop browser as a flat 3D view. |
 
@@ -156,7 +156,7 @@ can't see inside a headset, so AC-006 and AC-007 are done by a person.
 
 | ID | Requirement |
 |---|---|
-| SEC-001 | The server shall listen on `127.0.0.1` only, as `monitor`'s does. While `vr` is on, it shall accept `localhost:<port>` as its own `Host` as well, since that's what the headset asks for, and nothing else. |
+| SEC-001 | The server shall listen on `127.0.0.1` only, as `monitor`'s does. It shall accept `localhost:<port>` as its own `Host` as well, as `monitor` already does, since that's what the headset asks for, and nothing else. |
 | SEC-002 | Every word from an issue, a plan, test output or a review shall be drawn as text on a canvas, never as HTML, and no link in the room shall be followed from it. |
 | SEC-003 | The page shall load only from its own server, under `monitor`'s content security policy, and the copied three.js shall be refused if its SHA-256 doesn't match. |
 | SEC-004 | `--quest` shall reverse only the server's own port and remove only that reverse. It shall never open a port on the headset to this machine. |
@@ -199,7 +199,4 @@ Answered by Pat, 2026-12-27:
 - [x] It's for a Meta Quest on USB first, so the server stays on this machine.
 - [x] It draws with a copied, pinned three.js, not raw WebGL.
 - [x] A factory loop builds it, after `monitor`'s board.
-
-Still open:
-
-- [ ] Q1. Which Quest is the live check on? REQ-010's frame rate is set by it.
+- [x] Q1. The live check is on a Quest 3 or 3S. A Quest 2 is best effort.

@@ -1,0 +1,70 @@
+---
+spec: SPEC-022
+status: ready
+created: 2026-12-27
+updated: 2026-12-27
+---
+
+# Tasks: SPEC-022
+
+Execution state for this spec. A fresh session resumes from the checkboxes. Each
+task: the spec IDs it serves, what it depends on, who does it, and the command that
+proves it. Test first in every task.
+
+Nothing here starts before `monitor` is on the extensions repo's `staging`: this
+repo's #146 and the extensions repo's #45, after the January 19 cut.
+
+## Phase 1: Before the loop (extensions repo, by hand)
+
+- [ ] T001 three.js copied in: one pinned release's `three.module.min.js` from npm, checked against npm's published integrity, its licence beside it, and its version and SHA-256 in `extension.json`
+  - Requirements: SEC-003, FS-003
+  - Depends on: `monitor` on `staging`
+  - Who: a person. The builder can't fetch or hash, and mustn't type a library out
+  - Verification: `shasum -a 256 extensions/vr/scripts/vr/three.module.min.js` matches `extension.json`
+
+## Phase 2: The room (extensions repo, the factory loop, one issue each)
+
+- [ ] T002 `layout(state)` places each column and card on a curved wall: the same for the same state, *Needs you* nearest the middle, a card's order kept as cards move, and 100 cards fitting
+  - Requirements: REQ-001, REQ-003, AC-001
+  - Depends on: T001
+  - Verification: `python3 -m unittest tests.test_vr -k layout`
+- [ ] T003 `./factory vr` serves `/vr`, the copied library and `/api/layout` through `monitor`'s server: its key, its `Host` check, no write of any kind, and a refusal to start when the library's hash is wrong
+  - Requirements: REQ-007, SEC-001, SEC-003, AC-003, AC-005
+  - Depends on: T002
+  - Verification: `python3 -m unittest tests.test_vr -k serve`
+- [ ] T004 `--quest`: one headset or say why, reverse its own port, open the address in single quotes, and remove the reverse on stop and on Ctrl-C
+  - Requirements: REQ-008, REQ-009, SEC-004, AC-004
+  - Depends on: T003
+  - Verification: `python3 -m unittest tests.test_vr -k quest`
+- [ ] T005 The room: the wall, each card's words on a canvas, pointing and selecting with controllers or hands, the details panel, the loop's state above, a flat view in a desktop browser, and no HTML written from data
+  - Requirements: REQ-002, REQ-004, REQ-011, REQ-012, SEC-002, FS-004
+  - Depends on: T003
+  - Verification: `python3 -m unittest tests.test_vr -k page`
+- [ ] T006 No loop, a loop it can't vouch for, and a board that can't be read: the room says so and keeps the last cards
+  - Requirements: REQ-005, REQ-006, AC-002
+  - Depends on: T005
+  - Verification: `python3 -m unittest tests.test_vr -k unread`
+- [ ] T007 The guide, `extension.json`'s rows and setup steps, and the changelog
+  - Requirements: Goals 1 to 3
+  - Depends on: T004, T006
+  - Verification: `python3 tests/in_skeleton.py skeleton vr`
+
+## Phase 3: Release and the checks a person does
+
+- [ ] T008 `vr` in this repo's `known.json` and the README's Extensions section, after the extensions release
+  - Requirements: Goal 1
+  - Depends on: T007
+  - Who: by hand, in this repo
+  - Verification: `python3 -m unittest tests.test_cli tests.test_extensions`
+- [ ] T009 An independent review of the diff, its findings fixed
+  - Requirements: SEC-001 to SEC-004
+  - Depends on: T007
+  - Verification: the review's report
+- [ ] T010 One issue followed in a desktop browser and in a WebXR emulator
+  - Requirements: REQ-012, AC-007
+  - Depends on: T009
+  - Verification: what the room showed beside `monitor`'s page at each step
+- [ ] T011 Pat follows one sandbox issue from label to merge in a Quest 3, seated, pointing at its card at each step, with the frame rate on screen
+  - Requirements: REQ-002, REQ-004, REQ-010, REQ-011, AC-006
+  - Depends on: T010, Pat's yes to the cost
+  - Verification: the issue's log beside what the room showed, and the lowest frame rate seen
