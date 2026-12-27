@@ -16,6 +16,8 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import quiet_git  # noqa: E402,F401 (git does no upkeep behind a test that removes its repo)
 import extensions as ext  # noqa: E402
 
 SHA = "a" * 40
@@ -187,6 +189,23 @@ class Hashes(unittest.TestCase):
 
 
 class PlanAdd(unittest.TestCase):
+    def test_two_new_names_for_one_file_cannot_overwrite_each_other(self):
+        files = {"docs/Über.md": b"first", "docs/über.md": b"second"}
+        spec = extension(files=[{"from": p, "to": p} for p in files], rows={})
+        plan = ext.plan_add(empty(), spec, SOURCE, files, dict(CORE))
+        original = Path.open
+
+        def insensitive(path, *args, **kwargs):
+            if path.name == "über.md":
+                path = path.with_name("Über.md")
+            return original(path, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as where:
+            with mock.patch.object(Path, "open", insensitive), self.assertRaises(ext.Refused):
+                ext.apply(where, plan, "")
+            self.assertEqual((Path(where) / "docs/Über.md").read_bytes(), b"first")
+            self.assertFalse((Path(where) / "factory.json").exists())
+
     def test_add_writes_each_file_its_rows_and_its_manifest_entry(self):
         plan = ext.plan_add(empty(), extension(), SOURCE, FILES, dict(CORE))
         self.assertEqual(plan.writes, FILES)
@@ -253,6 +272,38 @@ class PlanAdd(unittest.TestCase):
 
 
 class PlanUpdate(unittest.TestCase):
+    def test_update_refuses_a_missing_requirement_before_changing_the_manifest(self):
+        manifest, tree = added()
+        before = ext.write_manifest(manifest)
+        with self.assertRaisesRegex(ext.Refused, "notes needs tasks"):
+            ext.plan_update(manifest, extension(requires=["tasks"]), dict(SOURCE, commit=SHA2), FILES, tree)
+        self.assertEqual(ext.write_manifest(manifest), before)
+
+    def test_update_names_every_member_of_a_dependency_cycle(self):
+        manifest, tree = added()
+        for name, needs in (("tasks", "notes"), ("reports", "tasks")):
+            other = extension(name=name, requires=[needs], rows={}, files=[])
+            plan = ext.plan_add(manifest, other, SOURCE, {}, tree)
+            manifest, tree = plan.manifest, applied(tree, plan)
+        before = ext.write_manifest(manifest)
+        for dependency in ("notes", "tasks", "reports"):
+            with self.subTest(dependency=dependency):
+                with self.assertRaisesRegex(ext.Refused, "circular") as caught:
+                    ext.plan_update(manifest, extension(requires=[dependency]), SOURCE, FILES, tree)
+                for member in ("notes", "tasks", "reports"):
+                    self.assertIn(member, str(caught.exception))
+                    if member == dependency:
+                        break
+                self.assertEqual(ext.write_manifest(manifest), before)
+
+    def test_update_allows_present_acyclic_requirements(self):
+        manifest, tree = added()
+        tasks = ext.plan_add(manifest, extension(name="tasks", rows={}, files=[]), SOURCE, {}, tree)
+        plan = ext.plan_update(tasks.manifest, extension(requires=["tasks"]), dict(SOURCE, commit=SHA2),
+                               FILES, applied(tree, tasks))
+        self.assertEqual(plan.manifest["extensions"]["notes"]["requires"], ["tasks"])
+        self.assertEqual(tasks.manifest["extensions"]["notes"]["requires"], [])
+
     def test_changed_new_and_dropped_files_follow_the_source(self):
         manifest, tree = added()
         new = extension(files=[{"from": "scripts/notes.py", "to": "scripts/notes.py"},
@@ -324,12 +375,15 @@ class PlanRemove(unittest.TestCase):
             ext.plan_remove(empty(), "notes", dict(CORE))
 
 
-GH_STAND_IN = """import os, sys
+GH_STAND_IN = """import json, os, sys
 with open(os.environ["EXT_TEST_GH_CALLS"], "a", encoding="utf-8") as calls:
     calls.write(" ".join(sys.argv[1:]) + "\\n")
-if sys.argv[1:3] == ["pr", "list"]:  # the pull requests EXT_TEST_PRS names, as gh pr list --json state,number does
+if sys.argv[1:3] == ["pr", "list"]:  # the pull requests EXT_TEST_PRS names, as gh pr list --json state,number,headRefOid does
     found = os.environ.get("EXT_TEST_PRS", "")
-    print(open(found, encoding="utf-8").read() if found and os.path.exists(found) else "[]")
+    prs = json.loads(open(found, encoding="utf-8").read()) if found and os.path.exists(found) else []
+    if sys.argv[sys.argv.index("--state") + 1] == "open":
+        prs = [pr for pr in prs if pr["state"] == "OPEN"]
+    print(json.dumps(prs[:30]))
 else:
     print("https://example.test/pull/7")
 """
@@ -393,8 +447,8 @@ class Repos(unittest.TestCase):
             self.addCleanup(patch.stop)
         self.said = []
 
-    def add(self, **kw):
-        return ext.add(self.work, "notes", repo=self.source.as_uri(), path="extensions/notes", ref="main",
+    def add(self, ref="main", **kw):
+        return ext.add(self.work, "notes", repo=self.source.as_uri(), path="extensions/notes", ref=ref,
                        allow_file=True, out=self.said.append, **kw)
 
     def merge(self, branch):
@@ -408,6 +462,14 @@ class Repos(unittest.TestCase):
         out = run_git(self.work, "ls-tree", "-r", "--name-only", "origin/main")
         return {p: subprocess.run(["git", "-C", str(self.work), "show", "origin/main:" + p], capture_output=True,
                                   check=True).stdout for p in out.split()}
+
+
+class LocalRecords(unittest.TestCase):
+    def test_git_ignores_the_records_an_extension_keeps(self):
+        """The workflows extension writes its run records in local-data/, and the loop commits all it finds."""
+        done = subprocess.run(["git", "check-ignore", "-q", "--no-index", "local-data/workflow-runs/terms.jsonl"],
+                              cwd=str(ext.ROOT))
+        self.assertEqual(done.returncode, 0)
 
 
 class Commands(unittest.TestCase):
@@ -489,6 +551,51 @@ class Fetch(Repos):
         self.assertEqual(entry["source"]["path"], "moved/notes")
         self.assertIn("It moved in its repo, from `extensions/notes`", self.calls.read_text(encoding="utf-8"))
 
+    def check_translated_folder(self, quoted):
+        folder = self.source / "docs" / "manual"
+        folder.mkdir(parents=True)
+        files = {"index.md": b"Contents\n", "日本語.md": "日本語\n".encode("utf-8")}
+        for name, data in files.items():
+            (folder / name).write_bytes(data)
+        sibling = self.source / "docs" / "manual-old"
+        sibling.mkdir()
+        (sibling / "old.md").write_bytes(b"old\n")
+        manifest = self.source / "extensions" / "notes" / "extension.json"
+        definition = json.loads(manifest.read_text(encoding="utf-8"))
+        definition["files"].append({"from": "docs/manual/", "to": "docs/guide/"})
+        manifest.write_text(json.dumps(definition), encoding="utf-8")
+        commit_all(self.source, "include translated docs")
+        with mock.patch.dict(os.environ, {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.quotePath",
+                                          "GIT_CONFIG_VALUE_0": quoted}):
+            self.add()
+        self.merge("extension/add-notes")
+        installed = ext.read_manifest((self.work / "factory.json").read_text(encoding="utf-8"))
+        recorded = installed["extensions"]["notes"]["files"]
+        self.assertEqual({name for name in recorded if name.startswith("docs/")},
+                         {"docs/guide/index.md", "docs/guide/日本語.md"})
+        for name, data in files.items():
+            path = "docs/guide/" + name
+            self.assertEqual((self.work / path).read_bytes().replace(b"\r\n", b"\n"), data)
+            self.assertEqual(recorded[path], ext.digest(data))
+
+    def test_folder_install_with_git_path_quoting(self):
+        self.check_translated_folder("true")
+
+    def test_folder_install_without_git_path_quoting(self):
+        self.check_translated_folder("false")
+
+    def test_failed_tree_listing_refuses_even_if_there_is_partial_output(self):
+        git = ext.git
+
+        def failing(command, *args, **kw):
+            if command == "ls-tree":
+                return 1, git(command, *args, **kw)[1]
+            return git(command, *args, **kw)
+
+        with mock.patch.object(ext, "git", failing), self.assertRaisesRegex(ext.Refused, "list the source"):
+            self.add()
+        self.assertFalse(self.calls.exists())
+
     def test_files_are_read_as_blobs_at_the_pin(self):
         commit = run_git(self.source, "rev-parse", "HEAD").strip()
         with tempfile.TemporaryDirectory() as where:
@@ -504,7 +611,7 @@ class Fetch(Repos):
                           encoding="utf-8")
         config = tmp / "gitconfig"
         command = '"{}" "{}" "{}"'.format(Path(sys.executable).as_posix(), script.as_posix(), marker.as_posix())
-        config.write_text('[filter "mark"]\n\tsmudge = {}\n\trequired = true\n'.format(command.replace('"', '\\"')),
+        config.write_text('[maintenance]\n\tauto = false\n[filter "mark"]\n\tsmudge = {}\n\trequired = true\n'.format(command.replace('"', '\\"')),
                           encoding="utf-8")
         (self.source / ".gitattributes").write_text("*.py filter=mark\n", encoding="utf-8")
         (self.source / "scripts" / "install.py").write_text("open('ran', 'w')\n", encoding="utf-8")
@@ -543,6 +650,28 @@ class Packs(Repos):
         self.assertEqual(item["source"]["path"], "examples/workflows/intake")
         self.assertEqual(len(item["source"]["commit"]), 40)
         self.assertEqual(files["workflows/intake/README.md"], b"# Intake\n")
+
+    def pack_refs(self):
+        """The branch each recorded pack, then each installed item, says it came from."""
+        files = self.main_files()
+        entry = ext.read_manifest(files["factory.json"].decode())["extensions"]["notes"]
+        return ([pack["source"]["ref"] for pack in entry["packs"]],
+                json.loads(files["workflows/intake/workflow.json"].decode())["source"]["ref"])
+
+    def test_the_default_pack_names_the_branch_its_extension_came_from(self):
+        """A blank one made workflows.py refuse every workflow the workflows extension installed (2026-12-26)."""
+        run_git(self.source, "checkout", "-q", "-b", "next")
+        self.add(ref="next")
+        self.merge("extension/add-notes")
+        self.assertEqual(self.pack_refs(), (["next"], "next"))
+
+    def test_a_pack_given_with_no_branch_names_its_repos_default_one(self):
+        other = Path(self.tmp.name) / "other"
+        run_git(Path(self.tmp.name), "clone", "-q", str(self.source), str(other))
+        run_git(other, "checkout", "-q", "-b", "trunk")
+        self.add(pack=other.as_uri() + "//examples/workflows")
+        self.merge("extension/add-notes")
+        self.assertEqual(self.pack_refs(), (["trunk"], "trunk"))
 
     def test_a_file_an_item_names_lands_where_its_path_points_from_the_copy(self):
         self.add()
@@ -597,6 +726,61 @@ class Land(Repos):
         self.assertEqual(run_git(self.work, "branch", "--list", "extension/*"), "")
         self.assertIn("  write  scripts/notes.py", self.said)
 
+    def test_preview_and_install_preserve_an_unpushed_local_branch(self):
+        branch = "extension/add-notes"
+        run_git(self.work, "switch", "-qc", branch)
+        (self.work / "draft.md").write_text("local draft", encoding="utf-8")
+        commit_all(self.work, "draft")
+        tip = run_git(self.work, "rev-parse", "HEAD")
+        run_git(self.work, "switch", "-q", "main")
+        self.add(dry_run=True)
+        self.assertEqual(run_git(self.work, "rev-parse", branch), tip)
+        self.assertFalse(self.calls.exists())
+        self.add()
+        self.assertEqual(run_git(self.work, "rev-parse", branch), tip)
+        self.assertNotEqual(run_git(self.work, "rev-parse", "origin/" + branch), tip)
+
+    def test_merged_name_alone_cannot_authorize_replacing_a_branch(self):
+        branch = "extension/add-notes"
+        run_git(self.work, "push", "-q", "origin", "HEAD:refs/heads/" + branch)
+        before = run_git(self.work, "ls-remote", "origin", "refs/heads/" + branch)
+        for fields in ({}, {"headRefOid": SHA}):
+            self.prs.write_text(json.dumps([dict(fields, state="MERGED", number=7)]), encoding="utf-8")
+            with self.assertRaises(ext.Refused):
+                self.add()
+            self.assertEqual(run_git(self.work, "ls-remote", "origin", "refs/heads/" + branch), before)
+
+    def test_an_older_open_pr_still_owns_the_branch(self):
+        ref = "refs/heads/extension/add-notes"
+        run_git(self.work, "push", "-q", "origin", "HEAD:" + ref)
+        tip = run_git(self.work, "rev-parse", "HEAD").strip()
+        prs = [{"number": n, "state": "MERGED", "headRefOid": tip} for n in range(31, 1, -1)]
+        prs.append({"number": 1, "state": "OPEN", "headRefOid": tip})
+        self.prs.write_text(json.dumps(prs), encoding="utf-8")
+        with self.assertRaisesRegex(ext.Refused, "open pull request #1"):
+            self.add()
+        self.assertEqual(run_git(self.work, "ls-remote", "origin", ref).split()[0], tip)
+        self.assertNotIn("pr create", self.calls.read_text(encoding="utf-8"))
+
+    def test_remote_change_during_planning_survives_publication(self):
+        ref = "refs/heads/extension/add-notes"
+        run_git(self.work, "push", "-q", "origin", "HEAD:" + ref)
+        old = run_git(self.work, "rev-parse", "HEAD").strip()
+        self.prs.write_text(json.dumps([{"number": 7, "state": "MERGED", "headRefOid": old}]), encoding="utf-8")
+        (self.work / "extra.md").write_text("new work", encoding="utf-8")
+        commit_all(self.work, "newer than the merge")
+        newer = run_git(self.work, "rev-parse", "HEAD").strip()
+        apply = ext.apply
+
+        def concurrent_push(*args):
+            run_git(self.work, "push", "-q", "origin", "HEAD:" + ref)
+            apply(*args)
+
+        with mock.patch.object(ext, "apply", concurrent_push), self.assertRaisesRegex(ext.Refused, "push failed"):
+            self.add()
+        self.assertEqual(run_git(self.work, "ls-remote", "origin", ref).split()[0], newer)
+        self.assertNotIn("pr create", self.calls.read_text(encoding="utf-8"))
+
     def test_an_add_refused_at_plan_time_leaves_no_branch_so_a_corrected_one_goes_through(self):
         (self.work / "scripts" / "notes.py").write_bytes(b"mine\n")
         commit_all(self.work, "a file of the same name")
@@ -623,7 +807,8 @@ class Land(Repos):
         self.merge("extension/add-notes")
         ext.remove(self.work, "notes", out=self.said.append)
         self.merge("extension/remove-notes")
-        self.prs.write_text('[{"number": 7, "state": "MERGED"}]', encoding="utf-8")
+        tip = run_git(self.work, "rev-parse", "origin/extension/add-notes").strip()
+        self.prs.write_text(json.dumps([{"number": 7, "state": "MERGED", "headRefOid": tip}]), encoding="utf-8")
         self.add()
         calls = self.calls.read_text(encoding="utf-8")
         self.assertEqual(calls.count("pr create --base main --head extension/add-notes"), 2)

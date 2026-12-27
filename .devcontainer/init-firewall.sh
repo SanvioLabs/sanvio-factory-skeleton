@@ -61,14 +61,26 @@ if ! ranges=$(curl -fsS --max-time 20 --retry 2 --retry-all-errors --retry-delay
 fi
 for cidr in $ranges $AZURE_RANGES; do ipset add allowed "$cidr" -exist; done
 
+# A host with several addresses can answer the next look-up with one that isn't on the list. So each name allowed by
+# address is held to the addresses looked up here, in /etc/hosts, unless a range above already covers it.
+PINS=""
+ADDRESSES=""
 for host in $HOSTS $EXTRA; do
-  ips=$(dig +short A "$host" | grep -E '^[0-9.]+$' || true)
+  ips=$(dig +short A "$host" | grep -E '^[0-9.]+$' | sort -u || true)
   if [ -z "$ips" ]; then
     echo "init-firewall: $host doesn't resolve; leaving it out" >&2
     continue
   fi
-  for ip in $ips; do ipset add allowed "$ip" -exist; done
+  for ip in $ips; do
+    ipset test allowed "$ip" 2>/dev/null || PINS+="$ip $host # init-firewall"$'\n'
+    ADDRESSES="$ADDRESSES $ip"
+  done
 done
+for ip in $ADDRESSES; do ipset add allowed "$ip" -exist; done
+# Written in place, since Docker mounts the file: a rename over it fails. A second run replaces the first one's lines.
+KEPT=$(grep -v '# init-firewall$' /etc/hosts || true)
+printf '%s\n%s' "$KEPT" "$PINS" > /etc/hosts \
+  || echo "init-firewall: /etc/hosts can't be written, so a host that changes address may be refused" >&2
 
 iptables -A OUTPUT -o lo -j ACCEPT
 iptables -A OUTPUT -p udp --dport 53 -j ACCEPT
