@@ -69,6 +69,21 @@ Files: `scripts/loop.py`, `tests/test_loop.py`.
 
 **Do:** nothing.
 
+## 2026-12-27 · A power cut can't stop a job through its call log
+
+A power cut could leave half a line at the end of `.loop/calls/<job>.jsonl`. After
+that, every new call of the job failed until a person mended the file. Now a line that
+can't be read is moved to `<job>.jsonl.bad` with one `WARN` line, and the job carries
+on. That file goes after the keep days. A `finish` that fails partway can be run again
+and never leaves a second line for its run.
+
+**In short:** A power cut no longer stops a workflow until someone repairs its log.
+
+Files: `scripts/gateway.py`, `tests/test_gateway.py`, `README.md`.
+
+**Do:** nothing. If you see that `WARN` line, look in the `.bad` file. A half line is
+usually a run that was closing when the power went.
+
 ## 2026-12-27 · An extension's pull request lists the hooks it brings
 
 A workflow from a pack can carry `hooks` of its own, and each one is a command that

@@ -455,7 +455,9 @@ the caller's own refusals, and one open run of a job at a time in each checkout.
 past its timeout (30 minutes unless the caller says) is closed as `abandoned`
 by the next call. Every call leaves one line in `.loop/calls/<job>.jsonl`:
 `done`, `failed`, `refused` with the step, or `abandoned`. Lines are kept 90
-days, or `SANVIO_KEEP_DAYS`, and none are dropped while `SANVIO_HOLD` is on.
+days, or `SANVIO_KEEP_DAYS`, and none are dropped while `SANVIO_HOLD` is on. A
+line that can't be read, as a power cut can leave, is moved to `<job>.jsonl.bad`
+with a `WARN` line, and the job carries on.
 The loop doesn't use it for its own issues.
 
 Hooks sit around a call too, in the same `hooks` list: an entry with

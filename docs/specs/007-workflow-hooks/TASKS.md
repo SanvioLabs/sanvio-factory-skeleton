@@ -116,4 +116,4 @@ What the review left, none of it needed by a criterion above:
 - Sanvio Factory's `workflows.py` makes two refusals before it reaches the gateway, so they leave no call-log line:
   the main folder's copy of a workflow can't be read, or the gateway is too old for a linked checkout.
 - One narrow case of SEC-001 needs an agent that can already change the checkout's own scripts. It's accepted.
-- A half-written last line in the call log stops a job until a person mends it: #145.
+- A half-written last line in the call log stopped a job until a person mended it. Fixed on 2026-12-27 (#145).
