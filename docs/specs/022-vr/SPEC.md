@@ -214,6 +214,7 @@ None identified for this spec.
   that would be a change to the core.
 - Talking to the room. The `voice` extension could join it later.
 - A loop on another machine, as for `monitor`.
+- A team's own panels in the room. SPEC-024 has them.
 
 ## Open Questions
 
