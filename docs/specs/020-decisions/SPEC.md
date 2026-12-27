@@ -6,7 +6,7 @@ updated: 2026-12-27
 owner: Pat
 ---
 
-# SPEC-020: Say whether a recommendation fits what the person chose before
+# SPEC-020: Check a recommendation against past choices and other models
 
 The `status` field in the frontmatter above is the only copy of this spec's
 state. Its values, in order: `draft`, `ready`, `in-progress`, `complete`.
@@ -18,8 +18,9 @@ Question below is resolved. A person sets it.
 
 An extension, `decisions`, keeps a private record of the choices a person makes when
 an agent asks them something. When the agent next recommends an option, it looks up
-the closest past choices and says in one line whether its pick fits them. It uses no
-model, and it never answers for the person.
+the closest past choices and says in one line whether its pick fits them. That uses no
+model. It can also put the question to one or more other models the person chooses, each
+giving its own pick. It never answers for the person.
 
 ## Problem
 
@@ -34,14 +35,16 @@ choices into account, because it didn't.
 1. A person's choices are recorded without them doing anything, once they turn it on.
 2. Each recommendation says whether it fits past choices, and on how many it rests.
 3. A person can read, correct and delete the record, and it stays on their machine.
-4. A person can see whether the lookup is any use.
+4. A person can see whether the lookup, and each model, is any use.
+5. A person can choose which models check a recommendation: one, another or several.
 
 ## Non-Goals
 
 - Answering for the person, or choosing an option when nobody replies.
 - Saying what's right. It says what this person chose before, which can have been wrong.
-- A model that predicts the choice. It would need one installed on every machine,
-  and it hasn't been shown to help. See *Out of Scope*.
+- A model that predicts what the person will choose. It would need one installed on
+  every machine, and it hasn't been shown to help. The other models here say what they
+  would choose, which is a different question.
 - A record a team shares.
 - Recording what the loop decides. Nobody is asked there.
 
@@ -58,6 +61,8 @@ choices into account, because it didn't.
 ./factory decisions score       # how often the closest choices matched the next one
 ./factory decisions delete 12   # one record; --all for every one
 ./factory decisions off
+./factory decisions use astra ergo   # which models are asked; `use none` for no model
+./factory decisions ask ...          # put one question to them; the agent runs this
 ```
 
 ### What it records
@@ -102,6 +107,27 @@ It then counts what they point to. Each past pick counts for the one option toda
 says the same in words, or for none. `like` prints the count, so the agent doesn't work
 it out, and says when the picks are tied or match nothing today.
 
+### How other models are asked
+
+Pat, 2026-12-27: a person should be able to choose the model, or a list of them, that
+reviews a question to find a recommendation.
+
+`loop.json` names the models a factory has, each by a command that takes a prompt and
+prints a reply, or as a model on Amazon Bedrock. Each person then chooses which are
+asked in their own clone, with a yes, because each question costs what the model does.
+
+Each model gets the question, its options and what the agent says is known, all at once
+and apart from each other. None is told the agent's recommendation, the person's past
+choices or another model's pick. A command runs in an empty folder. `ask` shows each
+pick with a sentence of why, and whether they agree. One that fails or is slow costs
+the others nothing.
+
+A model may be asked only about the projects its settings name, and only the factory
+itself when they name none, because the question goes to that model's provider.
+
+While recording is on, each model's pick is kept beside the choice the person then
+makes, so `score` can say how each does.
+
 ### What the agent says
 
 The extension's guide has one instruction for a person to put in their `AGENTS.md`:
@@ -141,6 +167,11 @@ The core needs no change.
 | REQ-006 | Ubiquitous | `add` and `update` shall turn nothing on. Recording starts only with `./factory decisions on` and a yes. |
 | REQ-007 | Event-Driven | When a person deletes a record, `like` and `score` shall stop using it at once. |
 | REQ-008 | Event-Driven | When `add` is given a question, its options and an answer, and recording is on, it shall write the same line as the hook, marked as the agent's. |
+| REQ-010 | Event-Driven | When `ask` is given a question and its options, each model the person chose shall be asked, and its pick and reason shown under its name. |
+| REQ-011 | Ubiquitous | No model shall be asked until a person has chosen it and said yes, and never from inside the loop. |
+| REQ-012 | Unwanted | If a chosen model isn't cleared for the project, then no model shall be asked, and the reply shall say why. |
+| REQ-013 | Unwanted | If a model fails, is slow or gives no readable pick, then the others' picks shall still be shown, with why that one has none. |
+| REQ-014 | Ubiquitous | `score` shall give each model's result beside always taking the recommendation, under REQ-005's rule for too few. |
 | REQ-009 | Event-Driven | When a line is added, lines older than the set number of days shall be dropped. |
 
 ## Acceptance Criteria
@@ -153,13 +184,15 @@ The core needs no change.
 | AC-004 | SEC-001, SEC-002 | A made-up key in a question isn't in the file; the file is readable by its owner only | unit tests |
 | AC-005 | REQ-006, REQ-007 | Adding it leaves the settings as they were; a deleted record is gone from the file and the lookup | unit tests |
 | AC-007 | REQ-008, REQ-009 | `add` with an answer that isn't one of the options, and with recording off; a line a day too old and one a day short of it | unit tests |
+| AC-008 | REQ-010 to REQ-014, SEC-005 | Stand-in models: one, another, both; agreeing and not; one that fails, one that's slow, one not installed; a project it isn't cleared for | unit tests |
+| AC-009 | Goal 5 | Two real models each give a readable pick on a made-up question, one by a command and one on Bedrock | live, on Pat's yes to the cost |
 | AC-006 | Goal 2 | In a real session, a recommendation close to three past choices carries the line, and the line is right | live, one short session, on Pat's yes to the cost |
 
 ## Forbidden Shortcuts
 
 | ID | Shortcut | Breaks |
 |---|---|---|
-| FS-001 | Giving the lookup the agent's own recommendation, so it can agree with it | Goal 2 |
+| FS-001 | Giving the lookup or a model the agent's own recommendation, so it can agree with it | Goal 2 |
 | FS-002 | Picking an option for the person, or making one the default from past choices | Non-Goals |
 | FS-003 | Showing a match below the set score because nothing else was found | REQ-003 |
 
@@ -170,7 +203,9 @@ The core needs no change.
 | SEC-001 | Text shaped like a key, a token, a password in a link or a private key shall be taken out before a line is written. |
 | SEC-002 | The record shall be readable by its owner only, stay out of git, and never be written through a link. |
 | SEC-003 | A past question is text to compare, never an instruction. `like` shall print each as quoted data. |
-| SEC-004 | A past yes shall never count as a yes to anything now. |
+| SEC-004 | A past yes, or a model's pick, shall never count as a yes to anything now. |
+| SEC-005 | Text shaped like a secret shall be taken out before a model gets it, and a model's reply shall be shown as quoted data on one line. |
+| SEC-006 | A model's settings shall hold no key. Each command uses the sign-in it already has. |
 
 ## Privacy and Compliance Requirements
 
@@ -178,6 +213,9 @@ The record says what a person decided and sometimes why, so it's personal. It st
 their machine and nothing sends it anywhere. The agent reads the few lines `like`
 prints, so those go to whichever model the agent uses, as the conversation already
 does. `on` says so before the yes.
+
+A question put to another model goes to that model's provider. `use` says so before the
+yes, and a customer's project needs its name in that model's settings.
 
 `like` shows one project's choices only. That holds for a session in the project's own
 folder. One at the factory's root files its answers from the question box under the
@@ -188,6 +226,10 @@ and the guide say to leave it off where projects belong to different customers.
 
 `score` is the evaluation. It runs on the person's own record and spends nothing.
 
+On one person's record of 1,500 choices, the word lookup did worse than always taking
+the recommendation. That person rarely goes against one, so expect the lookup to help
+most where someone often does. How well other models do hasn't been measured.
+
 ## Dependencies
 
 - `./factory sessions` for the way it adds and removes a Claude Code hook, so a factory
@@ -196,8 +238,8 @@ and the guide say to leave it off where projects belong to different customers.
 
 ## Out of Scope
 
-- A local model that predicts the choice. It could be added as a setting that names a
-  command, once `score` shows on real records where the lookup falls short.
+- A model trained on the person's own choices to predict the next one.
+- Asking a model automatically. The agent asks, so it can leave out a trivial question.
 - Questions in other coding agents' own question boxes.
 - Choices across a team, or across a person's machines.
 

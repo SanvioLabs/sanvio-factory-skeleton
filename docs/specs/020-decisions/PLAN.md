@@ -34,6 +34,9 @@ None on the core. Everything is one script in the extension.
   other's hooks in place.
 - **The lookup is a pure function**: past choices and a question in, a scored list out.
   `like` and `score` both use it, so what's measured is what's used.
+- **Other models run as the loop's agents do**: a command from `loop.json`, split as the
+  core splits it, with the prompt on stdin. Bedrock is built in because its command line
+  takes a file and not a prompt.
 - **A line says who wrote it**, `box` or `agent`, since only the first came from the
   person's own click.
 
@@ -102,6 +105,8 @@ the person runs `./factory decisions delete --all` or deletes the file.
 |---|---|
 | The person nearly always takes the recommendation, so the lookup adds little | `score` shows that beside the plain rule. The extension is optional |
 | A session at the factory's root works on a project, so its choices go under the factory | `like` and `add` take `--project`, and the guide tells the agent to give it. The hook can't know, so T001 looks at what the event holds |
+| A question about a customer's project reaches a provider they haven't agreed to | A model is cleared by project, and only for the factory itself unless someone says more |
+| Asking models for every small question costs money | Nothing is asked until a person chooses a model, and the guide's lines leave it to recommendations |
 | Two people use one clone | The record is one person's. The guide says so |
 | Shared words miss a question asked another way | Measured by `score`. A model is the next step if that's what falls short |
 | An agent records something the person didn't say | It's marked as the agent's, listed, and can be deleted |
