@@ -58,10 +58,16 @@ the checkboxes and the traceability table. Test first in every task.
   - Depends on: T007
   - Verification: the sandbox; evidence recorded here
   - Evidence: 2026-12-26, in the skeleton sandbox on its branch `proof/spec-007`: this repo's `staging` at `9f131e9`, then `./factory add workflows --ref staging` (Sanvio Factory `602e3f5`), all with real Claude sessions on the example workflows. Each run left one call-log line and one `post:request` line with the same run id: chat, `supplier-terms-20261226T102049968228`; hand-off, `supplier-setup-20261226T102248739915`, its parent the first; schedule, `supplier-setup-20261226T102417783198`. All three finished `done` with the gate passed. A second `due` started nothing
-- [ ] T009 In a linked checkout, the hooks are the main folder's: `gateway.py` here, then Sanvio Factory's copy, whose `workflows.py` reads a workflow's own hooks there too
+- [x] T009 In a linked checkout, the hooks are the main folder's: `gateway.py` here, then Sanvio Factory's copy, whose `workflows.py` reads a workflow's own hooks there too
   - Requirements: SEC-001, Q11
   - Depends on: T007
   - Verification: `python3 -m unittest tests.test_gateway`; Sanvio Factory's `tests.test_workflows_script`
+  - Evidence: 2026-12-27, #144, merged to `staging` (`d5fd4e2`), and Sanvio Factory #1153, merged to its `staging` (`405f697`), whose `gateway.py` is byte for byte the file at `d5fd4e2`. CI passes on both, on Linux and Windows. In a real linked checkout the main folder's hook ran and the branch's own didn't (2026-12-26)
+- [x] T010 The pull request `./factory add` or `update` opens lists every hook in the files it writes
+  - Requirements: SEC-002
+  - Depends on: T007
+  - Verification: `python3 -m unittest tests.test_extensions`
+  - Evidence: 2026-12-27, #163, with a test that failed first
 
 ## Requirement Traceability
 
@@ -91,9 +97,23 @@ the checkboxes and the traceability table. Test first in every task.
 | AC-007 | T003 | PASS (`tests/test_loop.py`) |
 | AC-009 | T006, T007 | PASS (Sanvio Factory #1145 and #1149) |
 | AC-010 | T008 | PASS (the sandbox) |
-| SEC-001 | T002, T009 | IN PROGRESS |
-| SEC-002 to SEC-005 | T002, T007 | NOT STARTED |
+| SEC-001 | T002, T009 | PASS (`scripts/gateway.py`; `scripts/workflows.py`, Sanvio Factory #1153) |
+| SEC-002 | T010 | PASS (`scripts/extensions.py`) |
+| SEC-003 | T002, T007 | PASS (the review) |
+| SEC-004 | T007 | PASS (the review) |
+| SEC-005 | T002, T009 | PASS (`scripts/gateway.py`), but see below |
 
 ## Verification Evidence
 
-Each task's own evidence is above. SEC-001 to SEC-005 are checked in the review before the spec is complete.
+Each task's own evidence is above. SEC-001 to SEC-005 were checked by an independent
+security review on 2026-12-26, in two rounds. The first found SEC-001, SEC-002 and SEC-005 not met. The second, after
+the fixes, found SEC-001, SEC-003, SEC-004 and SEC-005 met. SEC-002's fix (T010) came after it and has its own test.
+
+What the review left, none of it needed by a criterion above:
+
+- A hook's block names its point and run. A refusal by the gateway's own checks (policy, dedupe, a bad `hooks` list)
+  prints the reason alone. Its call-log line has the run and the step.
+- Sanvio Factory's `workflows.py` makes two refusals before it reaches the gateway, so they leave no call-log line:
+  the main folder's copy of a workflow can't be read, or the gateway is too old for a linked checkout.
+- One narrow case of SEC-001 needs an agent that can already change the checkout's own scripts. It's accepted.
+- A half-written last line in the call log stops a job until a person mends it: #145.
