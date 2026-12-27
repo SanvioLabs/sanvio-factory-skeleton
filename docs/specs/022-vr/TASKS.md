@@ -43,13 +43,17 @@ that `skeleton` folder afterwards.
   - Requirements: REQ-008, REQ-009, SEC-004, AC-004
   - Depends on: T003
   - Verification: `python3 -m unittest tests.test_vr -k quest`
-- [ ] T005 The room: the wall, each card's words on a canvas, pointing and selecting with controllers or hands, the details panel, the loop's state above, a flat view in a desktop browser, and no HTML written from data
-  - Requirements: REQ-002, REQ-004, REQ-011, REQ-012, SEC-002, FS-004
+- [ ] T005 The room: the wall, each card's words on a canvas, pointing and selecting with controllers or hands, a panel with the selected card's own words, the loop's state above, a flat view in a desktop browser, and no HTML written from data
+  - Requirements: REQ-002, REQ-011, REQ-012, SEC-002, FS-004
   - Depends on: T003
   - Verification: `python3 -m unittest tests.test_vr -k page`
+- [ ] T012 Watching the loop: the *Right now* panel, a card's details in parts, and *Open monitor's page*, with a refusal in words for anything that page asks to change
+  - Requirements: REQ-004, REQ-007, REQ-013, REQ-014, REQ-015, SEC-002, AC-008
+  - Depends on: T005
+  - Verification: `python3 -m unittest tests.test_vr -k watch`
 - [ ] T006 No loop, a loop it can't vouch for, and a board that can't be read: the room says so and keeps the last cards
   - Requirements: REQ-005, REQ-006, AC-002
-  - Depends on: T005
+  - Depends on: T012
   - Verification: `python3 -m unittest tests.test_vr -k unread`
 - [ ] T007 The guide, `extension.json`'s rows and setup steps, and the changelog
   - Requirements: Goals 1 to 3
@@ -70,10 +74,11 @@ that `skeleton` folder afterwards.
 - [ ] T010 One issue followed in a desktop browser and in a WebXR emulator, then what the unit tests can't see, on made-up boards:
   - columns of 6, 45, 46 and 100 cards, a long title, two repos with the same issue number, a long plan paged through, and a card that moves
   - the server stopped after a good read, then started again; an address from an earlier start; a dead loop, one it can't vouch for, and a tracker that fails
-  - Requirements: REQ-005, REQ-006, REQ-012, AC-007
+  - two loops working at once, a loop with no tests yet, one with tests from an earlier run, and `monitor`'s page opened and come back from
+  - Requirements: REQ-005, REQ-006, REQ-012 to REQ-015, AC-007, AC-009
   - Depends on: T009
   - Verification: what the room showed beside `monitor`'s page at each step
-- [ ] T011 Pat follows one sandbox issue from label to merge in a Quest 2, seated, pointing at its card at each step, once with a controller and once with a hand. Then a made-up board of 100 cards, with the frame rate on screen
-  - Requirements: REQ-002, REQ-004, REQ-010, REQ-011, AC-006
+- [ ] T011 Pat follows one sandbox issue from label to merge in a Quest 2, seated, pointing at its card at each step, once with a controller and once with a hand. Whether *Right now* and a card's tests can be read without leaning in. `monitor`'s page, and back. Then a made-up board of 100 cards, with the frame rate on screen
+  - Requirements: REQ-002, REQ-004, REQ-010, REQ-011, REQ-013, REQ-014, AC-006, AC-009
   - Depends on: T010, Pat's yes to the cost
   - Verification: the issue's log beside what the room showed, and the lowest frame rate seen with 100 cards, against 72

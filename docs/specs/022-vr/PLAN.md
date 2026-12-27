@@ -27,6 +27,10 @@ Read from `monitor` as drafted in the extensions repo's #45, which this builds o
 | `Handler.reply()` | Encodes text or JSON, not bytes. Both three.js files are UTF-8, so they're served as text, with `text/javascript` given as the kind: the default is JSON, which a browser won't run as a module |
 | `address()`, `main()` | Give `monitor`'s page and make `monitor`'s own `Server`, so `vr` has its own of each. Its address is `http://localhost:<port>/vr#<key>` |
 | `too_old()` | Refuses a core without `loop.running` and `Tracker.item`. `vr` asks the same, then whether `monitor` is there |
+| `Repo.files()` | Gives `[{"title", "text"}]`: the plan, tests, review, changes and ticket that exist. A title ends in *, from an earlier run* when the file is older than this run |
+| `loop.py`, where it tests | `test-output.txt` is written once, when the tests end. *Right now* can't show them as they run |
+| `monitor.html` | Keeps its key in the tab's `sessionStorage` as `monitor-key`, and takes it out of the address. `vr`'s page is on the same server, so with the same name each finds the other's key, *Back* included |
+| The drafted buttons, extensions #46 | Come with `do_POST()` on `monitor`'s handler, which `vr`'s handler would inherit. The page shows an `{"error": ...}` answer in words |
 | `extension.json` | `commands`, `files` and `rows`. `vr` adds `requires: ["monitor"]`. The file itself isn't copied into a factory |
 | `scripts/extensions.py` `MAX_BYTES` | `./factory add` refuses a file over 1 MB |
 | `tests/in_skeleton.py` | Copies in only the extensions it's given, so `vr`'s tests need `monitor` named too. An `extension.json` with no tests fails |
@@ -41,6 +45,11 @@ emulator says nothing about frame rate or comfort, which stay with AC-006.
 The same room then opened in a real Quest 2 over USB, with `adb reverse` and
 `am start` as this plan has them, and kept asking for the board. Pat sat in it and said
 it felt good, so the layout stands. Its frame rate wasn't measured.
+
+A later version added *Right now*, a card's parts as tabs, and the button to `monitor`'s
+page. A controller worked all three in the emulator, and the button worked from inside
+the room on the Quest 2. Nobody has said yet how the small test text reads there.
+Its tests filled in line by line, which was made up: the loop can't do that.
 
 ## Architecture Impact
 
@@ -59,6 +68,14 @@ it, and subclasses its `Handler` and `Server`. It adds:
 - **Four more paths**: `/vr`, the room's page; `/vr/three.module.min.js` and
   `/vr/three.core.min.js`, the copied library; and `/api/layout`, the state with
   each card's place, behind the key.
+- **A refusal for every write**: `vr`'s handler answers POST, PUT, PATCH and DELETE
+  itself, with 403 and `{"error": "This copy only looks. Run ./factory monitor for
+  that."}`, and never calls `monitor`'s. It reads a small body first, as `monitor` does,
+  so the answer isn't lost on Windows.
+- **Watching the loop**: *Right now* takes the working card from `/api/layout` and asks
+  `/api/files` for it every 5 seconds. It's 1.15 by 1.45 m, 2.35 m away, 57 degrees to
+  the right with its middle at 1.5 m, which clears *Done* by about 4 degrees. The way to
+  `monitor`'s page ends the headset view, waits for it to end, then opens `/`.
 - **`--quest`**: the `adb` steps, each with a stand-in in the tests.
 
 If `monitor`'s handler changes shape, `vr`'s tests fail in the same CI run, since
@@ -123,12 +140,12 @@ library, whose own text holds two addresses it never loads. Each check is proved
 breaking the code it covers. Linux, macOS and Windows, Python 3.9 and 3.13.
 
 What no test here can see: whether it draws, at what frame rate, and whether
-it's comfortable. Those are AC-006 and AC-007, done by a person.
+it's comfortable. Those are AC-006, AC-007 and AC-009, done by a person.
 
 ## How the factory builds it
 
-A factory loop takes T002 to T007, one issue each, in order, labelled by Pat after
-reading each one. Three steps aren't the loop's:
+A factory loop takes T002 to T007, with T012 between T005 and T006, one issue each,
+labelled by Pat after reading each one. Three steps aren't the loop's:
 
 - **T001, copying three.js.** The builder can't run commands, and shouldn't type a
   library out. A person fetches the release from npm, checks it against npm's
@@ -143,6 +160,6 @@ The loop's issues are filed once `monitor` (this repo's #146, the extensions rep
 ## Rollout Plan
 
 1. After the January 19 cut, `monitor` merges.
-2. T001 by hand, then T002 to T007 through the loop.
+2. T001 by hand, then T002 to T007 and T012 through the loop.
 3. Review, the desktop check and the headset check.
 4. Ships as `2027.03`, beside `monitor`'s Trends.

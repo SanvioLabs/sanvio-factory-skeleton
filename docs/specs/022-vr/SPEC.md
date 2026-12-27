@@ -19,9 +19,10 @@ Question below is resolved. A person sets it.
 An extension, `vr`, shows the `monitor` board (SPEC-019) as a room you sit in,
 wearing a Meta Quest. The six columns stand around you as a curved wall, each
 issue a card that moves as the loop works, with *Needs you* in front. A very full
-column counts the ones that don't fit. Trends hangs
-to one side. Pointing at a card opens its details. The room only shows: putting an
-issue on the loop, trying one again, starting and stopping stay on `monitor`'s page.
+column counts the ones that don't fit. A panel beside the wall shows what the loop is
+doing right now. Pointing at a card opens its details, and a button opens `monitor`'s
+own page in the headset's browser. The room only shows: to put an issue on the loop,
+try one again, start or stop, run `./factory monitor`.
 
 The headset reaches the page over its USB cable, so the server still listens on
 this machine only, as `monitor`'s does.
@@ -92,12 +93,22 @@ as a flat 3D view with the mouse, and in a WebXR emulator.
 | In front, a curved wall | The six columns, left to right as `monitor` orders them, *Needs you* nearest the middle of your view |
 | A card | Its number, title, repo when there's more than one, round, how long, cost when reported, and the column's word, never its colour alone |
 | A column with more than five cards | The first five in full, and the rest below them as small tiles: the number, and in *Needs you* a word for why. A tile opens the same details. A column holds 45. With more than that it shows 44, and a last tile says how many it doesn't show: 2 of 46, 56 of 100 |
-| Point at a card | A panel with its details from `monitor`: the plan, test output and review, as plain text, and the issue and pull request links as text |
-| To the right | Trends, as `monitor` shows them, once `monitor` has them |
+| Point at a card | A panel with its details from `monitor`, one part at a time, as plain text: *About* (its words from the board, the issue, and its links as text), then a tab for each file `monitor` gives, such as the plan, test output and review. Long text turns by the page. *Close* shuts it |
+| Right of the wall | *Right now*: the issue being worked on, its step out of plan, build, and test and review, the round, how long and cost, and the end of its last finished tests. Pointing at it opens that issue's tests. With more than one loop working it shows one at a time, says how many, and has a *Next* button |
+| Under *Right now* | *Open monitor's page*: leaves the room and shows the flat page in the headset's browser. *Back* returns to the room's page, where *Enter the room* is |
+| Further right | Trends, as `monitor` shows them, once `monitor` has them |
 | Above the wall | Whether a loop is running, as `monitor` says it, and when the board last read cleanly |
 
 Controllers and hands both point. A card that moves column slides there over a
 second; nothing else moves on its own, and nothing flashes.
+
+The loop writes its test output when the tests end, not as they run. So while they
+run, *Right now* says the step it's on and still shows the last tests that finished,
+under that name. Before any have finished in this run, it says so.
+
+`monitor`'s page opens from `vr`'s own server, which refuses every change. If the page
+has buttons, pressing one says that this copy only looks, and to run
+`./factory monitor` for that.
 
 ### Drawing it
 
@@ -122,7 +133,7 @@ section.
 | REQ-001 | Ubiquitous | Each issue shall be in the column `monitor`'s page shows it in, from the same board data: on a card of its own or, in a column of more than 45, counted on the last tile. The cards shown and that count shall add up to the column's issues. |
 | REQ-002 | Event-Driven | When the board changes, the room shall show it within 3 seconds, without reloading. |
 | REQ-003 | Ubiquitous | Where each column and card stands shall be worked out by the server, from the board, and be the same for the same board. |
-| REQ-004 | Event-Driven | When a person points at a card and selects it, the room shall show that card's details as `monitor` gives them. |
+| REQ-004 | Event-Driven | When a person points at a card and selects it, the room shall show that card's details as `monitor` gives them, one part at a time. |
 | REQ-005 | State-Driven | While no loop is running, or `monitor` can't tell, the room shall say so above the wall and show no card as being worked on. |
 | REQ-006 | Unwanted | If the board can't be read, then the room shall keep the last cards, say what couldn't be read, and when the last good read was. |
 | REQ-007 | Ubiquitous | The room shall offer no action that changes a label, the loop or a file. |
@@ -131,6 +142,9 @@ section.
 | REQ-010 | Ubiquitous | The room shall hold 72 frames a second on a Quest 2 with 100 cards on the board. |
 | REQ-011 | Ubiquitous | The room shall need no movement, move the view only with the person's head, show nothing flashing, and never tell a state by colour alone. |
 | REQ-012 | Ubiquitous | The same address shall work in a desktop browser as a flat 3D view. |
+| REQ-013 | State-Driven | While a loop is working on an issue, the room shall show that issue's step, round, time, cost when reported, and last finished tests, without anything being opened. Tests from an earlier run shall not be shown there. |
+| REQ-014 | Event-Driven | When a person chooses *Open monitor's page*, the room shall end the headset view and open `monitor`'s page from the same server, with no key in the address. Going back shall reach the room's page with nothing to paste. |
+| REQ-015 | Unwanted | If something on that page asks for a change, then the server shall refuse it and say to run `./factory monitor`. |
 
 ## Acceptance Criteria
 
@@ -144,8 +158,11 @@ section.
 | AC-006 | REQ-002, REQ-004, REQ-010, REQ-011, Goal 1 | Pat follows one sandbox issue from label to merge in a Quest, seated, for the whole run, and points at its card at each step. Then a made-up board of 100 cards, with the lowest frame rate seen at 72 or more | live, watched, a few dollars of model use, on Pat's yes |
 | AC-007 | REQ-005, REQ-006, REQ-012 | The same issue followed in a desktop browser and in a WebXR emulator, then the made-up boards and failures T010 lists | live, a person |
 
+| AC-008 | REQ-015, REQ-014 | Every request that writes, on `monitor`'s paths and on `vr`'s, gets the refusal in words and changes nothing; the room opens only the fixed address `/`, without the key | unit tests |
+| AC-009 | REQ-004, REQ-013, REQ-014 | In a Quest 2, seated: read *Right now* and a card's tests without leaning in, go to `monitor`'s page and back into the room, and see the same issue and step on both. In a desktop browser: no loop, two loops, no tests yet, and tests from an earlier run | live, a person |
+
 The loop builds and proves everything up to AC-006. Its checks run Python and
-can't see inside a headset, so AC-006 and AC-007 are done by a person.
+can't see inside a headset, so AC-006, AC-007 and AC-009 are done by a person.
 
 ## Forbidden Shortcuts
 
@@ -161,7 +178,7 @@ can't see inside a headset, so AC-006 and AC-007 are done by a person.
 | ID | Requirement |
 |---|---|
 | SEC-001 | The server shall listen on `127.0.0.1` only, as `monitor`'s does. It shall accept `localhost:<port>` as its own `Host` as well, as `monitor` already does, since that's what the headset asks for, and nothing else. |
-| SEC-002 | Every word from an issue, a plan, test output or a review shall be drawn as text on a canvas, never as HTML, and no link in the room shall be followed from it. |
+| SEC-002 | Every word from an issue, a plan, test output or a review shall be drawn as text on a canvas, never as HTML, and no link in the room shall be followed from it. The one address the room opens is its own server's `/`. |
 | SEC-003 | The page shall load only from its own server, under `monitor`'s content security policy, and the server shall refuse to start if either copied three.js file doesn't match its SHA-256. |
 | SEC-004 | `--quest` shall reverse only the server's own port and remove only that reverse. It shall use nothing else that opens a port, `adb forward` included. The one listener on the headset is that reverse. |
 
@@ -192,7 +209,9 @@ None identified for this spec.
 - A headset on the local network, or without a cable, such as a Vision Pro. It
   needs the server to listen beyond this machine, with a certificate, and gets a
   spec of its own if it's wanted.
-- The four buttons in the room.
+- The four buttons in the room, or working from the page it opens.
+- Test output line by line as the tests run. The loop keeps it only when they end, so
+  that would be a change to the core.
 - Talking to the room. The `voice` extension could join it later.
 - A loop on another machine, as for `monitor`.
 
@@ -204,6 +223,8 @@ Answered by Pat, 2026-12-27:
 - [x] It's for a Meta Quest on USB first, so the server stays on this machine.
 - [x] It draws with a copied, pinned three.js, not raw WebGL.
 - [x] A factory loop builds it, after `monitor`'s board.
+- [x] It has both ways to watch the loop: a panel of what it's doing right now, and
+  `monitor`'s own page a button away.
 - [x] Q1. The live check is on a Quest 2, the headset there is to test on and the slowest of
   the three. A Quest 3 or 3S should do at least as well, and isn't checked. This replaces
   the first answer, which was a Quest 3 or 3S.
