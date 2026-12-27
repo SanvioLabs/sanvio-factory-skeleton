@@ -1480,6 +1480,20 @@ if event["round"] == 1:
         self.tearDown()
         self.setUp()
 
+    def test_a_stop_while_it_waits_for_an_issue_ends_it_soon(self):
+        (self.state / "issues.json").write_text("[]")
+        self.cfg["poll_seconds"] = 60
+        runs, waits = loop.Loop(self.work, self.cfg), []
+
+        def asked(seconds):
+            waits.append(seconds)
+            if len(waits) == 3:
+                (runs.dir / "STOP").write_text("")
+        with mock.patch.object(loop.time, "sleep", asked), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(runs.run(), 0)
+        self.assertEqual((len(waits), max(waits) <= 1), (3, True))
+        self.assertIn("STOPPED", self.lines()[-1])
+
     def test_a_stop_while_it_looks_for_an_issue_starts_none(self):
         runner = loop.Loop(self.work, self.cfg)
         original = runner.discover

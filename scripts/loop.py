@@ -1384,6 +1384,12 @@ class Loop:
             self.log("DISCOVER", 'would pick "{}"'.format(issue["title"]), issue["number"])
         return 0
 
+    def wait(self, seconds):
+        """Wait, but no longer than about a second once someone asks the loop to stop."""
+        until = time.monotonic() + seconds
+        while not self.stopped() and time.monotonic() < until:
+            time.sleep(max(0, min(1, until - time.monotonic())))
+
     def loop_until_done(self, once, only):
         """run()'s work, with the lock held and signals set to end the loop the way Ctrl-C does."""
         (self.dir / "STOP").unlink(missing_ok=True)  # no other loop holds the lock, so an old stop is stale
@@ -1400,7 +1406,7 @@ class Loop:
                 if once:
                     break
                 self.debug("looking again in {}s".format(self.cfg["poll_seconds"]))
-                time.sleep(self.cfg["poll_seconds"])
+                self.wait(self.cfg["poll_seconds"])
                 continue
             idle = False
             if self.stopped():

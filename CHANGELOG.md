@@ -7,6 +7,16 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-27 · A waiting loop stops within a second or so
+
+With nothing ready, the loop waits `poll_seconds`, 60 unless you set it, before it
+looks again. `./factory stop` went unnoticed until that wait was over. The loop now
+looks for it every second while it waits.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** nothing.
+
 ## 2026-12-26 · On Windows, Ctrl-C stops a working agent
 
 Ctrl-C did nothing on Windows until the agent, test run or hook the loop was waiting
