@@ -1,8 +1,8 @@
 ---
 id: SPEC-020
-status: ready
+status: in-progress
 created: 2026-12-26
-updated: 2026-12-26
+updated: 2026-12-27
 owner: Pat
 ---
 
@@ -53,7 +53,7 @@ choices into account, because it didn't.
 ./factory add decisions
 ./factory decisions on          # start recording in this clone, after a yes
 ./factory decisions             # the last choices
-./factory decisions like "Merge it now or wait for the checks?"
+./factory decisions like "Merge now or wait?" --option "Merge now" --option "Wait"
 ./factory decisions add ...     # an answer given in ordinary text; the agent runs this
 ./factory decisions score       # how often the closest choices matched the next one
 ./factory decisions delete 12   # one record; --all for every one
@@ -64,11 +64,18 @@ choices into account, because it didn't.
 
 One line in `.loop/decisions.jsonl` for each question answered: when, which project,
 the question, the options, which one the agent recommended, what the person chose,
-their own words if they typed an answer instead, and whether the question box or the
-agent wrote the line. Text shaped like a key or a password is taken out first, by a
+their own words if they typed an answer or added a note, and whether the question box
+or the agent wrote the line. The answer is read only from what Claude Code says the
+person did, never from the agent's own half of the event. Text shaped like a key or a password is taken out first, by a
 list of the extension's own: the check before a commit knows only two shapes.
 
 The project is the folder under `projects/` the session is in, or the factory itself.
+A session at the factory's root can't be told apart by project, so its choices go under
+the factory unless the agent names the project, which only `add` and `like` can do.
+
+Whether it's on is the hook's presence in the person's own settings, and nothing in
+`loop.json`: a factory shares that file, and each person says yes to their own record.
+
 Lines are kept a year. `"decisions": {"keep_days": 90}` in `loop.json` changes that, and
 each new line drops the ones past it.
 
@@ -91,6 +98,10 @@ gives the same answer. A match has to clear a set score, so an unrelated questio
 It returns at most five, each with its date, its question, what was recommended and
 what was chosen.
 
+It then counts what they point to. Each past pick counts for the one option today that
+says the same in words, or for none. `like` prints the count, so the agent doesn't work
+it out, and says when the picks are tied or match nothing today.
+
 ### What the agent says
 
 The extension's guide has one instruction for a person to put in their `AGENTS.md`:
@@ -109,7 +120,8 @@ guidance and not a check.
 
 `score` goes through the record in order. For each choice it looks up only the earlier
 ones and compares the answer with what was chosen, next to a plain rule: always take
-the recommendation. Someone who nearly always does will find the plain rule hard to
+the recommendation. Both are counted on the same choices, and words the person typed
+count against both. Someone who nearly always does will find the plain rule hard to
 beat, and `score` says so rather than showing one number that looks good.
 
 ## Affected Areas
@@ -165,8 +177,12 @@ The core needs no change.
 The record says what a person decided and sometimes why, so it's personal. It stays on
 their machine and nothing sends it anywhere. The agent reads the few lines `like`
 prints, so those go to whichever model the agent uses, as the conversation already
-does. `on` says so before the yes. One project's choices are never shown in another,
-which matters when each project is a different customer's.
+does. `on` says so before the yes.
+
+`like` shows one project's choices only. That holds for a session in the project's own
+folder. One at the factory's root files its answers from the question box under the
+factory, so a question about one customer could be shown while working on another. `on`
+and the guide say to leave it off where projects belong to different customers.
 
 ## Evaluation Requirements
 

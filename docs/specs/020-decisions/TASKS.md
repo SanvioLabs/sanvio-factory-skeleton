@@ -1,8 +1,8 @@
 ---
 spec: SPEC-020
-status: ready
+status: in-progress
 created: 2026-12-26
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # Tasks: SPEC-020
@@ -17,41 +17,42 @@ Test first in every task. All of it is in the extensions repo until T010.
   - Requirements: REQ-001, AC-001
   - Depends on: None
   - Verification: the saved events, in the tests' folder
-- [ ] T002 The hook turns an event into one line: a pick, several, typed words, a cancelled question and a malformed one
+  - Open: T002 was built on the shape Claude Code's own session files show for these answers. A hook's real event is still to be saved, in T012's session
+- [x] T002 The hook turns an event into one line: a pick, several, typed words, a cancelled question and a malformed one
   - Requirements: REQ-001, REQ-002, AC-001
   - Depends on: T001
   - Verification: `python3 -m unittest tests.test_decisions -k event`
-- [ ] T003 Text shaped like a secret is taken out, the file is its owner's only, and a link is refused
+- [x] T003 Text shaped like a secret is taken out, the file is its owner's only, and a link is refused
   - Requirements: SEC-001, SEC-002, AC-004
   - Depends on: T002
   - Verification: `python3 -m unittest tests.test_decisions -k private`
-- [ ] T004 `on` asks, then adds the hook; `off` takes it out; `sessions`' hooks are left alone in both orders
+- [x] T004 `on` asks, then adds the hook; `off` takes it out; `sessions`' hooks are left alone in both orders
   - Requirements: REQ-006, AC-005
   - Depends on: T002
   - Verification: `python3 -m unittest tests.test_decisions -k turn`
-- [ ] T005 `add` writes the same line, marked as the agent's, and refuses while recording is off
+- [x] T005 `add` writes the same line, marked as the agent's, and refuses while recording is off
   - Requirements: REQ-008, AC-007
   - Depends on: T003
   - Verification: `python3 -m unittest tests.test_decisions -k add`
-- [ ] T006 The list, `delete`, and dropping lines past the set number of days
+- [x] T006 The list, `delete`, and dropping lines past the set number of days
   - Requirements: REQ-007, REQ-009, AC-005, AC-007
   - Depends on: T003
   - Verification: `python3 -m unittest tests.test_decisions -k keep`
 
 ## Phase 2: The lookup
 
-- [ ] T007 `like` finds the closest past choices in one project, or says there are none
+- [x] T007 `like` finds the closest past choices in one project, or says there are none
   - Requirements: REQ-003, REQ-004, SEC-003, SEC-004, FS-003, AC-002
   - Depends on: T003
   - Verification: `python3 -m unittest tests.test_decisions -k like`
-- [ ] T008 `score` looks up only earlier choices, and shows the plain rule beside its result
+- [x] T008 `score` looks up only earlier choices, and shows the plain rule beside its result
   - Requirements: REQ-005, AC-003
   - Depends on: T007
   - Verification: `python3 -m unittest tests.test_decisions -k score`
 
 ## Phase 3: Ready for people, for `2027.03`
 
-- [ ] T009 The guide, with the lines for `AGENTS.md`, what's kept and where, and what it can't take out
+- [x] T009 The guide, with the lines for `AGENTS.md`, what's kept and where, and what it can't take out
   - Requirements: FS-001, FS-002, Goals 1 to 4
   - Depends on: T005, T006, T008
   - Verification: `python3 tests/in_skeleton.py skeleton decisions`

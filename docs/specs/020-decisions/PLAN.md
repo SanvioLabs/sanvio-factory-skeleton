@@ -2,7 +2,7 @@
 spec: SPEC-020
 status: ready
 created: 2026-12-26
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # Implementation Plan: SPEC-020
@@ -62,8 +62,10 @@ All in the extensions repo:
  "question": "...", "options": ["...", "..."], "recommended": "...", "chosen": ["..."], "said": null}
 ```
 
-`said` holds the person's own words when they typed an answer. An `id` is never used
-again after a delete. A reader skips a version it doesn't know and says how many.
+`said` holds the person's own words, an answer they typed or a note they added. The
+file's first line holds the last `id` given out, so one is never used again after a
+delete. Each write replaces the whole file under a lock, so two sessions can't lose
+each other's lines. A reader skips a version it doesn't know and says how many.
 
 ## Security Impact
 
