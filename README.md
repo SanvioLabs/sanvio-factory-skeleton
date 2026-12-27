@@ -27,7 +27,11 @@ version you pin, each as a pull request you review. Workflows is the first:
 ## Set up
 
 New here? [Start here](docs/start-here.md) has the line to give your coding agent, and a route
-for people who don't write code. The steps by hand are below.
+for people who don't write code. The steps by hand below assume a release with the
+`factory` launcher. Check the release's [own setup guide](https://github.com/SanvioLabs/sanvio-factory-skeleton/blob/main/INSTALL.md)
+first. If your release lacks the launcher, follow that guide throughout.
+For a preview use [Trying the next version early](#trying-the-next-version-early)
+in a separate folder instead.
 
 The loop pushes branches and opens pull requests on `origin`, so your factory
 needs a GitHub repo of its own that you can push to. Copy this one into a private
@@ -482,10 +486,14 @@ no cost, so `max_issue_cost_usd` can't see what it spends.
 
 ### Set a budget
 
-`max_issue_cost_usd` is the most one issue may spend, added
-up from what each agent reports. It's checked before each agent starts, so an
-issue can go over by one agent's spend, and then it's blocked. Claude reports
-its cost: the loop asks it for JSON output to read it. An agent that reports
+`max_issue_cost_usd` sets a threshold for the costs agents report on one
+issue. It cannot cap Codex spending, even when another agent reports costs.
+Each time the loop takes the issue, the total starts at zero. If reported
+costs exceed the budget, the loop blocks the next build or review in that run.
+One session can take you over budget. If that's the final review, a passing
+change can still get a pull request.
+
+The loop reads Claude's cost from its JSON output. An agent that reports
 none counts as $0, and the log says so once per issue.
 
 Label only issues you wrote or have read. A ticket is an instruction to an
@@ -672,6 +680,11 @@ fix between them is `2027.01.1`), and the
 [Releases page](https://github.com/SanvioLabs/sanvio-factory-skeleton/releases)
 says what it changes.
 
+Stop the loop and wait for it to exit. Begin with a clean checkout
+(`git status --short` prints nothing). Check that `origin` is your factory
+and `upstream` points to the Sanvio skeleton. For the reviewer security
+fix, follow the [2026.12.4 update and review checks](docs/release-2026.12.4.md).
+
 If `git remote -v` shows no `upstream`, add the skeleton once, and keep `gh`
 on your own repo, since it prefers a remote called `upstream`:
 
@@ -680,17 +693,20 @@ git remote add upstream https://github.com/SanvioLabs/sanvio-factory-skeleton.gi
 gh repo set-default <you>/<your-factory>
 ```
 
-Then, for a version you want:
+Check `gh repo set-default --view` names your own factory. Replace
+`2027.01` with a published tag and `main` with your base branch throughout.
+Stop on any error and resolve conflicts before testing or pushing. On
+Azure Repos skip the `gh` steps and open the pull request there.
 
 ```bash
-git fetch upstream --tags
+git fetch origin
+git fetch upstream tag 2027.01
 git switch -c update/2027.01 origin/main
-git merge 2027.01
-git push -u origin update/2027.01 && gh pr create --base main --fill
+git merge --no-edit refs/tags/2027.01
+python3 -m unittest discover -s tests
+git push -u origin update/2027.01
+gh pr create --base main --fill
 ```
-
-Use your base branch if it isn't `main`. On Azure Repos, push the branch the
-same way and open the pull request there.
 
 Git keeps your changes. Where you and the skeleton changed the same lines, the
 merge stops on a conflict: keep yours, take ours or combine them, then
@@ -700,6 +716,21 @@ asks of you, so read them before you merge the pull request. A version holds
 every one before it, so you can skip a month but not part of one. The loop
 never takes an update by itself, and extensions update on their own, with
 `./factory update <name>`.
+
+**Wait for a person to review and merge the pull request.** Then update
+the clean checkout that actually runs the loop. If it's on another machine,
+fetch the tag there too.
+
+```bash
+git switch main
+git pull --ff-only origin main
+git merge-base --is-ancestor refs/tags/2027.01 HEAD
+python3 -m unittest discover -s tests
+```
+
+The ancestry check exits 0 for a normal merge. For a squash or backport,
+verify the fixes in the code and their regression tests directly. Restart
+from the updated checkout only after the checks pass.
 
 If your factory started from a copy of the files rather than a clone, git sees
 no shared history. Add `--allow-unrelated-histories` to the first merge, and

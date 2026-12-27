@@ -18,6 +18,62 @@ news. README.md, *Support*, says where to ask, and how to hear about each versio
 by email or in your own Slack.
 
 Files: `README.md`.
+## 2026-12-27 · Show the same publication day on both releases pages
+
+An optional docs build step uses GitHub's publication timestamp in UTC for
+each release, even on hosts in different time zones.
+
+Files: .github/release_dates.py, tests/test_release.py and docs/README.md.
+
+**Do:** Docs maintainers can enable the release dates step in docs/README.md.
+
+## 2026-12-27 · Put the stable security notice above the release preview
+
+A docs maintainer can show the 2026.12.4 advisory ahead of Coming next
+without moving the preview links or changing stable-only pages.
+
+Files: `.github/release_notice.py`, `docs/README.md` and `tests/test_release.py`.
+
+**Do:** Docs maintainers can enable the optional post-build step in docs/README.md.
+
+## 2026-12-27 · Explain what the issue budget can count
+
+Setup warns when a positive budget includes a direct Codex command. Codex
+reports no cost, so this setting cannot stop its spending. The setup guide
+now says this before anyone chooses a budget.
+
+Files: scripts/check_setup.py, tests/test_check_setup.py, README.md, INSTALL.md,
+docs/README.md and docs/release-2026.12.2.md
+
+**Do:** If you use Codex, check usage in your OpenAI account. Maintainers
+can replace the 2026.12.2 GitHub release body with docs/release-2026.12.2.md.
+
+## 2026-12-27 · Use matching setup instructions for a release or a preview
+
+Setup now uses the checked-out guide before running newer commands.
+An explicit staging preview uses staging for the clone, the projects
+extension and the download without GitHub.
+
+Files: `INSTALL.md`, `docs/start-here.md`, `README.md`, `tests/test_cli.py`.
+
+**Do:** Use the guide supplied with your version.
+
+## 2026-12-27 · Finish an upgrade on the machine that runs the loop
+
+The update guide now follows a release through review, merge, local
+verification and restart. The security note also covers project reviews.
+
+Files: `README.md`, `docs/README.md`, `docs/release-2026.12.4.md`.
+
+**Do:** Check any affected checkout and open reviews using the security note.
+
+## 2026-12-27 · Keep conditional steps in draft release notes
+
+The monthly draft now skips a **Do:** instruction only when it says
+“nothing” on its own. It keeps conditions and follow-up steps such as
+updating an extension.
+
+Files: `.github/release.py`, `tests/test_release.py`.
 
 **Do:** nothing.
 

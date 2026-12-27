@@ -115,6 +115,27 @@ class CheckSetupTest(unittest.TestCase):
         self.assertEqual(status, "FAIL")
         self.assertIn("codex isn't installed here, and loop.json's agent starts with it", line)
 
+    def test_a_budget_warns_about_codex_in_either_role_without_printing_arguments(self):
+        command = '"/some folder/CODEX.cmd" exec --token private-value -'
+        for settings in (["agent"], ["reader_agent"], ["agent", "reader_agent"]):
+            with self.subTest(settings=settings):
+                cfg = dict.fromkeys(settings, command)
+                cfg["max_issue_cost_usd"] = 5
+                (self.root / "loop.json").write_text(json.dumps(cfg))
+                code, out = self.run_check()
+                self.assertEqual(code, 0, out)
+                self.assertIn("WARN  agents: Codex (" + " and ".join(settings) + ")", out)
+                self.assertIn("max_issue_cost_usd", out)
+                self.assertNotIn("private-value", out)
+
+    def test_the_budget_warning_needs_both_a_limit_and_a_codex_command(self):
+        for cfg in ({"agent": "codex exec -"}, {"reader_agent": "codex", "max_issue_cost_usd": 0},
+                    {"agent": "claude -p codex", "max_issue_cost_usd": 5}):
+            self.assertEqual(check_setup.check_agents(self.root, lambda tool: "/bin/x", cfg)[0], "PASS")
+        cfg = {"agent": "codex exec -", "max_issue_cost_usd": 5}
+        self.assertEqual(check_setup.check_agents(self.root, lambda tool: "/bin/x", cfg)[0], "WARN")
+        self.assertEqual(check_setup.check_agents(self.root, lambda tool: None, cfg)[0], "FAIL")
+
     def test_an_agent_by_a_path_in_the_clone_is_found_and_an_empty_one_fails(self):
         (self.root / "scripts").mkdir()
         (self.root / "scripts" / "mine").write_text("")
