@@ -83,12 +83,14 @@ Test first in every task. All of it is in `SanvioLabs/sanvio` unless it says oth
   - Requirements: SEC-001 to SEC-006
   - Depends on: T010, T013, T014
   - Verification: the review's report
+  - Open: two reviews ran on 2026-12-26, one for correctness and one for security, and what they found in the code is fixed. The release settings are T016's. Another look is due after T013 and T014 if they change the code
 
 ## Phase 4: Out, on or after January 26, 2027
 
 - [ ] T016 The repo and the tap made public, and the first release. On Pat's yes, once 2027.01 is out
   - Requirements: AC-013, NFR-003
   - Depends on: T015
+  - Before the tag: one live install without `--ref`, which can't work until 2027.01, and SEC-005's three settings, in place and read back
   - Verification: each command in the spec's table, on a clean machine
 - [ ] T017 The winget entry sent to Microsoft. On Pat's yes
   - Requirements: AC-013

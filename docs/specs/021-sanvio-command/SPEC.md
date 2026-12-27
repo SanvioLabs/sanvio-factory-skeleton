@@ -224,8 +224,8 @@ No script in this repo changes.
 | REQ-022 | Unwanted | If it can't tell whether the push will be allowed to include workflow files, as with some kinds of token, then it shall warn and go on. If it can tell it won't, that's a failed check. |
 | REQ-007 | Event-Driven | When the steps are done, it shall run `./factory check`, show its output, and print the next step. `protection` failing on a new repo shall be named as expected. |
 | REQ-008 | Unwanted | If a step fails, then it shall stop, say which steps are done and which failed, show the command and its error, and exit 1. It shall delete nothing. |
-| REQ-009 | Event-Driven | When it's run again for a folder where an earlier install stopped, it shall show what's left and go on from there after a yes. |
-| REQ-010 | Unwanted | If the folder exists and isn't an unfinished install, or the repo name is taken by one this install didn't create, then it shall refuse and change nothing. A repo counts as this install's only if the progress file names it. |
+| REQ-009 | Event-Driven | When it's run again for a folder where an earlier install stopped, it shall show what's left and go on from there after a yes. Until the repo is made, `--owner` can name another account. If it stopped while copying, it shall say to delete the folder. |
+| REQ-010 | Unwanted | If the folder exists and isn't an unfinished install, or the repo name is taken by one this install didn't create, then it shall refuse and change nothing. A repo counts as this install's only if the progress file names it, and a progress file counts only if this machine's own note, `unfinished.json` beside the list of factories, has its ID for that folder. |
 | REQ-011 | State-Driven | While there's no terminal to ask in, it shall print the plan, change nothing and exit 2, unless `--yes` is given. With `--yes` and no `--owner`, it shall refuse. |
 
 ### Handing over
@@ -282,11 +282,11 @@ No script in this repo changes.
 
 | ID | Requirement |
 |---|---|
-| SEC-001 | `sanvio factory` runs code from a folder, so it runs only a factory it installed or one the person agreed to by its full path. A repo they cloned to read never runs because of a command typed inside it. |
+| SEC-001 | `sanvio factory` runs code from a folder, so it runs only a factory it installed or one the person agreed to by its full path. A repo they cloned to read never runs because of a command typed inside it, and a folder that arrives with a progress file in it isn't one it installed. |
 | SEC-002 | It never reads, prints or stores a token. It learns the account and permissions from `gh` in a form that leaves the token out. |
 | SEC-003 | It starts every program as a list of arguments, never through a shell, and on Windows never through `factory.cmd` (SPEC-009 SEC-002). |
 | SEC-004 | Changing the person's sign-in or git settings, such as `gh auth refresh`, is printed for them to run, never run for them. |
-| SEC-005 | Releases are built only by the repo's own GitHub Actions, after a person approves that run, with a checksum for every file and a record GitHub signs of where it was built. On our GitHub plan a run can wait for an approval only in a public repo, so the repo is public before the first release. |
+| SEC-005 | Releases are built only by the repo's own GitHub Actions, after a person approves that run, with a checksum for every file and a record GitHub signs of where it was built. On our GitHub plan a run can wait for an approval only in a public repo, so the repo is public before the first release. Before the first tag, the `release` environment needs a reviewer, a rule limits who can make, move or delete `v*` tags, and releases can't be changed once out. |
 | SEC-006 | The Homebrew formula and the winget entry name each file by its checksum, and change by pull request. |
 
 ## Privacy and Compliance Requirements
