@@ -36,8 +36,9 @@ session on that. Offer it.
 
 ## A piece of work
 
-Everything goes in `company/work/<name>/`. That folder stays on this computer: git
-ignores it, so nothing in it is ever published. Say so.
+Everything goes in `company/work/<name>/`. That folder stays on this computer. If
+the factory is on GitHub, git leaves the folder out, so nothing in it is ever
+published. Say that it stays here.
 
 ### 1. Agree what you may see
 

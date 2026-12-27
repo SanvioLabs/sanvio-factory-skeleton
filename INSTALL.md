@@ -262,7 +262,8 @@ anything you skipped.
 ## Without GitHub
 
 For someone who wants help with a piece of work that isn't code. Nothing is
-published, and there's no loop. Use everyday words, and run every command yourself.
+published, and there's no loop. Use everyday words, and run every command yourself:
+here, say what each step does instead of showing its command.
 
 1. Ask what to call the folder. Suggest `my-factory` in their home folder. If it
    exists, ask for another name.
@@ -272,10 +273,12 @@ published, and there's no loop. Use everyday words, and run every command yourse
    it's fine to accept.
 3. Say you'll download the factory from Sanvio Labs' public page, about 5 MB. On
    a yes, download
-   `https://github.com/SanvioLabs/sanvio-factory-skeleton/archive/refs/heads/main.zip`, unpack it,
-   move what's inside into the folder from step 1, and delete the zip.
-4. Check that `AGENTS.md` and `skills/orientation/SKILL.md` are in the folder.
-5. Tell them how to open it: in the desktop app's **Code** tab, start a new session
+   `https://github.com/SanvioLabs/sanvio-factory-skeleton/archive/refs/heads/main.zip`, and unpack it.
+   The zip holds one folder. Move everything in that folder, hidden files too, straight
+   into the folder from step 1. Then delete the zip and any copy of this guide you downloaded.
+4. Check that `AGENTS.md` and `skills/orientation/SKILL.md` are directly in the
+   folder from step 1. If they're one folder deeper, move everything up.
+5. Tell them how to open it: in the Claude desktop app's **Code** tab, start a new session
    and choose that folder. When it asks whether they trust the folder, say yes. Then
    type **get me started**.
 
