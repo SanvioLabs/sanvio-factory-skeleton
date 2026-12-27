@@ -30,7 +30,7 @@ repo's #146 and the extensions repo's #45, after the January 19 cut.
 `tests.test_vr` runs inside a skeleton that has `monitor` and `vr` copied in, which
 `python3 tests/in_skeleton.py skeleton monitor vr` does.
 
-- [ ] T002 `layout(state)` places each column and card on a curved wall: the same for the same state, *Needs you* nearest the middle, a card's order kept as cards move, five full cards a column with the rest as tiles, and 100 cards fitting
+- [ ] T002 `layout(state)` places each column and card on a curved wall: the same for the same state, *Needs you* nearest the middle, a card's order kept as cards move, five full cards a column with the rest as tiles, the ones past 45 counted on the last tile, and 100 cards across the board fitting
   - Requirements: REQ-001, REQ-003, AC-001
   - Depends on: T001
   - Verification: `python3 -m unittest tests.test_vr -k layout`

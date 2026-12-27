@@ -90,7 +90,7 @@ as a flat 3D view with the mouse, and in a WebXR emulator.
 |---|---|
 | In front, a curved wall | The six columns, left to right as `monitor` orders them, *Needs you* nearest the middle of your view |
 | A card | Its number, title, repo when there's more than one, round, how long, cost when reported, and the column's word, never its colour alone |
-| A column with more than five cards | The first five in full, and the rest below them as small tiles: the number, and in *Needs you* a word for why. A tile opens the same details |
+| A column with more than five cards | The first five in full, and the rest below them as small tiles: the number, and in *Needs you* a word for why. A tile opens the same details. A column holds 45: past that, its last tile says how many more there are |
 | Point at a card | A panel with its details from `monitor`: the plan, test output and review, as plain text, and the issue and pull request links as text |
 | To the right | Trends, as `monitor` shows them, once `monitor` has them |
 | Above the wall | Whether a loop is running, as `monitor` says it, and when the board last read cleanly |
@@ -118,7 +118,7 @@ section.
 
 | ID | Pattern | Requirement |
 |---|---|---|
-| REQ-001 | Ubiquitous | Each issue shall be on the card in the column `monitor`'s page shows it in, from the same board data. |
+| REQ-001 | Ubiquitous | Each issue shall be on the card in the column `monitor`'s page shows it in, from the same board data. The issues past a column's 45 shall be counted on its last tile. |
 | REQ-002 | Event-Driven | When the board changes, the room shall show it within 3 seconds, without reloading. |
 | REQ-003 | Ubiquitous | Where each column and card stands shall be worked out by the server, from the board, and be the same for the same board. |
 | REQ-004 | Event-Driven | When a person points at a card and selects it, the room shall show that card's details as `monitor` gives them. |
