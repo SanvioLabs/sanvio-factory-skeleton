@@ -90,6 +90,7 @@ as a flat 3D view with the mouse, and in a WebXR emulator.
 |---|---|
 | In front, a curved wall | The six columns, left to right as `monitor` orders them, *Needs you* nearest the middle of your view |
 | A card | Its number, title, repo when there's more than one, round, how long, cost when reported, and the column's word, never its colour alone |
+| A column with more than five cards | The first five in full, and the rest below them as small tiles: the number, and in *Needs you* a word for why. A tile opens the same details |
 | Point at a card | A panel with its details from `monitor`: the plan, test output and review, as plain text, and the issue and pull request links as text |
 | To the right | Trends, as `monitor` shows them, once `monitor` has them |
 | Above the wall | Whether a loop is running, as `monitor` says it, and when the board last read cleanly |
@@ -99,10 +100,12 @@ second; nothing else moves on its own, and nothing flashes.
 
 ### Drawing it
 
-three.js, MIT, one file copied into the extension with its licence, its version
-and a SHA-256 of the file in `extension.json`. The page loads it from the server
-like everything else and nothing from the internet. Each card's words are drawn
-onto a canvas, so text from an issue can never become markup.
+three.js 0.185.1, MIT, its two minified files copied into the extension with their
+licence. `vr.py` holds the version and each file's SHA-256, since `extension.json`
+isn't copied into a factory. The page loads them from the server like everything
+else and nothing from the internet. It uses nothing from three.js's `examples/`
+folder: the controller models there are fetched from a public address. Each card's
+words are drawn onto a canvas, so text from an issue can never become markup.
 
 ## Affected Areas
 
@@ -136,7 +139,7 @@ section.
 | AC-002 | REQ-005, REQ-006 | A dead loop, a lock nobody can vouch for, and a board that fails then reads again | unit tests |
 | AC-003 | REQ-007, SEC-002 | The room's page carries no request that writes, and the server refuses one from it | unit tests |
 | AC-004 | REQ-008, REQ-009 | A stand-in `adb` with no headset, one, and two; the reverse is removed on stop and on Ctrl-C | unit tests |
-| AC-005 | SEC-001 to SEC-004 | The served page names no address but its own; the copied three.js matches its SHA-256; a `Host` of `localhost:<port>` is let in and any other refused | unit tests |
+| AC-005 | SEC-001 to SEC-004 | The served page names no address but its own; each copied three.js file matches its SHA-256; a `Host` of `localhost:<port>` is let in and any other refused | unit tests |
 | AC-006 | REQ-002, REQ-004, REQ-010, REQ-011, Goal 1 | Pat follows one sandbox issue from label to merge in a Quest, seated, for the whole run, and points at its card at each step | live, watched, a few dollars of model use, on Pat's yes |
 | AC-007 | REQ-012 | The same issue followed in a desktop browser and in a WebXR emulator | live, a person |
 
@@ -158,7 +161,7 @@ can't see inside a headset, so AC-006 and AC-007 are done by a person.
 |---|---|
 | SEC-001 | The server shall listen on `127.0.0.1` only, as `monitor`'s does. It shall accept `localhost:<port>` as its own `Host` as well, as `monitor` already does, since that's what the headset asks for, and nothing else. |
 | SEC-002 | Every word from an issue, a plan, test output or a review shall be drawn as text on a canvas, never as HTML, and no link in the room shall be followed from it. |
-| SEC-003 | The page shall load only from its own server, under `monitor`'s content security policy, and the copied three.js shall be refused if its SHA-256 doesn't match. |
+| SEC-003 | The page shall load only from its own server, under `monitor`'s content security policy, and the server shall refuse to start if either copied three.js file doesn't match its SHA-256. |
 | SEC-004 | `--quest` shall reverse only the server's own port and remove only that reverse. It shall never open a port on the headset to this machine. |
 
 Any app on the headset can reach `localhost:<port>` while the cable is in. The

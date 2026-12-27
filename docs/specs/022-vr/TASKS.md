@@ -16,19 +16,25 @@ repo's #146 and the extensions repo's #45, after the January 19 cut.
 
 ## Phase 1: Before the loop (extensions repo, by hand)
 
-- [ ] T001 three.js copied in: one pinned release's `three.module.min.js` from npm, checked against npm's published integrity, its licence beside it, and its version and SHA-256 in `extension.json`
+- [ ] T001 three.js 0.185.1 copied in: `three.module.min.js`, `three.core.min.js` and the licence from npm, checked against npm's published integrity, with an `extension.json`, a `vr.py` holding the version and both hashes, and a test that checks them
   - Requirements: SEC-003, FS-003
   - Depends on: `monitor` on `staging`
   - Who: a person. The builder can't fetch or hash, and mustn't type a library out
-  - Verification: `shasum -a 256 extensions/vr/scripts/vr/three.module.min.js` matches `extension.json`
+  - The hashes, taken 2026-12-27 from npm's 0.185.1 after its integrity matched:
+    - `three.module.min.js` `86bcee248b64f44bcfc23c331ae74619061957d59cab040171dcb6fb5900beb6`
+    - `three.core.min.js` `05b2609338c76cd65daf74f3ac515bc9a5045e1b3b33edc07d8c9bd55250fa90`
+  - Verification: `python3 tests/in_skeleton.py skeleton monitor vr`
 
 ## Phase 2: The room (extensions repo, the factory loop, one issue each)
 
-- [ ] T002 `layout(state)` places each column and card on a curved wall: the same for the same state, *Needs you* nearest the middle, a card's order kept as cards move, and 100 cards fitting
+`tests.test_vr` runs inside a skeleton that has `monitor` and `vr` copied in, which
+`python3 tests/in_skeleton.py skeleton monitor vr` does.
+
+- [ ] T002 `layout(state)` places each column and card on a curved wall: the same for the same state, *Needs you* nearest the middle, a card's order kept as cards move, five full cards a column with the rest as tiles, and 100 cards fitting
   - Requirements: REQ-001, REQ-003, AC-001
   - Depends on: T001
   - Verification: `python3 -m unittest tests.test_vr -k layout`
-- [ ] T003 `./factory vr` serves `/vr`, the copied library and `/api/layout` through `monitor`'s server: its key, its `Host` check, no write of any kind, and a refusal to start when the library's hash is wrong
+- [ ] T003 `./factory vr` serves `/vr`, the copied library and `/api/layout` through `monitor`'s server: its key, its `Host` check, no write of any kind, and a refusal to start when either library file's hash is wrong
   - Requirements: REQ-007, SEC-001, SEC-003, AC-003, AC-005
   - Depends on: T002
   - Verification: `python3 -m unittest tests.test_vr -k serve`
@@ -47,7 +53,7 @@ repo's #146 and the extensions repo's #45, after the January 19 cut.
 - [ ] T007 The guide, `extension.json`'s rows and setup steps, and the changelog
   - Requirements: Goals 1 to 3
   - Depends on: T004, T006
-  - Verification: `python3 tests/in_skeleton.py skeleton vr`
+  - Verification: `python3 tests/in_skeleton.py skeleton monitor vr`
 
 ## Phase 3: Release and the checks a person does
 
