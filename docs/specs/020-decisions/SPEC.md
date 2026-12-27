@@ -77,7 +77,7 @@ list of the extension's own: the check before a commit knows only two shapes.
 
 The project is the folder under `projects/` the session is in, or the factory itself.
 A session at the factory's root can't be told apart by project. So `like` and `ask` note
-the project the agent named, and the answer to the same question, with the same options,
+the project the agent named, and the answer to the same question in that session, with the same options,
 is filed under it. An answer to a question the agent didn't check goes under the factory.
 
 Whether it's on is the hook's presence in the person's own settings, and nothing in
@@ -156,8 +156,8 @@ guidance and not a check.
 
 `score` goes through the record in order. For each choice it looks up only the earlier
 ones and compares the answer with what was chosen, next to a plain rule: always take
-the recommendation. Both are counted on the same choices, and words the person typed
-count against both. Someone who nearly always does will find the plain rule hard to
+the recommendation. Both are counted on the same choices, and an answer
+that was only typed is left out, since nothing can tell whether it agrees. Someone who nearly always does will find the plain rule hard to
 beat, and `score` says so rather than showing one number that looks good.
 
 ## Affected Areas

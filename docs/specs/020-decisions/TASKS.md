@@ -78,7 +78,7 @@ Test first in every task. All of it is in the extensions repo until T010.
   - Requirements: REQ-015, SEC-007, AC-010
   - Depends on: T009
   - Verification: `python3 tests/in_skeleton.py skeleton decisions`, and the page used in a browser
-  - Done 2026-12-26. Nobody else has reviewed it yet
+  - Done 2026-12-26. Two reviews, one of them NOT-READY; the findings are fixed in the extensions repo's pull request, each with a test. Nobody else has reviewed those fixes
 - [x] T012 One live session: a recommendation close to three past choices carries the line, and the line is right. On Pat's yes to the cost
   - Requirements: Goal 2, AC-006
   - Depends on: T011
