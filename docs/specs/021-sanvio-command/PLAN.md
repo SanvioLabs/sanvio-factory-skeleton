@@ -21,7 +21,7 @@ Link: [`./SPEC.md`](SPEC.md). Its status when this plan was written: `ready` as 
 | `INSTALL.md` steps 2 to 5 | The checks, the commands, their order and what to say about a refused push. The installer follows them |
 | `.github/workflows/ci.yml` | `main` takes releases only, and guides ship with the monthly release |
 | `gh auth status --json hosts` | Gives the account and its permissions, and leaves the token out unless asked |
-| Homebrew's own code | Only casks are marked as downloaded from the internet, the mark that makes macOS stop an unsigned program. A formula isn't. T013 checks it on a clean Mac |
+| Homebrew's own code | Only casks are marked as downloaded from the internet, the mark that makes macOS stop an unsigned program. A formula isn't. T013 checked it |
 | `microsoft/winget-pkgs`, the entry for `fzf` | A zip holding one `.exe` is accepted, as `InstallerType: zip` with a nested `portable` |
 
 ## Architecture Impact

@@ -71,11 +71,11 @@ Test first in every task. All of it is in `SanvioLabs/sanvio` unless it says oth
   - Depends on: T011
   - Verification: `brew audit --strict` and `brew test`
   - Note: the repo is there, private. Its first formula comes with the first release
-- [ ] T013 The Mac package on a clean Mac account, and the `.deb` and `.rpm` in clean containers, with no warning that stops them
+- [x] T013 The Mac package on a clean Mac, and the `.deb` and `.rpm` in clean containers, with no warning that stops them
   - Requirements: FS-002, AC-013
   - Depends on: T012
   - Verification: the output of each install and of `sanvio --version`
-  - Open: Homebrew on a Mac gave no warning, unsigned. The Linux packages are tried in CI. A clean Mac account is still to do
+  - Note: every build installs and runs all three on fresh machines in CI. On 2026-12-26 the Mac one also installed and ran, unsigned, on a Mac with an empty home folder and Gatekeeper on. A new account on that Mac was dropped (Pat, 2026-12-26): Gatekeeper covers the whole Mac, so it would add very little
 - [x] T014 The Windows zip on the Windows PC, from a local winget entry
   - Requirements: AC-006, AC-007, AC-013
   - Depends on: T011
@@ -92,7 +92,7 @@ Test first in every task. All of it is in `SanvioLabs/sanvio` unless it says oth
 - [ ] T016 The repo and the tap made public, and the first release. On Pat's yes, once 2027.01 is out
   - Requirements: AC-013, NFR-003
   - Depends on: T015
-  - Before the tag: one live install without `--ref`, which can't work until 2027.01, and SEC-005's three settings, in place and read back
+  - Before the tag: one live install without `--ref`, which can't work until 2027.01, and SEC-005's three settings, in place and read back. Someone watches the Windows screen during one install, for a pop-up
   - Verification: each command in the spec's table, on a clean machine
 - [ ] T017 The winget entry sent to Microsoft. On Pat's yes
   - Requirements: AC-013
