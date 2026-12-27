@@ -106,8 +106,9 @@ onto a canvas, so text from an issue can never become markup.
 
 ## Affected Areas
 
-In the extensions repo, a new `extensions/vr/`, and in `monitor` one way for another
-extension to add a page to its server. In this repo, `extensions/known.json` and
+In the extensions repo, a new `extensions/vr/`, and two changes to `monitor`: one way
+for another extension to add a page to its server, and its `Host` check accepting
+`localhost:<port>` while `vr` is on (SEC-001). In this repo, `extensions/known.json` and
 the README's Extensions section.
 
 ## Requirements
@@ -155,7 +156,7 @@ can't see inside a headset, so AC-006 and AC-007 are done by a person.
 
 | ID | Requirement |
 |---|---|
-| SEC-001 | The server shall listen on `127.0.0.1` only, as `monitor`'s does. It shall accept `localhost:<port>` as its own `Host` as well, since that's what the headset asks for, and nothing else. |
+| SEC-001 | The server shall listen on `127.0.0.1` only, as `monitor`'s does. While `vr` is on, it shall accept `localhost:<port>` as its own `Host` as well, since that's what the headset asks for, and nothing else. |
 | SEC-002 | Every word from an issue, a plan, test output or a review shall be drawn as text on a canvas, never as HTML, and no link in the room shall be followed from it. |
 | SEC-003 | The page shall load only from its own server, under `monitor`'s content security policy, and the copied three.js shall be refused if its SHA-256 doesn't match. |
 | SEC-004 | `--quest` shall reverse only the server's own port and remove only that reverse. It shall never open a port on the headset to this machine. |
@@ -176,7 +177,8 @@ None identified for this spec.
 ## Dependencies
 
 - SPEC-019 Phase 2: the column function, the server, the page and the unread
-  states (T005 to T008). The room is built after them.
+  states (T005 to T008), drafted as extensions #45 on this repo's #146. The room
+  is built after both merge.
 - SPEC-019's Trends, for the Trends panel. Until then the panel isn't shown.
 - SPEC-003's `requires`, and SPEC-009's `commands`, for `./factory vr`.
 
