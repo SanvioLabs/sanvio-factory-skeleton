@@ -73,7 +73,7 @@ Test first in every task. All of it is in the extensions repo until T010.
   - Requirements: SEC-001 to SEC-006
   - Depends on: T009
   - Verification: the review's report
-  - Done 2026-12-27: one review for security and one for correctness, both NOT-READY. The findings are fixed in the extensions repo's pull request, each with a test where one could be written. The fixes themselves haven't been reviewed again
+  - Done 2026-12-27: one review for security and one for correctness, both NOT-READY. The findings are fixed in the extensions repo's pull request, each with a test where one could be written. A second review, of the fixes alone, was NOT-READY too, and its findings are fixed the same way. Nobody else has reviewed that second set
 - [ ] T012 One live session: a recommendation close to three past choices carries the line, and the line is right. On Pat's yes to the cost
   - Requirements: Goal 2, AC-006
   - Depends on: T011

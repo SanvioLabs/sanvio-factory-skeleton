@@ -124,9 +124,11 @@ pick with a sentence of why, and whether they agree. One that fails or is slow c
 the others nothing.
 
 A model may be asked only about the projects its settings name, and only the factory
-itself when they name none, because the question goes to that model's provider. In a
-project's own folder, that project has to be cleared too, whatever the agent says the
-question is about. At the factory's root the script can only go by what the agent says.
+itself when they name none, because the question goes to that model's provider. Run
+from inside a project's folder, the command needs that project cleared too, whatever the
+agent says the question is about. At the factory's root it can only go by what the agent
+says. So the guide's advice is not to choose a model in a clone that holds work for a
+customer who hasn't agreed to it.
 
 A yes holds for the settings the person saw. If they change in `loop.json`, the model
 isn't asked until it's chosen again.
@@ -223,9 +225,10 @@ does. `on` says so before the yes.
 A question put to another model goes to that model's provider. `use` says so before the
 yes, and a customer's project needs its name in that model's settings.
 
-`like` shows one project's choices only. That holds for a session in the project's own
-folder. One at the factory's root files its answers from the question box under the
-factory, so a question about one customer could be shown while working on another. `on`
+`like` shows one project's choices only. Sessions start at the factory's root, since one
+started inside `projects/` has none of the factory's hooks and records nothing. An answer
+in the question box is then filed under the factory unless the agent had moved into a
+project's folder, so a question about one customer could be shown while working on another. `on`
 and the guide say to leave it off where projects belong to different customers.
 
 ## Evaluation Requirements
