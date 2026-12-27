@@ -18,7 +18,8 @@ Question below is resolved. A person sets it.
 
 An extension, `vr`, shows the `monitor` board (SPEC-019) as a room you sit in,
 wearing a Meta Quest. The six columns stand around you as a curved wall, each
-issue a card that moves as the loop works, with *Needs you* in front. Trends hangs
+issue a card that moves as the loop works, with *Needs you* in front. A very full
+column counts the ones that don't fit. Trends hangs
 to one side. Pointing at a card opens its details. The room only shows: putting an
 issue on the loop, trying one again, starting and stopping stay on `monitor`'s page.
 
@@ -90,7 +91,7 @@ as a flat 3D view with the mouse, and in a WebXR emulator.
 |---|---|
 | In front, a curved wall | The six columns, left to right as `monitor` orders them, *Needs you* nearest the middle of your view |
 | A card | Its number, title, repo when there's more than one, round, how long, cost when reported, and the column's word, never its colour alone |
-| A column with more than five cards | The first five in full, and the rest below them as small tiles: the number, and in *Needs you* a word for why. A tile opens the same details. A column holds 45: past that, its last tile says how many more there are |
+| A column with more than five cards | The first five in full, and the rest below them as small tiles: the number, and in *Needs you* a word for why. A tile opens the same details. A column holds 45. With more than that it shows 44, and a last tile says how many it doesn't show: 2 of 46, 56 of 100 |
 | Point at a card | A panel with its details from `monitor`: the plan, test output and review, as plain text, and the issue and pull request links as text |
 | To the right | Trends, as `monitor` shows them, once `monitor` has them |
 | Above the wall | Whether a loop is running, as `monitor` says it, and when the board last read cleanly |
@@ -118,7 +119,7 @@ section.
 
 | ID | Pattern | Requirement |
 |---|---|---|
-| REQ-001 | Ubiquitous | Each issue shall be on the card in the column `monitor`'s page shows it in, from the same board data. The issues past a column's 45 shall be counted on its last tile. |
+| REQ-001 | Ubiquitous | Each issue shall be in the column `monitor`'s page shows it in, from the same board data: on a card of its own or, in a column of more than 45, counted on the last tile. The cards shown and that count shall add up to the column's issues. |
 | REQ-002 | Event-Driven | When the board changes, the room shall show it within 3 seconds, without reloading. |
 | REQ-003 | Ubiquitous | Where each column and card stands shall be worked out by the server, from the board, and be the same for the same board. |
 | REQ-004 | Event-Driven | When a person points at a card and selects it, the room shall show that card's details as `monitor` gives them. |
@@ -135,13 +136,13 @@ section.
 
 | ID | Covers | Check | Method |
 |---|---|---|---|
-| AC-001 | REQ-001, REQ-003 | `monitor`'s saved boards for every column give the expected places, twice the same; a card that moves keeps its slot order | unit tests |
+| AC-001 | REQ-001, REQ-003 | `monitor`'s saved boards for every column give the expected places, twice the same; a card that moves keeps its slot order; columns of 45, 46 and 100 lose no issue from the count | unit tests |
 | AC-002 | REQ-005, REQ-006 | A dead loop, a lock nobody can vouch for, and a board that fails then reads again | unit tests |
 | AC-003 | REQ-007, SEC-002 | The room's page carries no request that writes, and the server refuses one from it | unit tests |
 | AC-004 | REQ-008, REQ-009 | A stand-in `adb` with no headset, one, and two; the reverse is removed on stop and on Ctrl-C | unit tests |
 | AC-005 | SEC-001 to SEC-004 | The served page names no address but its own; each copied three.js file matches its SHA-256; a `Host` of `localhost:<port>` is let in and any other refused | unit tests |
-| AC-006 | REQ-002, REQ-004, REQ-010, REQ-011, Goal 1 | Pat follows one sandbox issue from label to merge in a Quest, seated, for the whole run, and points at its card at each step | live, watched, a few dollars of model use, on Pat's yes |
-| AC-007 | REQ-012 | The same issue followed in a desktop browser and in a WebXR emulator | live, a person |
+| AC-006 | REQ-002, REQ-004, REQ-010, REQ-011, Goal 1 | Pat follows one sandbox issue from label to merge in a Quest, seated, for the whole run, and points at its card at each step. Then a made-up board of 100 cards, with the lowest frame rate seen at 72 or more | live, watched, a few dollars of model use, on Pat's yes |
+| AC-007 | REQ-005, REQ-006, REQ-012 | The same issue followed in a desktop browser and in a WebXR emulator, then the made-up boards and failures T010 lists | live, a person |
 
 The loop builds and proves everything up to AC-006. Its checks run Python and
 can't see inside a headset, so AC-006 and AC-007 are done by a person.
@@ -162,10 +163,11 @@ can't see inside a headset, so AC-006 and AC-007 are done by a person.
 | SEC-001 | The server shall listen on `127.0.0.1` only, as `monitor`'s does. It shall accept `localhost:<port>` as its own `Host` as well, as `monitor` already does, since that's what the headset asks for, and nothing else. |
 | SEC-002 | Every word from an issue, a plan, test output or a review shall be drawn as text on a canvas, never as HTML, and no link in the room shall be followed from it. |
 | SEC-003 | The page shall load only from its own server, under `monitor`'s content security policy, and the server shall refuse to start if either copied three.js file doesn't match its SHA-256. |
-| SEC-004 | `--quest` shall reverse only the server's own port and remove only that reverse. It shall never open a port on the headset to this machine. |
+| SEC-004 | `--quest` shall reverse only the server's own port and remove only that reverse. It shall use nothing else that opens a port, `adb forward` included. The one listener on the headset is that reverse. |
 
 Any app on the headset can reach `localhost:<port>` while the cable is in. The
-key every request needs, made at each start, is what keeps them out.
+page and three.js hold nothing private and need no key. Everything from the board, an
+issue or a file needs the key made at each start, and that is what keeps them out.
 
 ## Privacy and Compliance Requirements
 

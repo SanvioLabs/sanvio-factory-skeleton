@@ -18,13 +18,13 @@ Read from `monitor` as drafted in the extensions repo's #45, which this builds o
 
 | Inspected | What it showed |
 |---|---|
-| `monitor.py` `Monitor.state()` | Returns `{"repos": [...], "cards": [...]}`. Each card already has its column, tag, reason, facts in words and pull request link. The room needs nothing more |
+| `monitor.py` `Monitor.state()` | Returns `{"repos": [...], "cards": [...]}`. Each card already has its column, tag, reason, facts in words and pull request link. The wall needs nothing more. A card's details come from `monitor`'s own `/api/files` and `/api/issue`, which `vr`'s server keeps |
 | `place()`, `to_place()`, `card()` | Every issue gets exactly one column, from here alone. `vr` reuses them through `state()` and never reads `status.json` itself (FS-001) |
 | `Handler.local()` | Already accepts `127.0.0.1:<port>` and `localhost:<port>` as `Host`. The headset's request passes with no change to `monitor` |
 | `Handler.allowed()` | The key comes in an `X-Monitor-Key` header, from the address's `#`, which a browser never sends |
 | `Handler.do_GET()` | The page at `/` gets a nonce and a content security policy with `script-src 'nonce-…'`. Three API paths need the key. There is no POST |
 | `Server.__init__()` | Binds `127.0.0.1` and passes `Handler` in directly, so `vr` subclasses both rather than asking `monitor` for a hook, and sets `RequestHandlerClass` after `super().__init__()` |
-| `Handler.reply()` | Encodes text or JSON, not bytes. Both three.js files are UTF-8, so they're served as text |
+| `Handler.reply()` | Encodes text or JSON, not bytes. Both three.js files are UTF-8, so they're served as text, with `text/javascript` given as the kind: the default is JSON, which a browser won't run as a module |
 | `address()`, `main()` | Give `monitor`'s page and make `monitor`'s own `Server`, so `vr` has its own of each. Its address is `http://localhost:<port>/vr#<key>` |
 | `too_old()` | Refuses a core without `loop.running` and `Tracker.item`. `vr` asks the same, then whether `monitor` is there |
 | `extension.json` | `commands`, `files` and `rows`. `vr` adds `requires: ["monitor"]`. The file itself isn't copied into a factory |
@@ -46,8 +46,13 @@ it, and subclasses its `Handler` and `Server`. It adds:
 - **`layout(state)`**: a pure function from `monitor`'s state to where each column and
   card stands on a curved wall, in metres and degrees. Same state, same answer. A
   card keeps its order within a column as long as its number does, so cards don't
-  shuffle when one moves.
-- **Four paths**: `/vr`, the room's page; `/vr/three.module.min.js` and
+  shuffle when one moves. The wall is 2.6 m away. Column `i` of `monitor.COLUMNS` is at
+  `(i - 4) * 21 + 8` degrees, which puts *Needs you* at 8. Heights are to a card's
+  middle: full card `n` at `2.1 - 0.27 * n`, and tile row `r` at `0.82 - 0.095 * r`,
+  five tiles a row, 3.8 degrees apart. That's five full cards and eight rows, from
+  0.11 m to 2.23 m. A column that doesn't show everything gives its last tile's place too.
+  A card is told apart by its repo and number together, since two repos can each have a #7.
+- **Four more paths**: `/vr`, the room's page; `/vr/three.module.min.js` and
   `/vr/three.core.min.js`, the copied library; and `/api/layout`, the state with
   each card's place, behind the key.
 - **`--quest`**: the `adb` steps, each with a stand-in in the tests.
@@ -94,8 +99,11 @@ None. The room reads `monitor`'s state and keeps nothing.
   refuses to serve on a mismatch. It reads `\r\n` as `\n` first, as `extensions.py`
   does, since the extensions repo has no `.gitattributes` and a Windows checkout can
   change line endings.
-- SEC-004: `--quest` passes `adb` one fixed port, its own. The address goes to
-  `adb shell` in single quotes, since the headset's shell would read the `#` before
+- SEC-004: `--quest` passes `adb` one fixed port, its own, and names the headset by its
+  serial number each time. It looks at `adb reverse --list` first. If that port is there
+  already, it isn't `vr`'s, so it's left alone and the headset step is skipped. Every
+  `adb` call has a time limit, so one that hangs can't keep the page from being served.
+  The address goes to `adb shell` in single quotes, since the headset's shell would read the `#` before
   the key as the start of a comment. The key is in `adb`'s arguments for a moment,
   visible to other accounts on this machine, the same exposure as a browser's
   command line. The guide says so.

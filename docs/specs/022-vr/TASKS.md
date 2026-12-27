@@ -16,7 +16,7 @@ repo's #146 and the extensions repo's #45, after the January 19 cut.
 
 ## Phase 1: Before the loop (extensions repo, by hand)
 
-- [ ] T001 three.js 0.185.1 copied in: `three.module.min.js`, `three.core.min.js` and the licence from npm, checked against npm's published integrity, with an `extension.json`, a `vr.py` holding the version and both hashes, and a test that checks them
+- [ ] T001 three.js 0.185.1 copied in: `three.module.min.js`, `three.core.min.js` and the licence from npm, checked against npm's published integrity, with an `extension.json`, a `vr.py` holding the version and both hashes, and a test that checks them, and that both are under the size `./factory add` allows (`extensions.MAX_BYTES`)
   - Requirements: SEC-003, FS-003
   - Depends on: `monitor` on `staging`
   - Who: a person. The builder can't fetch or hash, and mustn't type a library out
@@ -28,9 +28,10 @@ repo's #146 and the extensions repo's #45, after the January 19 cut.
 ## Phase 2: The room (extensions repo, the factory loop, one issue each)
 
 `tests.test_vr` runs inside a skeleton that has `monitor` and `vr` copied in, which
-`python3 tests/in_skeleton.py skeleton monitor vr` does.
+`python3 tests/in_skeleton.py skeleton monitor vr` does. Run a task's own command in
+that `skeleton` folder afterwards.
 
-- [ ] T002 `layout(state)` places each column and card on a curved wall: the same for the same state, *Needs you* nearest the middle, a card's order kept as cards move, five full cards a column with the rest as tiles, the ones past 45 counted on the last tile, and 100 cards across the board fitting
+- [ ] T002 `layout(state)` places each column and card on a curved wall: the same for the same state, *Needs you* nearest the middle, a card's order kept as cards move, five full cards a column with the rest as tiles, 44 and a counting tile in a column of more than 45, and 100 cards fitting, spread out or in one column
   - Requirements: REQ-001, REQ-003, AC-001
   - Depends on: T001
   - Verification: `python3 -m unittest tests.test_vr -k layout`
@@ -66,11 +67,13 @@ repo's #146 and the extensions repo's #45, after the January 19 cut.
   - Requirements: SEC-001 to SEC-004
   - Depends on: T007
   - Verification: the review's report
-- [ ] T010 One issue followed in a desktop browser and in a WebXR emulator
-  - Requirements: REQ-012, AC-007
+- [ ] T010 One issue followed in a desktop browser and in a WebXR emulator, then what the unit tests can't see, on made-up boards:
+  - columns of 6, 45, 46 and 100 cards, a long title, two repos with the same issue number, a long plan paged through, and a card that moves
+  - the server stopped after a good read, then started again; an address from an earlier start; a dead loop, one it can't vouch for, and a tracker that fails
+  - Requirements: REQ-005, REQ-006, REQ-012, AC-007
   - Depends on: T009
   - Verification: what the room showed beside `monitor`'s page at each step
-- [ ] T011 Pat follows one sandbox issue from label to merge in a Quest 3, seated, pointing at its card at each step, with the frame rate on screen
+- [ ] T011 Pat follows one sandbox issue from label to merge in a Quest 3, seated, pointing at its card at each step, once with a controller and once with a hand. Then a made-up board of 100 cards, with the frame rate on screen
   - Requirements: REQ-002, REQ-004, REQ-010, REQ-011, AC-006
   - Depends on: T010, Pat's yes to the cost
-  - Verification: the issue's log beside what the room showed, and the lowest frame rate seen
+  - Verification: the issue's log beside what the room showed, and the lowest frame rate seen with 100 cards, against 72
