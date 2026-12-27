@@ -104,7 +104,8 @@ It returns at most five, each with its date, its question, what was recommended 
 what was chosen.
 
 It then counts what they point to. Each past pick counts for the one option today that
-says the same in words, or for none. `like` prints the count, so the agent doesn't work
+has the same words in the same order, small ones like "the" aside, or for none. "Keep
+it on" and "Keep it off" share most of their words and mean opposite things. `like` prints the count, so the agent doesn't work
 it out, and says when the picks are tied or match nothing today.
 
 ### How other models are asked
@@ -123,7 +124,12 @@ pick with a sentence of why, and whether they agree. One that fails or is slow c
 the others nothing.
 
 A model may be asked only about the projects its settings name, and only the factory
-itself when they name none, because the question goes to that model's provider.
+itself when they name none, because the question goes to that model's provider. In a
+project's own folder, that project has to be cleared too, whatever the agent says the
+question is about. At the factory's root the script can only go by what the agent says.
+
+A yes holds for the settings the person saw. If they change in `loop.json`, the model
+isn't asked until it's chosen again.
 
 While recording is on, each model's pick is kept beside the choice the person then
 makes, so `score` can say how each does.

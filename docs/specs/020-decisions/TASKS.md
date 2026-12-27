@@ -54,7 +54,7 @@ Test first in every task. All of it is in the extensions repo until T010.
   - Requirements: REQ-010 to REQ-014, SEC-005, SEC-006, AC-008
   - Depends on: T008
   - Verification: `python3 -m unittest tests.test_decisions -k models`
-- [ ] T014 Two real models each answer a made-up question. On Pat's yes to the cost
+- [x] T014 Two real models each answer a made-up question. On Pat's yes to the cost
   - Requirements: Goal 5, AC-009
   - Depends on: T013
   - Verification: each model's pick and reason
@@ -69,10 +69,11 @@ Test first in every task. All of it is in the extensions repo until T010.
   - Requirements: Goal 1
   - Depends on: T009
   - Verification: `python3 -m unittest tests.test_cli tests.test_extensions`
-- [ ] T011 An independent review of the diff, its findings fixed
+- [x] T011 An independent review of the diff, its findings fixed
   - Requirements: SEC-001 to SEC-006
   - Depends on: T009
   - Verification: the review's report
+  - Done 2026-12-27: one review for security and one for correctness, both NOT-READY. The findings are fixed in the extensions repo's pull request, each with a test where one could be written. The fixes themselves haven't been reviewed again
 - [ ] T012 One live session: a recommendation close to three past choices carries the line, and the line is right. On Pat's yes to the cost
   - Requirements: Goal 2, AC-006
   - Depends on: T011
