@@ -81,18 +81,18 @@ Test first in every task. All of it is in `SanvioLabs/sanvio` unless it says oth
   - Depends on: T011
   - Verification: `winget validate`, then `winget install --manifest`
   - Note: installed, run and uninstalled through winget 1.30 on the Windows PC on 2026-12-26. Windows marks the program as downloaded and it's unsigned, and it still ran from PowerShell with no refusal. That was over SSH, so someone still has to look for a pop-up window before the release
-- [ ] T015 An independent review of the code and the release, its findings fixed
+- [x] T015 An independent review of the code and the release, its findings fixed
   - Requirements: SEC-001 to SEC-006
   - Depends on: T010, T013, T014
   - Verification: the review's report
-  - Open: two reviews ran on 2026-12-26, one for correctness and one for security, and what they found in the code is fixed. The release settings are T016's. Another look is due after T013 and T014 if they change the code
+  - Note: two reviews on 2026-12-26 and two more on 2026-12-27, one for security and one for correctness each time. None found anything critical or high, and what they found in the code is fixed (`sanvio` #7). One finding was this repo's: on Windows, the factory now starts programs from `PATH` only. The tag rule is in place; SEC-005's other two settings are T016's
 
 ## Phase 4: Out, on or after January 26, 2027
 
 - [ ] T016 The repo and the tap made public, and the first release. On Pat's yes, once 2027.01 is out
   - Requirements: AC-013, NFR-003
   - Depends on: T015
-  - Before the tag: one live install without `--ref`, which can't work until 2027.01, and SEC-005's three settings, in place and read back. Someone watches the Windows screen during one install, for a pop-up. `sanvio`'s README loses its "Not released yet" note
+  - Before the tag: one live install without `--ref`, which can't work until 2027.01, and SEC-005's three settings, in place and read back. The Windows screen was watched on 2026-12-27, and nothing popped up. `sanvio` refuses to make a repo from a release with no `./factory`. `sanvio`'s README loses its "Not released yet" note
   - Verification: each command in the spec's table, on a clean machine
 - [ ] T017 The winget entry sent to Microsoft. On Pat's yes
   - Requirements: AC-013
