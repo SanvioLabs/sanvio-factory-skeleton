@@ -474,36 +474,10 @@ is refused there.
 
 ### The gateway
 
-[`scripts/gateway.py`](scripts/gateway.py) is one way in and one way out for
-anything that runs named jobs, such as an extension's workflows, whichever way a
-run starts: from chat, the loop, a schedule or another job (SPEC-007).
-`gateway.py invoke <job> --caller <name> --as chat|loop|schedule` prints
-`run <id>` or refuses, and `gateway.py finish <id>` closes it. Between the two:
-a request id (a loop or scheduled call must give one), no request run twice,
-the caller's own refusals, and one open run of a job at a time in each checkout. A run left open
-past its timeout (30 minutes unless the caller says) is closed as `abandoned`
-by the next call. Every call leaves one line in `.loop/calls/<job>.jsonl`:
-`done`, `failed`, `refused` with the step, or `abandoned`. Lines are kept 90
-days, or `SANVIO_KEEP_DAYS`, and none are dropped while `SANVIO_HOLD` is on. A
-line that can't be read, as a power cut can leave, is moved to `<job>.jsonl.bad`
-with a `WARN` line, and the job carries on.
-The loop doesn't use it for its own issues.
-
-Hooks sit around a call too, in the same `hooks` list: an entry with
-`"for": "<caller>"`, or `"<caller>/<job>"` for one job, is the gateway's, and
-the loop neither checks nor runs it. Its points are `pre:handoff` (a call with
-a parent), `pre:request`, `pre:invoke`, `pre:` and `post:` each step the caller
-names (`gateway.py at <run> pre:draft`), `post:invoke` and `post:request` (at
-`finish`), and `during:request` and `during:invoke` beside a process the caller
-starts. `"on_fail": "block"` works at the `pre:` points and stops the call there,
-recorded as refused at that point. A job's own hooks, passed by its caller, run
-after the factory's and can't change one. The event holds the call's keys and
-never the caller's input. They're read once, when the call opens. In a checkout
-linked with `git worktree`, as the loop's are, they come from the main folder's
-`loop.json` and run from the main folder. If the main folder can't be found, as
-with a bare repo, the call is refused.
-
-![One call through the gateway. A caller (chat, the loop, a schedule or another job) runs invoke. pre:handoff runs for a call with a parent, then pre:request for every call, then the checks (dedupe, policy, lock), then pre:invoke once the run is open, and the caller gets its run id. A block at pre:handoff, pre:request or pre:invoke, or a no from the checks, ends the call as refused, and the refusal is a line in the call log. While the job runs, during: hooks run beside it, and gateway.py at runs pre: and post: each step it names. finish runs post:invoke, writes the done or failed line to the call log, then runs post:request.](docs/gateway-hooks.png)
+[`scripts/gateway.py`](scripts/gateway.py) opens and closes each run of a named job, such as
+an extension's workflow, so none runs twice at once and each leaves a line in a
+log. The loop doesn't use it for its own issues, and nothing runs it until
+something calls it. [`docs/gateway.md`](docs/gateway.md) has how.
 
 ### Using Codex
 
