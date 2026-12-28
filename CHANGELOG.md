@@ -11,6 +11,15 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-28 · On Windows, the factory takes programs from `PATH` only
+
+Windows looks for a program in the current folder first. The factory now starts
+your agent, `git`, `gh` and Python from `PATH`, and never from the folder it's
+working on. `test_command` and hooks run as before.
+
+**Do:** nothing, unless your agent is a program kept inside your repo. Then give
+its full path in `loop.json`.
+
 ## 2026-12-28 · Resumed sessions exclude time between visits
 
 Two five-minute visits with the same session ID now add up to ten

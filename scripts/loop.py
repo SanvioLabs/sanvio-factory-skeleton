@@ -44,7 +44,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import hooks as hook_runner  # noqa: E402 (beside this file, however this one was loaded)
-from hooks import end_group, finish, on_windows, own_group  # noqa: E402
+from hooks import end_group, finish, on_windows, own_group, shell_env  # noqa: E402
 import logs  # noqa: E402 (the log's levels)
 import adapters  # noqa: E402 (the tracker and code host, SPEC-008; beside this file too)
 from adapters.repo import has_marker  # noqa: E402
@@ -677,6 +677,8 @@ class Loop:
         records it, so a run killed outright leaves recover() what to end."""
         name, began = which or command_name(cmd, shell), time.monotonic()
         env = dict(os.environ, SANVIO_LOOP="1") if which else None  # so sessions.py leaves the loop's agents to this log
+        if shell:
+            env = shell_env(env)
         try:
             proc = subprocess.Popen(cmd, cwd=str(cwd or self.root), shell=shell, env=env,
                                     stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
