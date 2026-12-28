@@ -11,6 +11,14 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-27 · The gateway has a page of its own
+
+The README's section on `scripts/gateway.py` is now [`docs/gateway.md`](docs/gateway.md), and the
+README keeps four lines and a link. Only something that calls the gateway, such as
+the `workflows` extension, needs the rest. Nothing about how it works changed.
+
+Files: `docs/gateway.md`, `README.md`, `docs/README.md`, `scripts/README.md`.
+
 ## 2026-12-27 · The loop sees every merge, and counts stopped runs
 
 - The loop kept only its 20 newest issues. If a pull request was still open after 20
