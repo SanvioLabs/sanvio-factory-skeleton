@@ -1,8 +1,8 @@
 ---
 id: SPEC-005
-status: in-progress
+status: complete
 created: 2026-12-21
-updated: 2026-12-25
+updated: 2026-12-27
 owner: Pat
 ---
 
@@ -89,22 +89,22 @@ record REQ-009 describes is unchanged but for `at`, which says which hook sent i
 ## Evidence
 
 Checked 2026-12-25 against `staging` at `a9320fe`, and the headless run on 2026-12-27
-at `8746356`. Everything is built. One check in AC-001 is still open, so the status
-isn't `complete`.
+at `8746356`. The Windows run was the same day, on the same commit. Everything is built
+and every criterion is met.
 
 | ID | State | Evidence |
 |---|---|---|
-| AC-001 | Open | CI builds the image on every pull request. The start, the modes and the sign-ins pass in `tests/test_container.py` |
+| AC-001 | Met | CI builds the image on every pull request. The start, the modes and the sign-ins pass in `tests/test_container.py`. The two runs below |
 | AC-002 | Met | CI's `container` job: GitHub answers, `example.com` doesn't, Azure DevOps only when `loop.json` asks for it, and no loop without the firewall |
 | AC-003 | Met | `tests/test_loop.py`, the `stop_on_block` tests |
 | AC-004 | Met | `tests/test_check_setup.py`, the `pre_commit` tests |
 | AC-005 | Met | `tests/test_export.py` for the file, the endpoint, the token and a dead endpoint; `tests/test_loop.py` for the run going on. It's a hook since SPEC-006 |
 | AC-006 | Met | `tests/test_loop.py` and `tests/test_adapters.py`. In the sandbox, 2026-12-21: an epic of three was worked in order, one pull request each, then lost its label with a comment |
 
-Still to do for AC-001:
+The two runs for AC-001:
 
 - [x] A headless `LOOP_MODE=once` run of the built image against the sandbox repo, with a real `GH_TOKEN` and Claude sign-in, ending with the loop's code. 2026-12-27, Docker Desktop on macOS (arm64), image built with `AZURE_CLI=no`: the firewall went on, the loop took one ticket, built it, passed its tests and review, opened a pull request and the container exited 0. The token was limited to that repo, and nothing shaped like a sign-in was in the output or in `.loop/`.
-- [ ] The built image started on Docker Desktop for Windows. On 2026-12-21 its scripts, firewall and tests passed there in another image, since that PC had no room to build this one (#35).
+- [x] The built image started on Docker Desktop for Windows. 2026-12-27, Docker 29.10.2 on Windows 10, from a clone with `core.autocrlf` on: the image built with README.md's line, the firewall went on (GitHub answers, `example.com` doesn't), git saw no modified files, and all 487 tests passed inside it, 3 skipped. `LOOP_MODE=once` ran the loop and exited 0, with no sign-in given and so no ticket taken. Without the two `--cap-add` options it exited 1 and the loop didn't start.
 
 REQ-002's `core.symlinks` note left the README in #35: the repo holds no links.
 
