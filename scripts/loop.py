@@ -1173,6 +1173,8 @@ class Loop:
                 continue
             if row.get("recorded") != [row["pr"], state]:  # once, though a kept checkout brings the row back
                 row["recorded"] = [row["pr"], state]
+                # To the top: it no longer waits, so further down it would be dropped before the hooks are told of it.
+                self.status["issues"] = [row] + [r for r in self.status["issues"] if r is not row]
                 self.save_status()
                 self.hooks("post:pr", number, outcome=state, closed_at=closed_at)
             path, branch = self.worktrees() / "issue-{}".format(number), "loop/issue-{}".format(number)

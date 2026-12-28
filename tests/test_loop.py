@@ -617,6 +617,16 @@ class TestAPass(unittest.TestCase):
                                 before=lambda tree: (tree / "mine.txt").write_text("a person's edit"))
         self.assertEqual([e["outcome"] for e in events], ["pr", "merged"])
 
+    def test_post_pr_tells_of_a_merge_after_many_later_issues(self):
+        def many_more(_tree):
+            runner = loop.Loop(self.work, self.cfg)
+            for number in range(100, 100 + loop.STATUS_KEEP + 5):
+                runner.mark(number, state="blocked")
+        opened, ended = self.pr_events("MERGED {} 2026-12-22T09:00:00Z", ticks=2, before=many_more)
+        self.assertEqual((ended["issue"], ended["outcome"], ended["pr"]), (12, "merged", opened["pr"]))
+        self.assertFalse((loop.Loop(self.work, self.cfg).worktrees() / "issue-12").exists())  # and its checkout is gone
+        self.assertEqual((self.status()["issues"][0]["number"], self.status()["issues"][0]["state"]), (12, "merged"))
+
     def test_an_open_pull_request_doesnt_run_post_pr(self):
         self.assertEqual([e["outcome"] for e in self.pr_events("OPEN {} null")], ["pr"])
 
