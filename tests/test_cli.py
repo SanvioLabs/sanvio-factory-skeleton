@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import cli  # noqa: E402
 import extensions as ext  # noqa: E402
+import hooks  # noqa: E402
 
 WINDOWS = os.name == "nt"
 SHA = "a" * 40
@@ -189,7 +190,8 @@ class WindowsShells(Case):
         if run is None or not shutil.which(run[0]):
             self.skipTest("no " + shell)
         done = subprocess.run(run, input=line + "\n", cwd=str(self.root), capture_output=True, text=True, timeout=90,
-                              encoding="utf-8", errors="replace")
+                              encoding="utf-8", errors="replace",
+                              env=hooks.shell_env())  # a person's shell doesn't have what importing hooks sets here
         got = re.search(r'\{"args".*\}', done.stdout)
         return json.loads(got.group(0))["args"] if got else None, done.stdout + done.stderr
 
