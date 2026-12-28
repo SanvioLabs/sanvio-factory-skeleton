@@ -1,6 +1,6 @@
 ---
 id: SPEC-024
-status: draft
+status: ready
 created: 2026-12-27
 updated: 2026-12-27
 owner: Pat
@@ -116,7 +116,7 @@ loads or reads, and `on` says so.
 
 | Where | What |
 |---|---|
-| `monitor`'s page | A view of its own, *Panels*, beside the board. Under the board, where the trial had them, they took a long scroll to find |
+| `monitor`'s page | A view of its own, *Panels*, beside the board and Trends. Under the board, where the trial had them, they took a long scroll to find |
 | The room | To the left of the wall, and a *Your panels* button under *Right now* that brings them in front |
 | Neither, when `loop.json` names no panel | No view and no button |
 
@@ -229,12 +229,8 @@ Answered by Pat, 2026-12-27:
 
 - [x] It's a script that prints what to show, not a team's own 3D code.
 - [x] It's part of `monitor`, and the headset room shows the same panels.
-
-Still open:
-
-- [ ] Q1. Is the yes for one machine, asked again when the script changes? Proposed: yes.
-  Each teammate says yes once for each panel, and again after a change to it. The other
-  way is one yes for the whole team, kept in `loop.json` as hooks are, which is less
-  asking, and means a merge can start something new on everyone's machine.
-- [ ] Q2. When does it ship? Proposed: `2027.04`, the month after Trends and `vr`, so it
-  joins a page and a room that people already use.
+- [x] Q1. The yes is for one machine, and is asked again when the command or its script
+  changes. One yes for the whole team was the other way: less asking, and a merge could
+  start something new on everyone's machine.
+- [x] Q2. It ships in March, `2027.03`, beside Trends and `vr`. The page's part doesn't
+  wait for the room's: if `vr` is late, panels ship on the page.
