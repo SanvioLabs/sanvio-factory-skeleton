@@ -2,7 +2,7 @@
 id: SPEC-019
 status: in-progress
 created: 2026-12-25
-updated: 2026-12-26
+updated: 2026-12-27
 owner: Pat
 ---
 
@@ -124,7 +124,7 @@ request closes. The extension brings two hooks, turned on with one yes (SPEC-012
 that append it to the factory's `.loop/history.jsonl`, each project's included.
 **History starts the day they're turned on, so they ship with the board, before
 Trends does.**
-Lines are kept 90 days, or `SANVIO_KEEP_DAYS`.
+Lines are kept 90 days, or `SANVIO_KEEP_DAYS`, and none are dropped while `SANVIO_HOLD` is on.
 
 Sanvio Factory has the same two ideas as panes inside Claude Code, the factory floor
 and the factory dashboard. This is one page for both, for any browser and whichever
@@ -198,7 +198,7 @@ extensions repo a new `extensions/monitor/` and changes to `projects`, `voice` a
 | SEC-001 | The server shall listen on `127.0.0.1` only and refuse a request without this start's key, or whose `Host` isn't its own. |
 | SEC-002 | Titles, issue text, plans, test output and reviews are other people's or an agent's words. The page shall show them as plain text, never as HTML, and a link only from the tracker or code host, and only `https`. |
 | SEC-003 | The page shall offer the four actions above and no others. Nothing it reads can press a button. |
-| SEC-004 | The server shall open a file only under a loop's own `issue-<N>` folder, by a fixed list of names, and never through a link. Outside those it reads only `status.json`, and writes only `monitor-run.txt`, neither through a link. |
+| SEC-004 | The server shall open a file only under a loop's own `issue-<N>` folder, by a fixed list of names, and never through a link. Outside those it reads only `status.json` and the factory's `history.jsonl`, and writes only `monitor-run.txt`, none through a link. Only `record`, which the hooks run, writes `history.jsonl`, with its lock and its part file beside it. |
 
 ## Privacy and Compliance Requirements
 
