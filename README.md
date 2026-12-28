@@ -22,7 +22,7 @@ version you pin, each as a pull request you review. Workflows is the first:
 
 ![scripts/loop.py takes issue #12 through five steps. Discover picks the loop-ready issue and writes ticket.md. Shape: a fresh agent writes plan.md. Build: another fresh agent makes the change in a worktree outside the clone. Validate: the script runs the tests and a second agent reads the diff; round 1 fails with review FIX, so it goes back to Build. Round 2 passes the tests and the review says PASS. Scale opens a pull request that closes #12 and doesn't merge it, and what went wrong goes to lessons.md. Each step writes one line to .loop/loop.log as it happens.](docs/one-issue-through-the-loop.png)
 
-[Watch it animated](docs/one-issue-through-the-loop.gif) (GIF, 46 seconds)
+[Watch it animated](https://docs.sanviolabs.com/media/skeleton/one-issue-through-the-loop.gif) (GIF, 46 seconds)
 
 ## Set up
 
@@ -151,7 +151,7 @@ that fits: the higher it is, the harder it is for the agent to skip.
 
 ![Seven examples drop down seven questions, one stopping at each, hardest for the agent to skip first: code goes to your code repo in projects/, a check a script can make goes to gates/ and runs in the hook and CI, a step in a job goes in that job's skill, the company to company/COMPANY.md, where things live to company/DATA.md, a topic to its steering file, and anything else to AGENTS.md.](docs/where-it-goes.png)
 
-[Watch it animated](docs/where-it-goes.gif) (GIF, 49 seconds)
+[Watch it animated](https://docs.sanviolabs.com/media/skeleton/where-it-goes.gif) (GIF, 49 seconds)
 
 | If it's | It goes in |
 |---|---|
@@ -607,7 +607,7 @@ Scale, each ending at a gate, and what one turn learns starts the next.
 
 ![The main loop. Five phases on a wheel: Discover, Shape, Build, Validate, Scale. Each gate between them lights as the work passes and shows the question it asks, and the last gate starts turn two.](docs/main-loop.png)
 
-[Watch it animated](docs/main-loop.gif) (GIF, 33 seconds)
+[Watch it animated](https://docs.sanviolabs.com/media/skeleton/main-loop.gif) (GIF, 33 seconds)
 
 What makes the wheel better is the smallest loop inside it: **mistake to
 rule**. When the agent gets something wrong, don't just fix the output. Write
@@ -620,7 +620,7 @@ a repeated mistake into a rule.
 
 ![In session 1 the agent pushes to main. You say "learn from that", and the rule is written into AGENTS.md with the date. Session 2 starts with fresh context, reads AGENTS.md, and opens a pull request instead.](docs/mistake-to-rule.png)
 
-[Watch it animated](docs/mistake-to-rule.gif) (GIF, 29 seconds)
+[Watch it animated](https://docs.sanviolabs.com/media/skeleton/mistake-to-rule.gif) (GIF, 29 seconds)
 
 ## Extensions
 

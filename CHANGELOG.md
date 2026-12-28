@@ -11,6 +11,18 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-28 · The four animations are on the docs site
+
+The README's *Watch it animated* links now open them there. The still pictures
+stay here, so the guides work offline. Each checkout the loop makes is about
+4.5 MB smaller, down from 7. A clone still downloads the history that has them.
+Ori's size audit found it.
+
+Files: `README.md`, `docs/README.md`, and the four `docs/*.gif` files.
+
+**Do:** nothing, unless something of yours links to `docs/*.gif`. Point it at
+`https://docs.sanviolabs.com/media/skeleton/` and the same file name.
+
 ## 2026-12-28 · On Windows, the factory takes programs from `PATH` only
 
 Windows looks for a program in the current folder first. The factory now starts
