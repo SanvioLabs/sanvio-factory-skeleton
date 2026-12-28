@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 import unittest
+from datetime import datetime, timedelta
 from unittest import mock
 from pathlib import Path
 
@@ -965,6 +966,58 @@ if event["round"] == 1:
         numbers = [r["number"] for r in self.status()["issues"]]
         self.assertEqual(len(numbers), loop.STATUS_KEEP)
         self.assertEqual(numbers[:2], [3, loop.STATUS_KEEP + 5])
+
+    def test_status_keeps_an_open_pull_request_until_the_loop_has_seen_it_close(self):
+        link = "https://example.test/pull/{}".format
+        runner = loop.Loop(self.work, self.cfg)
+        runner.mark(1, state="pr", pr=link(1))
+        runner.mark(2, state="pr", pr=link(2), recorded=[link(2), "merged"])  # its checkout was kept
+        runner.mark(3, state="pr", pr=link(3), recorded=[link(9), "closed"])  # that was an earlier one of its
+        for number in range(10, 10 + loop.STATUS_KEEP):
+            runner.mark(number, state="blocked")
+        numbers = [r["number"] for r in self.status()["issues"]]
+        self.assertEqual(numbers, list(range(9 + loop.STATUS_KEEP, 9, -1)) + [3, 1])
+        for number in range(1000, 1000 + loop.OPEN_KEEP):
+            runner.mark(number, state="pr", pr=link(number))
+        self.assertEqual(len(self.status()["issues"]), loop.OPEN_KEEP)
+
+    def test_a_run_that_ended_part_way_counts_in_what_the_issue_took(self):
+        """Its cost and time, for a hook. The budget and the status stay about the run that's on."""
+        self.hook("post:issue")
+        began = datetime.now() - timedelta(hours=3)
+        for state, minutes in (("stopped", 4.0), ("interrupted", 4.0), ("working", None), ("blocked", 4.0)):
+            with self.subTest(state=state):
+                (self.state / "issues.json").write_text(json.dumps([issue(12)]))
+                (self.work / ".loop").mkdir(exist_ok=True)
+                (self.work / ".loop" / "status.json").write_text(json.dumps({"issues": [{
+                    "number": 12, "title": "t", "step": "BUILD", "state": state, "round": 1, "cost_usd": 3.0, "minutes": minutes,
+                    "started": began.isoformat(timespec="seconds"), "before": {"cost_usd": 2.0, "minutes": 6.0},
+                    "updated": (began + timedelta(minutes=4)).isoformat(timespec="seconds")}]}))
+                self.go()
+                event = self.events("post:issue")[-1]
+                self.assertEqual(event["cost_usd"], None if state == "blocked" else 5.0)
+                self.assertLess(abs(event["minutes"] - (0 if state == "blocked" else 10)), 1)
+                self.assertIsNone(self.status()["issues"][0]["cost_usd"])
+
+    def test_a_stop_and_a_crash_say_how_long_the_run_took(self):
+        def back(minutes):
+            return (datetime.now() - timedelta(minutes=minutes)).isoformat(timespec="seconds")
+        runner = loop.Loop(self.work, self.cfg)
+        runner.mark(1, state="working", started=back(30))
+        runner.mark(1, state="stopped")
+        self.assertLess(abs(runner.row(1)["minutes"] - 30), 1)
+        runner.mark(2, state="working", started=back(30))
+        runner.row(2)["updated"] = back(25)
+        runner.recover()  # the machine was off since then
+        self.assertEqual(runner.row(2)["state"], "interrupted")
+        self.assertLess(abs(runner.row(2)["minutes"] - 5), 1)
+
+    def test_the_repos_name_never_holds_who_signs_in(self):
+        runner = loop.Loop(self.work, self.cfg)
+        for url, name in (("https://github.com/o/r.git", "o/r"), ("git@github.com:o/r.git", "o/r"),
+                          ("https://who@h.example/r", "h.example/r"), ("https://who@h.example/o/r", "o/r")):
+            with mock.patch.object(runner, "git", return_value=(0, url + "\n")):
+                self.assertEqual(runner.repo_name(), name)
 
     def test_a_pull_request_closes_the_issue_and_the_issue_hears_about_it(self):
         self.go()

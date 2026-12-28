@@ -97,6 +97,8 @@ HOOK_POINTS = [when + ":" + step for step in HOOK_STEPS for when in ("pre", "dur
 HOOKS_MAY_BLOCK = ["pre:" + step for step in HOOK_STEPS] + ["post:validate"]
 ENDED = ("pr", "blocked", "skipped")  # the states an issue ends in; a stopped or interrupted one is taken again
 STATUS_KEEP = 20  # issues kept in status.json, newest first
+OPEN_KEEP = 100  # and how far back one is kept while its pull request is open, so its merge is still seen
+UNFINISHED = ("stopped", "interrupted")  # the states of a run that ended part way
 
 
 def split_command(text):
@@ -195,6 +197,16 @@ def running(folder):
         return None if (folder / "lock").exists() else False
     except (OSError, ValueError, ImportError):
         return None
+
+
+def waits_on_its_pr(row):
+    """Whether an issue's pull request is open as far as the loop has seen. One whose checkout was kept stays `pr`."""
+    return row.get("state") == "pr" and bool(row.get("pr")) and (row.get("recorded") or [None])[0] != row["pr"]
+
+
+def added(one, other):
+    """Two amounts together, either of them None when nobody said."""
+    return other if one is None else one if other is None else round(one + other, 2)
 
 
 def program_name(cmd, shell=False):
@@ -572,7 +584,8 @@ class Loop:
         """Rewrite .loop/status.json whole, so a reader never sees half a file."""
         self.status.update(fields)
         self.status["updated"] = datetime.now().isoformat(timespec="seconds")
-        self.status["issues"] = self.status["issues"][:STATUS_KEEP]
+        self.status["issues"] = [row for place, row in enumerate(self.status["issues"][:OPEN_KEEP])
+                                 if place < STATUS_KEEP or waits_on_its_pr(row)]
         part = self.dir / "status.json.part"
         part.write_text(json.dumps(self.status, indent=2) + "\n", encoding="utf-8")
         for attempt in range(10):
@@ -589,6 +602,8 @@ class Loop:
         """Update one issue's entry and move it to the top: it's the one the loop is on."""
         row = self.row(number) or {"number": number, "title": "", "step": "", "state": "", "round": 0, "tests": None,
                                    "review": None, "pr": None, "note": "", "cost_usd": None}
+        # A crash is noticed only when the loop next starts, so that run ended when it last wrote.
+        ended = row.get("updated") if fields.get("state") == "interrupted" else None
         row.update(fields)
         row["updated"] = datetime.now().isoformat(timespec="seconds")
         # A new list, not the old one changed: a during hook's thread may be reading it.
@@ -596,8 +611,8 @@ class Loop:
         if row["state"] in ENDED:
             # Off the queue the moment it ends, as its marker is: the next look at the tracker agrees.
             self.status["queue"] = [q for q in self.status["queue"] if q["number"] != number]
-        if fields.get("state") in ENDED and row.get("started"):
-            took = datetime.now() - datetime.fromisoformat(row["started"])
+        if fields.get("state") in ENDED + UNFINISHED and row.get("started"):
+            took = (datetime.fromisoformat(ended) if ended else datetime.now()) - datetime.fromisoformat(row["started"])
             row["minutes"] = round(took.total_seconds() / 60, 1)
         self.save_status()
 
@@ -614,14 +629,16 @@ class Loop:
         ended, minutes = row.get("state") not in ("working", "stopped", None), row.get("minutes")
         if not ended and row.get("started"):
             minutes = round((datetime.now() - datetime.fromisoformat(row["started"])).total_seconds() / 60, 1)
+        before = row.get("before") or {}  # what runs of it that ended part way took, which this one goes on from
         checkout = self.worktrees() / "issue-{}".format(number)
         if self.repo is None:
             self.repo = self.repo_name()
         return json.dumps({
             "v": 1, "at": at, "time": datetime.now().isoformat(timespec="seconds"), "repo": self.repo,
             "issue": number, "round": row.get("round"), "outcome": outcome or (row["state"] if ended else None),
-            "tests": row.get("tests"), "review": row.get("review"), "cost_usd": row.get("cost_usd"),
-            "minutes": minutes, "pr": row.get("pr"), "pr_closed_at": closed_at,
+            "tests": row.get("tests"), "review": row.get("review"),
+            "cost_usd": added(row.get("cost_usd"), before.get("cost_usd")),
+            "minutes": added(minutes, before.get("minutes")), "pr": row.get("pr"), "pr_closed_at": closed_at,
             "folder": None if number is None else str(self.dir / "issue-{}".format(number)),
             "checkout": str(checkout) if number is not None and checkout.exists() else None}, sort_keys=True) + "\n"
 
@@ -648,7 +665,7 @@ class Loop:
         """owner/repo from origin, or the folder's name: never a URL, which can carry a token."""
         out = self.git("remote", "get-url", "origin")[1].strip()
         found = re.search(r"[:/]([^/:]+/[^/]+?)(\.git)?$", out)
-        return found.group(1) if found else self.root.name
+        return found.group(1).split("@")[-1] if found else self.root.name  # one with no owner can have who signs in
 
     def sh(self, cmd, cwd=None, stdin=None, timeout=None, shell=False, which=None, apart=False):
         """(exit code, combined output), or with apart (exit code, stdout, stderr). A missing command or a
@@ -962,7 +979,10 @@ class Loop:
         self.log("DISCOVER", 'picked "{}"'.format(issue["title"]), number)
         self.current = number
         self.spent[number] = 0.0
-        self.mark(number, title=issue["title"], step="SHAPE", state="working", round=0,
+        last, before = self.row(number) or {}, None
+        if last.get("state") in UNFINISHED:
+            before = {key: added(last.get(key), (last.get("before") or {}).get(key)) for key in ("cost_usd", "minutes")}
+        self.mark(number, before=before, title=issue["title"], step="SHAPE", state="working", round=0,
                   tests=None, review=None, pr=None, note="", cost_usd=None, max_rounds=self.cfg["max_rounds"],
                   started=datetime.now().isoformat(timespec="seconds"), minutes=None)
         if self.cfg.get("fields"):

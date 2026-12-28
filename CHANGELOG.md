@@ -11,6 +11,20 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-27 · The loop sees every merge, and counts stopped runs
+
+- The loop kept only its 20 newest issues. If a pull request was still open after 20
+  more, the loop never saw it merge: no `post:pr` hook ran, and its checkout was left
+  behind. It now keeps an issue while its pull request is open, up to its 100 newest.
+- `cost_usd` and `minutes`, as hooks get them, now include runs of the issue that were
+  stopped or cut off before this one. The issue budget still counts one run.
+- `repo`, as hooks get it, never holds the sign-in name from an unusual git address.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`, `README.md`.
+
+**Do:** nothing, unless you add up `cost_usd` yourself and also add stopped runs from
+the log. Then stop adding those.
+
 ## 2026-12-27 · Ask a question, or get updates
 
 The repo has GitHub Discussions now: *Q&A* for questions and *Announcements* for
