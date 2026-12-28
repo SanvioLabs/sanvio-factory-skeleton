@@ -496,7 +496,7 @@ def block_comment(number, why, rounds, cfg, fix=FIX_TICKET, where=".loop", advic
     if advice is None:
         advice = "To try again, {}, then take {} off and put {} back".format(
             fix.format(where=where), cfg["blocked_label"], cfg["ready_label"])
-    return ("The loop stopped on this issue{took}: {why}. The plan, test output and review are in "
+    return ("The loop stopped on this issue{took}: {why}. The files from this run are in "
             "{where}/issue-{n}/ on the machine that ran it. {advice}.").format(
         took=took, why=why, n=number, where=where, advice=advice)
 
@@ -919,16 +919,16 @@ class Loop:
             return False
         return True
 
-    def block(self, number, why, rounds=None, fix=FIX_TICKET, stop_if_unmarked=False):
+    def block(self, number, why, rounds=None, fix=FIX_TICKET):
         """Take the issue off the queue. Return true if polling must stop to avoid rebuilding it."""
         blocked, ready = self.cfg["blocked_label"], self.cfg["ready_label"]
-        marked = self.relabel(number, add=[blocked], remove=[ready])
+        stop = not self.relabel(number, add=[blocked], remove=[ready])
         self.log("BLOCKED", why, number)
-        stop = stop_if_unmarked and not marked
         advice = None
         if stop:
             advice = ("The tracker could not confirm the label changes, so polling stopped. To retry, {}, "
-                      "check that {} is off and {} is on, then restart the loop").format(fix, blocked, ready)
+                      "check that {} is off and {} is on, then restart the loop").format(
+                          fix.format(where=self.where()), blocked, ready)
             self.log("ERROR", advice, number)
         self.comment(number, block_comment(number, why, rounds, self.cfg, fix, self.where(), advice=advice))
         self.mark(number, state="blocked", note=why + ". " + advice if stop else why)
@@ -1058,11 +1058,24 @@ class Loop:
             if self.checkout_head(tree, branch) != revision:
                 return self.block(number, changed_checkout, fix=FIX_MACHINE)
             self.discard_edits(tree, number, "REVIEW", "reviewer")
-            (folder / "review.md").write_text(review, encoding="utf-8")
-            verdict = parse_verdict(review) if rcode == 0 else "FIX"
-
-            passed = tcode in (0, None) and verdict == "PASS"
             tests = "passed" if tcode == 0 else "skipped" if tcode is None else "failed ({})".format(tcode)
+            if rcode != 0:
+                # A failed agent's output can contain its session. Never give it to the next builder as a review.
+                (folder / "review-error.txt").write_text(review, encoding="utf-8")
+                (folder / "review.md").unlink(missing_ok=True)
+                why = "reviewer failed (agent exit {})".format(rcode)
+                self.log("VALIDATE", "round {} tests {} {}".format(round_no, tests, why), number)
+                self.mark(number, tests=tests, review=None)
+                if self.halt(number, "after round {}'s review".format(round_no)):
+                    return
+                problems.append("round {}: {}".format(round_no, why))
+                self.lesson(number, round_no, problems, passed=False)
+                return self.block(number, why, rounds=round_no, fix=FIX_MACHINE)
+
+            (folder / "review.md").write_text(review, encoding="utf-8")
+            (folder / "review-error.txt").unlink(missing_ok=True)
+            verdict = parse_verdict(review)
+            passed = tcode in (0, None) and verdict == "PASS"
             self.log("VALIDATE", "round {} tests {} review {}".format(
                 round_no, tests, verdict), number)
             self.mark(number, tests=tests, review=verdict)
@@ -1072,11 +1085,10 @@ class Loop:
             if passed:
                 return self.scale(issue, branch, round_no, problems, revision)
             last_review, last_tests = review, tout
-            problems.append("round {}: {}".format(
-                round_no, findings(review) if rcode == 0 else "review did not run"))
+            problems.append("round {}: {}".format(round_no, findings(review)))
 
         self.lesson(number, self.cfg["max_rounds"], problems, passed=False)
-        self.block(number, "still failing after {} rounds, see {}/issue-{}/".format(
+        return self.block(number, "still failing after {} rounds, see {}/issue-{}/".format(
             self.cfg["max_rounds"], self.where(), number), rounds=self.cfg["max_rounds"])
 
     def discard_edits(self, tree, number, step, who):
@@ -1105,7 +1117,7 @@ class Loop:
             return self.log("SCALE", "skipped: issue is closed, no pull request opened", number)
         if state != "open":
             return self.block(number, "the final check could not confirm the issue was open, so nothing was pushed",
-                              rounds=rounds, fix=FIX_TRACKER, stop_if_unmarked=True)
+                              rounds=rounds, fix=FIX_TRACKER)
         why = self.hooks("pre:scale", number)
         if why:
             return self.block(number, why, rounds=rounds, fix=FIX_MACHINE)
@@ -1352,6 +1364,10 @@ class Loop:
                     return 1
                 outcome = "interrupted"
                 try:
+                    (self.dir / "STOP").unlink(missing_ok=True)  # an old stop is stale with the lock held
+                    # Recover before this run's hooks can write their own child-loop-* records.
+                    self.recover()
+                    self.save_status(running=True, pid=os.getpid())
                     with self.during("loop"):
                         code = self.loop_until_done(once, only)
                     outcome = "ended"
@@ -1392,9 +1408,6 @@ class Loop:
 
     def loop_until_done(self, once, only):
         """run()'s work, with the lock held and signals set to end the loop the way Ctrl-C does."""
-        (self.dir / "STOP").unlink(missing_ok=True)  # no other loop holds the lock, so an old stop is stale
-        self.recover()
-        self.save_status(running=True, pid=os.getpid())
         idle = False
         while not self.stopped():
             self.tidy()

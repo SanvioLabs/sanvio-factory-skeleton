@@ -233,10 +233,17 @@ One issue is one turn of five steps:
 | Validate | The loop runs your tests itself, then a fresh agent reads the plan, the diff and the test output and ends with `VERDICT: PASS` or `VERDICT: FIX` |
 | Scale | On a pass, it opens a pull request that closes the issue. What went wrong goes to `.loop/lessons.md`, where the `learn` skill turns a repeated mistake into a rule |
 
-A round passes only when the tests pass **and** the reviewer says PASS. After
-`max_rounds` failures the issue is labelled `loop-blocked` and the loop moves
-on, unless `stop_on_block` is `true` (below). Everything a round produced is in
-`.loop/issue-N/`.
+A round passes only when the configured tests pass **and** the reviewer
+exits 0 with PASS. Failed tests, FIX or a missing verdict after a successful
+reviewer exit send the change back to Build. After `max_rounds` failures the
+loop labels the issue `loop-blocked` and moves on unless `stop_on_block` is
+`true` (below). The files from the run are in `.loop/issue-N/`.
+
+If the reviewer times out or exits nonzero, the loop blocks the issue right
+away, even if the reviewer printed PASS. There's no verdict, so
+`post:validate` doesn't run. Check `review-error.txt` in the issue's folder on
+the machine that ran the loop. The next completed review replaces it with
+`review.md`.
 
 ### Epics
 
@@ -316,6 +323,11 @@ With `"stop_on_block": true`, the loop takes
 no issue while any open issue carries `loop-blocked`, and logs one `WAIT` line
 naming it. Use it when your issues depend on each other, so a failure isn't
 built on. Take the label off once it's fixed, and the loop goes on.
+
+If the loop tries to block an issue and the tracker can't confirm the label
+changes, the loop exits with code 1 even with `stop_on_block` off. Otherwise it
+could pick the same issue again and spend more. Follow the advice in
+`.loop/loop.log`, check the issue's labels and restart the loop.
 
 ### Logging
 

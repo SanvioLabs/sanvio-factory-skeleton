@@ -11,6 +11,51 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-27 · A failed reviewer stops the issue
+
+When the reviewer timed out or exited nonzero, the loop treated that as FIX
+and sent its output to another build. Now it blocks the issue right away
+and keeps the output in `review-error.txt`. A reviewer that exits 0 with
+FIX or no verdict still gets another round if there's one left.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`, `README.md`,
+`docs/specs/001-skeleton/SPEC.md`, `skills/loop-control/SKILL.md`.
+
+**Do:** If the reviewer fails, check `.loop/issue-N/review-error.txt` on the
+machine that ran the loop. Fix the reviewer before requeuing the issue.
+
+## 2026-12-27 · The loop stops if it can't block an issue
+
+If the tracker could list issues but couldn't change their labels, the loop
+could pick the same issue again, even after it went over budget. Now whenever
+the tracker can't confirm the label changes to block an issue, the loop exits
+with code 1 before it polls again.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`, `README.md`.
+
+**Do:** If the loop stops for this reason, restore label access and follow the
+retry instructions in `.loop/loop.log` before restarting it.
+
+## 2026-12-27 · A late step hook can no longer let an abandoned run continue
+
+If another call takes over a job while a step's hook runs, the gateway now refuses
+the old run when the hook returns, even if it succeeded. Previously the caller could
+go ahead with the step while the new run was already open.
+
+Files: `scripts/gateway.py`, `tests/test_gateway.py`.
+
+**Do:** nothing.
+
+## 2026-12-27 · Keep the new loop hook running at startup
+
+The loop now finishes cleaning up after an interrupted run before it starts
+`during:loop` hooks. It could mistake a new hook for one the last run left
+behind and stop it.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** nothing.
+
 ## 2026-12-27 · Ask a question, or get updates
 
 The repo has GitHub Discussions now: *Q&A* for questions and *Announcements* for
@@ -64,11 +109,6 @@ Files: `.github/release.py`, `tests/test_release.py`.
 With nothing ready, the loop waits `poll_seconds`, 60 unless you set it, before it
 looks again. `./factory stop` went unnoticed until that wait was over. The loop now
 looks for it every second while it waits.
-
-Files: `scripts/loop.py`, `tests/test_loop.py`.
-
-**Do:** nothing.
-
 ## 2026-12-27 · A power cut can't stop a job through its call log
 
 A power cut could leave half a line at the end of `.loop/calls/<job>.jsonl`. After
