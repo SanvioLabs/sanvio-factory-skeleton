@@ -454,7 +454,7 @@ def review_prompt(plan, diff, tests, code):
         "the plan.\n\n"
         "PLAN:\n{plan}\n\nDIFF:\n{diff}\n{tests}"
     ).format(given=given, bar="" if code is None else "tests exited 0 and the ", plan=plan.strip(),
-             diff=tail(diff, 60_000), tests="" if code is None else "\nTEST OUTPUT:\n{}\n".format(tail(tests)))
+             diff=diff, tests="" if code is None else "\nTEST OUTPUT:\n{}\n".format(tail(tests)))
 
 
 UNTESTED = "Untested: test_command is empty, so no tests ran and only the reviewer checked this change."
@@ -478,6 +478,7 @@ def pr_comment(url, rounds, tested=True):
 # the budget, for one that spent it; the machine, for anything that stopped before the work could be judged.
 FIX_TICKET = "fix the ticket (usually the Done means)"
 FIX_BUDGET = "raise max_issue_cost_usd in loop.json, or split the issue so one run spends less"
+FIX_SIZE = "split the issue, or keep generated files out of the change, so the reviewer can read all of it"
 FIX_MACHINE = "fix what stopped it on the machine that ran it (its log is {where}/loop.log)"
 FIX_TRACKER = "restore tracker access and confirm the issue is still open"
 
@@ -673,9 +674,11 @@ class Loop:
             out, err = finish(proc, stdin, timeout)
         except subprocess.TimeoutExpired:
             end_group(proc.pid)
-            proc.communicate()
+            out, err = proc.communicate()
             said = "timed out after {}s".format(timeout)
             self.debug("{} timed out after {}s".format(name, timeout), self.current)
+            if which == "test_command":  # what it printed says where it hung
+                said = "{}{}\n{}".format(out or "", err or "", said)
             return (124, "", said) if apart else (124, said)
         except BaseException:
             end_group(proc.pid)
@@ -1057,16 +1060,25 @@ class Loop:
                 else:
                     tcode, tout = None, "No tests ran: test_command is empty.\n"
                 (folder / "test-output.txt").write_text(tout[-OUTPUT_CAP:], encoding="utf-8")
-                diff = self.git("diff", "origin/{}...{}".format(self.cfg["base"], revision), cwd=tree)[1]
+                # Whole and plain, whatever this machine's Git settings are: the reviewer judges only what's in it.
+                dcode, diff, err = self.sh(["git", "diff", "--no-color", "--no-ext-diff", "--no-textconv",
+                                            "origin/{}...{}".format(self.cfg["base"], revision)], cwd=tree, apart=True)
                 (folder / "diff.patch").write_text(diff[:OUTPUT_CAP], encoding="utf-8")
 
                 if self.halt(number, "before round {}'s review".format(round_no), tree):
                     return
-                if over := self.over_budget(number):
+                why, fix = self.over_budget(number), FIX_BUDGET
+                if dcode != 0:
+                    self.log("ERROR", "git diff failed: " + err.strip()[-300:], number)  # here only: it can name paths
+                    why, fix = "could not read the change to review", FIX_MACHINE
+                elif len(diff) > OUTPUT_CAP:
+                    why, fix = "the change is {:,} characters, over the {:,} a review can hold".format(
+                        len(diff), OUTPUT_CAP), FIX_SIZE
+                if why:
                     if self.checkout_head(tree, branch) != revision:
                         return self.block(number, changed_checkout, fix=FIX_MACHINE)
                     self.discard_edits(tree, number, "VALIDATE", "the tests")
-                    return self.block(number, over, rounds=round_no, fix=FIX_BUDGET)
+                    return self.block(number, why, rounds=round_no, fix=fix)
                 rcode, review = self.agent("reader_agent", review_prompt(plan, diff, tout or "(no output)", tcode), tree)
             if self.checkout_head(tree, branch) != revision:
                 return self.block(number, changed_checkout, fix=FIX_MACHINE)

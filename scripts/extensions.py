@@ -46,7 +46,7 @@ CORE = {"scripts/loop.py", "scripts/cli.py", "tests/test_cli.py", "scripts/make_
         "scripts/adapters/repo/github.py",
         "tests/test_adapters.py", "tests/test_logs.py", "tests/test_sessions.py", "tests/test_loop.py", "tests/test_hooks.py", "tests/test_export.py",
         "tests/test_check_setup.py", "tests/test_extensions.py", "tests/test_gateway.py", "tests/quiet_git.py",
-        "tests/test_quiet_git.py"} | {
+        "tests/test_quiet_git.py", "tests/parallel.py", "tests/test_parallel.py"} | {
     "{}/README.md".format(folder) for folder in ALLOWED}
 NAME = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 COMMIT = re.compile(r"^[0-9a-f]{40}$")

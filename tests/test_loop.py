@@ -1602,6 +1602,81 @@ if event["round"] == 1:
         self.assertEqual((row["state"], row["round"], row["tests"], row["review"]), ("blocked", 1, "skipped", None))
         self.assertIn("timed out after 60s", (self.work / ".loop/issue-12/review-error.txt").read_text())
 
+    def building(self, files):
+        """The loop's agent, with a builder that writes these files. record-prompts has what each agent was given."""
+        (self.state / "record-prompts").touch()
+        agent = loop.Loop.agent
+
+        def build(runner, which, prompt, cwd):
+            if which == "agent":
+                for name, body in files.items():
+                    (Path(cwd) / name).write_bytes(body)
+            return agent(runner, which, prompt, cwd)
+        return mock.patch.object(loop.Loop, "agent", build)
+
+    def test_the_reviewer_reads_the_whole_of_a_long_change(self):
+        lines = "".join("line {}\n".format(n) for n in range(7000))
+        with self.building({"a-first.txt": b"THE FIRST FILE\n", "b-long.txt": lines.encode(), "c-last.txt": b"THE LAST FILE\n"}):
+            self.go()
+        self.assertEqual(self.status()["issues"][0]["state"], "pr")
+        diff = (self.work / ".loop/issue-12/diff.patch").read_text()
+        self.assertGreater(len(diff), 60_000)  # where the start used to be dropped, without a word to the reviewer
+        self.assertIn("THE FIRST FILE", diff)
+        self.assertIn(diff, self.prompts()[-1])
+
+    def test_a_change_too_long_to_review_is_blocked_before_the_reviewer(self):
+        with self.building({"long.txt": b"a line of text\n" * 8000}):
+            self.go()
+        row, = self.status()["issues"]
+        self.assertEqual((row["state"], row["round"]), ("blocked", 1))
+        self.assertIn("over the 100,000 a review can hold", row["note"])
+        self.assertIn("split the issue", self.comments()[-1])
+        self.assertFalse(any("You are the reviewer" in p for p in self.prompts()))
+        self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
+
+    def test_a_change_git_cannot_show_is_blocked_and_its_error_stays_in_the_log(self):
+        sh = loop.Loop.sh
+
+        def fail(runner, cmd, **options):
+            if cmd[:2] == ["git", "diff"] and options.get("apart"):
+                return 128, "", "fatal: bad object in /home/someone/private"
+            return sh(runner, cmd, **options)
+
+        with mock.patch.object(loop.Loop, "sh", fail), self.building({}):
+            self.go()
+        self.assertEqual(self.status()["issues"][0]["state"], "blocked")
+        self.assertIn("could not read the change to review", self.comments()[-1])
+        self.assertNotIn("/home/someone", self.comments()[-1])
+        self.assertIn("/home/someone", "\n".join(self.lines()))
+        self.assertFalse(any("You are the reviewer" in p for p in self.prompts()))
+
+    def test_a_file_that_isnt_utf8_is_still_reviewed(self):
+        with self.building({"latin.txt": "caf\xe9 au lait\n".encode("latin-1")}):
+            self.go()
+        self.assertEqual(self.status()["issues"][0]["state"], "pr")
+        self.assertIn("au lait", self.prompts()[-1])
+
+    def test_a_machines_own_diff_settings_dont_change_what_the_reviewer_reads(self):
+        git(self.work, "config", "color.ui", "always")
+        git(self.work, "config", "diff.external", "echo replaced")
+        with self.building({"plain.txt": b"the new text\n"}):
+            self.go()
+        self.assertIn("\n+the new text\n", self.prompts()[-1])
+
+    def test_a_hung_test_is_a_failed_round_and_the_next_build_sees_what_it_printed(self):
+        script = self.state / "slow.py"
+        script.write_text("import time\nprint('stuck in test_login', flush=True)\ntime.sleep(60)\n")
+        self.cfg.update(test_command='"{}" "{}"'.format(sys.executable, script), test_timeout=3)
+        (self.state / "verdict").write_text("FIX")
+        with self.building({}):
+            self.go()
+        self.assertEqual(self.status()["issues"][0]["round"], 2)
+        output = (self.work / ".loop/issue-12/test-output.txt").read_text()
+        self.assertIn("stuck in test_login", output)
+        self.assertIn("timed out after 3s", output)
+        builds = [p for p in self.prompts() if "An earlier round failed" in p]
+        self.assertIn("stuck in test_login", builds[0])
+
     def test_a_file_the_reviewer_stages_isnt_in_the_next_rounds_commit(self):
         (self.state / "reviewer-stages").write_text("")
         (self.state / "verdict").write_text("FIX")

@@ -239,6 +239,13 @@ reviewer exit send the change back to Build. After `max_rounds` failures the
 loop labels the issue `loop-blocked` and moves on unless `stop_on_block` is
 `true` (below). The files from the run are in `.loop/issue-N/`.
 
+The reviewer gets the whole change. Over 100,000 characters, or if Git can't
+show it, the loop blocks the issue before the review and says so. Split the
+issue, or keep generated files out of the change.
+
+Tests that run past `test_timeout` fail the round like any other failure. The
+next build gets what they printed before they were stopped.
+
 If the reviewer times out or exits nonzero, the loop blocks the issue right
 away, even if the reviewer printed PASS. There's no verdict, so
 `post:validate` doesn't run. Check `review-error.txt` in the issue's folder on

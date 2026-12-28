@@ -11,6 +11,40 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-28 · The reviewer reads the whole change
+
+In a change over 60,000 characters, the reviewer was given only the end and
+wasn't told, so it could pass work it hadn't seen. Now it gets all of it. A
+change over 100,000 characters, or one Git can't show, is blocked before the
+review. Your own Git diff settings no longer change what the reviewer reads.
+
+When your tests run past `test_timeout`, the next build now gets what they
+printed before they were stopped. It's still a failed round, not a stop.
+
+From Ori's benchmarks.
+
+**In short:** the reviewer sees every line of a change, or the loop stops and tells you.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`, `README.md`,
+`docs/specs/001-skeleton/SPEC.md`.
+
+**Do:** nothing. If an issue is blocked for its size, split it, or keep generated
+files such as lock files out of the change.
+
+## 2026-12-28 · Run the skeleton's own tests side by side
+
+`python3 tests/parallel.py 4` runs every test once, shared between four
+processes. On a Mac that took 41 seconds, against 143 one at a time. The usual
+command hasn't changed.
+
+From Ori's benchmarks.
+
+Files: `tests/parallel.py`, `tests/test_parallel.py`, `tests/README.md`,
+`scripts/extensions.py`.
+
+**Do:** nothing. To try it, start with two and read `tests/README.md`,
+*Parallel runs*. On Windows, keep the usual command.
+
 ## 2026-12-28 · The loop is 24 lines shorter, and the tests do less work
 
 - **Loop:** `scripts/loop.py` is 1,472 lines, down from 1,496, and works as before.
