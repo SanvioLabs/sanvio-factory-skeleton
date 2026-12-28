@@ -231,6 +231,22 @@ def step_of(line):
     return "ERROR" if words[1] == "ERROR" else words[3]
 
 
+@contextlib.contextmanager
+def logged(case, runner, *events):
+    """Check exactly what the operator saw against the events this call logged."""
+    path = runner.dir / "loop.log"
+    before = path.read_text(encoding="utf-8") if path.exists() else ""
+    with mock.patch.object(runner, "level", "info"), contextlib.redirect_stdout(io.StringIO()) as console:
+        try:
+            yield
+        except BaseException:
+            print(console.getvalue(), end="", file=sys.stderr)
+            raise
+    lines = console.getvalue().splitlines()
+    case.assertEqual(path.read_text(encoding="utf-8") if path.exists() else "", before + console.getvalue(), lines)
+    case.assertEqual([step_of(line) for line in lines], list(events), lines)
+
+
 def exists_command(name):
     """A test_command that exits 0 when name exists, in cmd.exe and a POSIX shell alike."""
     return '"{}" -c "import os, sys; sys.exit(0 if os.path.exists(\'{}\') else 1)"'.format(sys.executable, name)
@@ -276,7 +292,7 @@ class LoopCase(unittest.TestCase):
         self.tmp.cleanup()
 
     def lines(self):
-        return (self.work / ".loop" / "loop.log").read_text().splitlines()
+        return (self.work / ".loop" / "loop.log").read_text(encoding="utf-8").splitlines()
 
     def status(self):
         return json.loads((self.work / ".loop" / "status.json").read_text())
@@ -343,7 +359,7 @@ class TestWithoutGit(LoopCase):
         (self.state / "issues.json").write_text(json.dumps(issues))
         runner = loop.Loop(self.work, self.cfg)
         replies = [loop.adapters.AdapterError("offline"), "pat"]
-        with mock.patch.object(runner.tracker, "me", side_effect=replies) as me:
+        with mock.patch.object(runner.tracker, "me", side_effect=replies) as me, logged(self, runner, "ERROR"):
             self.assertIsNone(runner.discover())
             self.assertEqual(runner.discover()["number"], 12)
             self.assertEqual(runner.discover()["number"], 12)
@@ -354,7 +370,7 @@ class TestWithoutGit(LoopCase):
         (self.state / "sub-12.json").write_text(json.dumps([self.sub(21, assignees=("pat",))]))
         runner = loop.Loop(self.work, self.cfg)
         replies = [loop.adapters.AdapterError("offline"), "pat"]
-        with mock.patch.object(runner.tracker, "me", side_effect=replies) as me:
+        with mock.patch.object(runner.tracker, "me", side_effect=replies) as me, logged(self, runner, "ERROR", "WAIT"):
             self.assertEqual(runner.discover()["number"], 13)
             self.assertEqual(me.call_count, 1)
             self.assertEqual(runner.discover()["number"], 21)
@@ -389,7 +405,9 @@ class TestWithoutGit(LoopCase):
         (self.state / "issues.json").write_text(json.dumps([issue(12), issue(13)]))
         children = [self.sub(21, labels=("Loop-Blocked",)), self.sub(22)]
         (self.state / "sub-12.json").write_text(json.dumps(children))
-        self.assertEqual(loop.Loop(self.work, self.cfg).discover()["number"], 13)
+        runner = loop.Loop(self.work, self.cfg)
+        with logged(self, runner, "WAIT"):
+            self.assertEqual(runner.discover()["number"], 13)
 
     def test_an_epic_waits_while_its_sub_issue_has_an_open_pull_request(self):
         (self.state / "issues.json").write_text(json.dumps([issue(12, title="The epic")]))
@@ -520,7 +538,8 @@ class TestWithoutGit(LoopCase):
         self.assertLess(abs(runner.row(1)["minutes"] - 30), 1)
         runner.mark(2, state="working", started=back(30))
         runner.row(2)["updated"] = back(25)
-        runner.recover()  # the machine was off since then
+        with logged(self, runner, "ERROR"):
+            runner.recover()  # the machine was off since then
         self.assertEqual(runner.row(2)["state"], "interrupted")
         self.assertLess(abs(runner.row(2)["minutes"] - 5), 1)
 
@@ -534,7 +553,8 @@ class TestWithoutGit(LoopCase):
     def test_a_failed_open_pr_lookup_holds_the_issue_until_a_later_pass(self):
         runner = loop.Loop(self.work, self.cfg)
         with mock.patch.object(runner.code_host, "open_pr", side_effect=loop.adapters.AdapterError("unreachable")):
-            self.assertIsNone(runner.discover())
+            with logged(self, runner, "ERROR"):
+                self.assertIsNone(runner.discover())
         self.assertEqual(runner.discover()["number"], 12)
 
     def test_an_agent_that_fails_says_why_from_its_stderr(self):
@@ -1348,13 +1368,13 @@ if event["round"] == 1:
     def test_a_closed_pr_can_be_requeued(self):
         runner, tree, tip = self.opened()
         (self.state / "pr-state").write_text("CLOSED " + tip)
-        runner.tidy()
+        self.check_tidy(runner, "CLEANUP")
         self.assertEqual(runner.discover()["number"], 12)
 
     def test_a_retained_remote_branch_blocks_a_fresh_retry_before_any_agent(self):
         runner, tree, tip = self.opened()
         (self.state / "pr-state").write_text("CLOSED " + tip)
-        runner.tidy()
+        self.check_tidy(runner, "CLEANUP")
         self.assertFalse(tree.exists())
         branch = "loop/issue-12"
         origin = self.work.parent / "origin.git"
@@ -1383,7 +1403,8 @@ if event["round"] == 1:
             return (128, "offline") if args[0] == "ls-remote" else git_call(*args, **kwargs)
 
         with mock.patch.object(runner, "git", side_effect=lookup), mock.patch.object(runner, "agent") as agent:
-            runner.process(runner.discover())
+            with logged(self, runner, "DISCOVER", "BLOCKED"):
+                runner.process(runner.discover())
             agent.assert_not_called()
         self.assertIn("could not verify origin/loop/issue-12", runner.row(12)["note"])
 
@@ -1749,7 +1770,8 @@ if event["round"] == 1:
         # A run that died mid-build left half-finished edits: nobody saw them finish, so none of them stay.
         runner, tree, committed = self.dirty_checkout()
         runner.mark(12, state="working", step="BUILD", round=1)
-        runner.recover()
+        with logged(self, runner, "ERROR", "ERROR"):
+            runner.recover()
         self.assertEqual(git(tree, "status", "--porcelain").stdout, "")
         self.assertEqual(git(tree, "rev-parse", "HEAD").stdout, committed)
         self.assertIn("ERROR #12 discarded the edits nobody committed in issue-12's checkout",
@@ -1913,6 +1935,7 @@ if event["round"] == 1:
 
     # -- tidy: a merged or closed pull request's checkout goes --
 
+    @mock.patch.dict("os.environ", SANVIO_LOG_LEVEL="info")
     def opened(self):
         """Run issue 12 to its pull request. Returns (the Loop, its checkout, the branch's tip)."""
         self.assertEqual(self.go(), 0)
@@ -1923,6 +1946,10 @@ if event["round"] == 1:
     def branches(self):
         return git(self.work, "branch", "--list", "loop/issue-12").stdout.strip()
 
+    def check_tidy(self, runner, *events):
+        with logged(self, runner, *events):
+            runner.tidy()
+
     def test_a_merged_or_closed_pull_requests_checkout_and_branch_are_removed(self):
         for state in ("MERGED", "CLOSED"):
             with self.subTest(state=state):
@@ -1930,7 +1957,7 @@ if event["round"] == 1:
                 self.setUp()
                 runner, tree, tip = self.opened()
                 (self.state / "pr-state").write_text("{} {}".format(state, tip))
-                runner.tidy()
+                self.check_tidy(runner, "CLEANUP")
                 self.assertFalse(tree.exists())
                 self.assertEqual(self.branches(), "")
                 self.assertEqual(self.status()["issues"][0]["state"], state.lower())
@@ -1951,7 +1978,7 @@ if event["round"] == 1:
         runner, tree, tip = self.opened()
         os.replace(tree, tree.with_name("gone"))
         (self.state / "pr-state").write_text("MERGED " + tip)
-        runner.tidy()
+        self.check_tidy(runner, "CLEANUP")
         self.assertEqual(self.branches(), "")
 
     def test_an_unpushed_commit_stays_even_when_its_checkout_is_gone(self):
@@ -1962,7 +1989,7 @@ if event["round"] == 1:
         newer = git(tree, "rev-parse", "HEAD").stdout.strip()
         git(self.work, "worktree", "remove", str(tree))
         (self.state / "pr-state").write_text("MERGED " + tip)
-        runner.tidy()
+        self.check_tidy(runner, "KEPT")
         self.assertEqual(git(self.work, "rev-parse", "loop/issue-12").stdout.strip(), newer)
         self.assertIn("KEPT loop/issue-12 has commits its pull request doesn't", self.lines()[-1])
 
@@ -1970,7 +1997,7 @@ if event["round"] == 1:
         runner, tree, tip = self.opened()
         git(self.work, "worktree", "remove", str(tree))
         (self.state / "pr-state").write_text("CLOSED " + "f" * 40)
-        runner.tidy()
+        self.check_tidy(runner, "KEPT")
         self.assertEqual(self.branches(), "loop/issue-12")
         self.assertIn("KEPT", self.lines()[-1])
 
@@ -1979,20 +2006,20 @@ if event["round"] == 1:
         other = tree.with_name("other")
         git(self.work, "worktree", "move", str(tree), str(other))
         (self.state / "pr-state").write_text("MERGED " + tip)
-        runner.tidy()
+        self.check_tidy(runner, "KEPT")
         self.assertEqual(self.status()["issues"][0]["state"], "pr")
         self.assertTrue(other.exists())
         self.assertIn("KEPT", self.lines()[-1])
         git(self.work, "worktree", "remove", str(other))
         self.assertEqual(self.branches(), "loop/issue-12")
-        runner.tidy()
+        self.check_tidy(runner, "CLEANUP")
         self.assertEqual(self.branches(), "")
         self.assertEqual(self.status()["issues"][0]["state"], "merged")
 
     def test_an_open_pull_requests_checkout_stays(self):
         runner, tree, tip = self.opened()
         (self.state / "pr-state").write_text("OPEN {}".format(tip))
-        runner.tidy()
+        self.check_tidy(runner)
         self.assertTrue(tree.exists())
         self.assertEqual(self.status()["issues"][0]["state"], "pr")
 
@@ -2000,8 +2027,8 @@ if event["round"] == 1:
         runner, tree, tip = self.opened()
         (tree / "notes.txt").write_text("a person's notes")
         (self.state / "pr-state").write_text("MERGED {}".format(tip))
-        runner.tidy()
-        runner.tidy()
+        self.check_tidy(runner, "KEPT")
+        self.check_tidy(runner)
         self.assertTrue((tree / "notes.txt").exists())
         kept = [l for l in self.lines() if step_of(l) == "KEPT"]
         self.assertEqual(len(kept), 1)
@@ -2013,7 +2040,7 @@ if event["round"] == 1:
         git(tree, "add", "-A")
         git(tree, "commit", "-q", "-m", "after the pull request")
         (self.state / "pr-state").write_text("MERGED {}".format(tip))
-        runner.tidy()
+        self.check_tidy(runner, "KEPT")
         self.assertTrue(tree.exists())
         self.assertIn("#12 KEPT loop/issue-12 has commits its pull request doesn't", self.lines()[-1])
 
@@ -2072,6 +2099,7 @@ grandchild = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60
 with open(sys.argv[1], "w") as handle:
     handle.write(str(grandchild.pid))
 if len(sys.argv) > 2:
+    sys.stdin.buffer.read(1)  # signal only once the loop is communicating with this child
     os.kill(os.getppid(), signal.SIGTERM)
 time.sleep(60)
 """
@@ -2132,6 +2160,7 @@ class TestChildren(unittest.TestCase):
         """A command started as sh() starts one, and recorded as a killed run leaves it. started, when given, is
         the time recorded, in place of now."""
         proc = subprocess.Popen([sys.executable, str(self.family), str(self.pids)], **loop.own_group())
+        self.addCleanup(proc.wait, timeout=10)  # cleanups run last in, first out
         self.addCleanup(lambda: proc.poll() is None and loop.end_group(proc.pid))
         grandchild = self.grandchild()
         (self.root / ".loop" / "child").write_text(json.dumps(
@@ -2151,12 +2180,14 @@ class TestChildren(unittest.TestCase):
 
         with mock.patch.object(self.runner, "during", side_effect=during) as hooks, \
                 mock.patch.object(self.runner, "find", return_value=None):
-            self.assertEqual(self.runner.run(once=True), 0)
+            with logged(self, self.runner, "IDLE"):
+                self.assertEqual(self.runner.run(once=True), 0)
         hooks.assert_called_once_with("loop")
 
     def test_recover_ends_an_agent_a_killed_run_left_running(self):
         proc, grandchild = self.left_running()
-        self.runner.recover()
+        with logged(self, self.runner, "ERROR"):
+            self.runner.recover()
         proc.wait(timeout=10)
         self.assertTrue(self.gone(grandchild), "the agent's own child was left running")
         self.assertFalse((self.root / ".loop" / "child").exists())
@@ -2166,7 +2197,8 @@ class TestChildren(unittest.TestCase):
     def test_recover_leaves_a_pid_alone_that_started_after_the_record(self):
         # The pid went to another process after the run died: it started later than the record says.
         proc, grandchild = self.left_running(started=time.time() - 3600)
-        self.runner.recover()
+        with logged(self, self.runner, "pid"):  # a bare WARN puts its first word in the step slot
+            self.runner.recover()
         self.assertIsNone(proc.poll(), "a process that started after the record was ended")
         self.assertIn("WARN #4 pid {} isn't the agent a run that ended without finishing left, so it was left "
                       "alone".format(proc.pid), self.log())
@@ -2182,23 +2214,29 @@ class TestChildren(unittest.TestCase):
     @unittest.skipIf(loop.on_windows(), "SIGTERM is POSIX")
     def test_a_terminated_loop_ends_its_agent_first(self):
         before = signal.getsignal(signal.SIGTERM)
-        with self.assertRaises(SystemExit):
-            with loop.stop_on_signals():
-                self.runner.sh([sys.executable, str(self.family), str(self.pids), "signal"], which="agent")
+        with mock.patch.object(loop, "finish", wraps=loop.finish) as finish, loop.stop_on_signals():
+            with self.assertRaises(SystemExit) as stopped:
+                self.runner.sh([sys.executable, str(self.family), str(self.pids), "signal"],
+                               stdin="x" * 1_000_000, which="agent")  # more than a pipe holds
+        proc = finish.call_args.args[0]
+        self.assertEqual(stopped.exception.code, 128 + signal.SIGTERM)
+        self.assertIsNotNone(proc.returncode)
+        for pipe in (proc.stdin, proc.stdout, proc.stderr):
+            self.assertTrue(pipe.closed, pipe)
         self.assertTrue(self.gone(self.grandchild()), "the agent's child outlived the loop")
         self.assertFalse((self.root / ".loop" / "child").exists())
         self.assertIs(signal.getsignal(signal.SIGTERM), before)
 
     def test_a_loop_stopped_by_ctrl_c_says_so_and_lets_go_of_its_lock(self):
         with mock.patch.object(loop.Loop, "loop_until_done", side_effect=KeyboardInterrupt):
-            with self.assertRaises(KeyboardInterrupt):
+            with logged(self, self.runner, "STOPPED"), self.assertRaises(KeyboardInterrupt):
                 self.runner.run()
         self.assertIn("STOPPED by Ctrl-C, part way through; the next run takes it again", self.log())
         self.assertFalse((self.root / ".loop" / "lock").exists())
 
     def test_a_loop_stopped_by_a_signal_says_which(self):
         with mock.patch.object(loop.Loop, "loop_until_done", side_effect=SystemExit(128 + 15)):
-            with self.assertRaises(SystemExit):
+            with logged(self, self.runner, "STOPPED"), self.assertRaises(SystemExit):
                 self.runner.run()
         self.assertIn("STOPPED by signal 15, part way through; the next run takes it again", self.log())
 

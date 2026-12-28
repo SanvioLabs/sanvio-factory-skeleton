@@ -36,7 +36,7 @@ import signal
 import subprocess
 import sys
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import datetime
 from pathlib import Path
 
@@ -683,6 +683,11 @@ class Loop:
         except BaseException:
             end_group(proc.pid)
             proc.wait()
+            if not on_windows():  # Windows has reader threads. On POSIX we still own interrupted pipes.
+                for pipe in (proc.stdout, proc.stderr, proc.stdin):
+                    if pipe is not None:
+                        with suppress(OSError):  # keep the original exception if the child closed its end
+                            pipe.close()
             raise
         finally:
             if which:

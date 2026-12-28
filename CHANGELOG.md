@@ -11,6 +11,23 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-28 · Passing tests print a third as much
+
+The skeleton's tests set off errors on purpose, and their messages filled the
+output of a run that passed. The tests now check those messages instead of
+printing them, so the reviewer gets less to read and less to mistake for a real
+error. A test that fails still shows them.
+
+When a signal such as Ctrl-C stops a command, on macOS and Linux the loop now
+closes its connections to that command before it exits.
+
+From Ori.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`, `tests/test_adapters.py`,
+`tests/test_gateway.py`.
+
+**Do:** nothing.
+
 ## 2026-12-28 · The reviewer reads the whole change
 
 In a change over 60,000 characters, the reviewer was given only the end and

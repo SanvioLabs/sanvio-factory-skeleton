@@ -18,6 +18,18 @@ import gateway  # noqa: E402 (after the sys.path line above)
 T0 = datetime(2026, 12, 21, 9, 0, 0)
 
 
+@contextlib.contextmanager
+def warnings_from_call():
+    """Keep the diagnostic visible if the call fails before the test can check it."""
+    err = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(err):
+            yield err
+    except BaseException:
+        print(err.getvalue(), end="", file=sys.stderr)
+        raise
+
+
 class Gate(unittest.TestCase):
     """A gateway whose state folder is a temporary one, with a clock the test moves."""
 
@@ -288,8 +300,7 @@ class HalfLine(Gate):
 
     def said(self, call, *args, **kwargs):
         """(what the call returned, its lines on stderr)."""
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err):
+        with warnings_from_call() as err:
             found = call(*args, **kwargs)
         return found, err.getvalue().splitlines()
 
@@ -369,7 +380,8 @@ class HalfLine(Gate):
                 with mock.patch.object(gateway, step, side_effect=OSError("disk")), self.assertRaises(gateway.Failed):
                     gateway.finish(run)
                 self.assertEqual(list(self.state()["open"]), [run])
-                gateway.finish(run, "failed")
+                _, said = self.said(gateway.finish, run, "failed")
+                self.assertEqual(said, ["WARN {} was already logged as done, so it stays done".format(run)])
                 self.assertEqual([line["outcome"] for line in self.log() if line["run"] == run], ["done"])
                 self.assertEqual(self.state()["open"], {})
                 self.assertIn({"run": run, "closed": self.now.isoformat(), "outcome": "done"},
@@ -445,7 +457,10 @@ class HalfLine(Gate):
             done.append(Path(target).name)
             real_replace(source, target)
         with mock.patch.object(gateway.os, "fsync", sync), mock.patch.object(gateway.os, "replace", replace):
-            self.said(gateway.finish, self.invoke())
+            run, said = self.said(self.invoke)
+            self.assertEqual(said, ["WARN 1 of report's call-log lines can't be read, as a power cut can leave one: "
+                                    "moved to {}".format(self.aside)])
+            self.assertEqual(self.said(gateway.finish, run), (None, []))
         self.assertEqual(done[:3], ["sync", "sync", "report.jsonl"])  # the lines moved aside, then the log without them
         for before, name in zip(done, done[1:]):
             self.assertTrue(name == "sync" or before == "sync", done)
@@ -529,9 +544,18 @@ class Hooks(Gate):
         self.call(job_hooks=[self.hook("pre:invoke", "open({!r}, 'a').write('job')".format(order))])
         self.assertEqual((self.root / "order.txt").read_text(), "factoryjob")
 
+    @contextlib.contextmanager
+    def blocked_hook(self, at, job):
+        with warnings_from_call() as err:
+            with self.assertRaisesRegex(gateway.Refused, "the {} hook failed".format(at)) as caught:
+                yield
+            self.assertNotIn("hook-", str(caught.exception))
+        self.assertEqual(err.getvalue(), "WARN the {} hook failed (exit 3): see its entry in the hooks list. "
+                         "Its output is in {}\n".format(at, self.calls / (job + ".hooks.log")))
+
     def test_a_block_before_a_hand_off_stops_the_next_job(self):
         self.add(self.hook("pre:handoff", "sys.exit(3)", on_fail="block", **{"for": "workflows"}))
-        with self.assertRaisesRegex(gateway.Refused, "pre:handoff"):
+        with self.blocked_hook("pre:handoff", "intake"):
             gateway.invoke("workflows", "intake", "chat", request="p:intake", parent="report-1", steps=self.STEPS)
         line = json.loads((self.calls / "intake.jsonl").read_text())
         self.assertEqual((line["outcome"], line["step"]), ("refused", "pre:handoff"))
@@ -541,10 +565,9 @@ class Hooks(Gate):
             with self.subTest(at=at):
                 self.factory = []
                 self.add(self.hook(at, "sys.exit(3)", on_fail="block", **{"for": "workflows"}))
-                with self.assertRaisesRegex(gateway.Refused, "the {} hook failed".format(at)) as caught:
+                with self.blocked_hook(at, "report"):
                     run = self.call()
                     gateway.at(run, at)
-                self.assertNotIn("hook-", str(caught.exception))
                 line = self.log()[-1]
                 self.assertEqual((line["outcome"], line["step"]), ("refused", at))
                 self.assertEqual(self.state()["open"], {})
