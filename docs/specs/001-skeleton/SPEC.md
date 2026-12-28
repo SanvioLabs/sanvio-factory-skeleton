@@ -141,7 +141,7 @@ are restated here so this spec stands alone.
 | AC-005 | REQ-021 | A run in a sandbox with no network beyond the agent and `gh` completes with every part read from the repo | a live run, recorded |
 | AC-006 | REQ-022, REQ-023 | An update against a factory with one adapted file opens a pull request that names that file and leaves it unchanged | a test against a temporary repo |
 | AC-007 | REQ-024 | With every extension removed, the core's tests pass | the test suite run on the bare core |
-| AC-008 | Goal 2 | The loop file is under the line budget | a test that counts the lines |
+| AC-008 | Goal 2 | The loop file is under the line budget | `test_the_loop_file_stays_under_its_line_limit` |
 
 ## Forbidden Shortcuts
 

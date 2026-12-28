@@ -22,6 +22,17 @@ Files: `README.md`, `docs/README.md`, and the four `docs/*.gif` files.
 
 **Do:** nothing, unless something of yours links to `docs/*.gif`. Point it at
 `https://docs.sanviolabs.com/media/skeleton/` and the same file name.
+## 2026-12-28 · A test keeps the loop under 1,500 lines
+
+`scripts/loop.py` had grown past the 1,500 lines we hold it to, so one person
+can read it in a sitting. Repeated code is gone, it works as before, and a test
+now fails if it passes the limit again. Ori's size audit found it.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`, `docs/specs/001-skeleton/SPEC.md`.
+
+**Do:** nothing, unless you've added to `scripts/loop.py` yourself. If yours has
+1,500 lines or more, the new test fails: move your addition to a hook or an
+extension, or change the limit in `tests/test_loop.py`.
 
 ## 2026-12-28 · On Windows, the factory takes programs from `PATH` only
 

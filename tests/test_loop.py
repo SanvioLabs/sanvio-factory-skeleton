@@ -43,21 +43,19 @@ class TestPureParts(unittest.TestCase):
         text = "Missing a test.\n\nHeader is wrong.\nVERDICT: FIX"
         self.assertEqual(loop.findings(text), "Missing a test. / Header is wrong.")
 
-    def test_pick_takes_the_lowest_ready_issue_you_may_take(self):
-        issues = [github.as_item(i) for i in (issue(9), issue(3, assignees=("sam",)),
-                                              issue(5, labels=("loop-ready", "loop-blocked")),
-                                              issue(4, labels=("bug",)), issue(7))]
-        self.assertEqual(loop.pick(issues, "pat", CFG)["number"], 7)
-        self.assertEqual(loop.pick(issues, "sam", CFG)["number"], 3)
-        self.assertEqual(loop.pick(issues, "pat", CFG, only=9)["number"], 9)
-        self.assertIsNone(loop.pick(issues, "pat", CFG, only=5))
-        self.assertIsNone(loop.pick([], "pat", CFG))
+    def test_the_loop_file_stays_under_its_line_limit(self):
+        lines = len(Path(loop.__file__).read_text(encoding="utf-8").splitlines())
+        self.assertLess(lines, 1500, "scripts/loop.py has {} lines. SPEC-001 (Q3) keeps it under 1,500, so one person "
+                                     "can read it in a sitting: cut something, or make the addition a hook or an "
+                                     "extension. Don't move part of the loop to another file.".format(lines))
 
     def test_ready_lists_every_issue_the_loop_may_take_in_order(self):
         issues = [github.as_item(i) for i in (issue(9), issue(3, assignees=("sam",)),
                                               issue(5, labels=("loop-ready", "loop-blocked")),
                                               issue(4, labels=("bug",)), issue(7))]
         self.assertEqual([i["number"] for i in loop.ready(issues, "pat", CFG)], [7, 9])
+        self.assertEqual([i["number"] for i in loop.ready(issues, "sam", CFG)], [3, 7, 9])
+        self.assertEqual(loop.ready([], "pat", CFG), [])
         self.assertEqual([i["number"] for i in loop.ready(issues, "sam", CFG)], [3, 7, 9])
 
     def test_github_label_case_does_not_change_the_names_used_for_writes(self):
