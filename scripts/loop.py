@@ -386,14 +386,6 @@ def ready(issues, me, cfg):
     return out
 
 
-def pick(issues, me, cfg, only=None):
-    """The lowest-numbered issue the loop may take, or None. With only=N, that issue alone."""
-    for issue in ready(issues, me, cfg):
-        if only is None or issue["number"] == only:
-            return issue
-    return None
-
-
 def fields_problem(cfg, tracker):
     """Why loop.json's fields can't be used with this tracker, or None."""
     names = cfg.get("fields")
@@ -457,25 +449,18 @@ def build_prompt(number, plan, review="", tests=""):
 
 def review_prompt(plan, diff, tests, code):
     """The reviewer's prompt. code is the tests' exit code, or None when test_command is empty and none ran."""
+    given = "the plan, the diff, and the test output (the tests exited {}).".format(code)
     if code is None:
-        return (
-            "You are the reviewer, in a fresh context. Do not edit any file.\n"
-            "Below are the plan and the diff. No tests ran: this factory's test_command is empty, so you are "
-            "the only check. Say whether the change does what the plan asks, and list the problems that "
-            "matter, most important first, one line each.\n"
-            "Your last line must be exactly VERDICT: PASS or VERDICT: FIX. PASS only if the diff matches "
-            "the plan.\n\n"
-            "PLAN:\n{plan}\n\nDIFF:\n{diff}\n"
-        ).format(plan=plan.strip(), diff=tail(diff, 60_000))
+        given = "the plan and the diff. No tests ran: this factory's test_command is empty, so you are the only check."
     return (
         "You are the reviewer, in a fresh context. Do not edit any file.\n"
-        "Below are the plan, the diff, and the test output (the tests exited {code}). Say "
-        "whether the change does what the plan asks, and list the problems that matter, "
+        "Below are {given} Say whether the change does what the plan asks, and list the problems that matter, "
         "most important first, one line each.\n"
-        "Your last line must be exactly VERDICT: PASS or VERDICT: FIX. PASS only if the "
-        "tests exited 0 and the diff matches the plan.\n\n"
-        "PLAN:\n{plan}\n\nDIFF:\n{diff}\n\nTEST OUTPUT:\n{tests}\n"
-    ).format(code=code, plan=plan.strip(), diff=tail(diff, 60_000), tests=tail(tests))
+        "Your last line must be exactly VERDICT: PASS or VERDICT: FIX. PASS only if the {bar}diff matches "
+        "the plan.\n\n"
+        "PLAN:\n{plan}\n\nDIFF:\n{diff}\n{tests}"
+    ).format(given=given, bar="" if code is None else "tests exited 0 and the ", plan=plan.strip(),
+             diff=tail(diff, 60_000), tests="" if code is None else "\nTEST OUTPUT:\n{}\n".format(tail(tests)))
 
 
 UNTESTED = "Untested: test_command is empty, so no tests ran and only the reviewer checked this change."
@@ -537,7 +522,6 @@ class Loop:
         self.current = None  # the issue whose agents are running, so their cost is charged to it
         self.spent = {}  # dollars each issue's agents reported this run
         self.costless = set()  # issues already told that an agent reported no cost
-        self.kept = set()  # (issue, why) tidy() has already said it kept, so it says each once a run
         self.said = set()  # (issue, text) once() has logged this run
         self.repo = None  # owner/repo, read once a hook needs it
         runner = hook_runner.Runner(
@@ -1109,30 +1093,25 @@ class Loop:
                 return self.block(number, changed_checkout, fix=FIX_MACHINE)
             self.discard_edits(tree, number, "REVIEW", "reviewer")
             tests = "passed" if tcode == 0 else "skipped" if tcode is None else "failed ({})".format(tcode)
-            if rcode != 0:
-                # A failed agent's output can contain its session. Never give it to the next builder as a review.
-                (folder / "review-error.txt").write_text(review, encoding="utf-8")
-                (folder / "review.md").unlink(missing_ok=True)
-                why = "reviewer failed (agent exit {})".format(rcode)
-                self.log("VALIDATE", "round {} tests {} {}".format(round_no, tests, why), number)
-                self.mark(number, tests=tests, review=None)
+            why = "reviewer failed (agent exit {})".format(rcode) if rcode != 0 else None
+            verdict = None if why else parse_verdict(review)
+            # A failed agent's output can contain its session. Never give it to the next builder as a review.
+            wrote, other = ("review-error.txt", "review.md") if why else ("review.md", "review-error.txt")
+            (folder / wrote).write_text(review, encoding="utf-8")
+            (folder / other).unlink(missing_ok=True)
+            self.log("VALIDATE", "round {} tests {} {}".format(round_no, tests, why or "review " + verdict), number)
+            self.mark(number, tests=tests, review=verdict)
+            if why:
                 if self.halt(number, "after round {}'s review".format(round_no)):
                     return
                 problems.append("round {}: {}".format(round_no, why))
                 self.lesson(number, round_no, problems, passed=False)
                 return self.block(number, why, rounds=round_no, fix=FIX_MACHINE)
 
-            (folder / "review.md").write_text(review, encoding="utf-8")
-            (folder / "review-error.txt").unlink(missing_ok=True)
-            verdict = parse_verdict(review)
-            passed = tcode in (0, None) and verdict == "PASS"
-            self.log("VALIDATE", "round {} tests {} review {}".format(
-                round_no, tests, verdict), number)
-            self.mark(number, tests=tests, review=verdict)
             why = self.hooks("post:validate", number)
             if why:
                 return self.block(number, why, rounds=round_no, fix=FIX_MACHINE)
-            if passed:
+            if tcode in (0, None) and verdict == "PASS":
                 return self.scale(issue, branch, round_no, problems, revision)
             last_review, last_tests = review, tout
             problems.append("round {}: {}".format(round_no, findings(review)))
@@ -1143,10 +1122,16 @@ class Loop:
 
     def discard_edits(self, tree, number, step, who):
         """Back to the last commit, staged changes too: the tests would pass on them, or the next round commit them."""
-        if self.git("status", "--porcelain", cwd=tree)[1].strip():
-            self.git("reset", "-q", "--hard", cwd=tree)
-            self.git("clean", "-fdq", cwd=tree)
+        if self.reset_checkout(tree):
             self.log(step, "{} edited files; discarded".format(who), number)
+
+    def reset_checkout(self, tree):
+        """Drop what nobody committed in a checkout. Returns whether there was anything."""
+        if not self.git("status", "--porcelain", cwd=tree)[1].strip():
+            return False
+        self.git("reset", "-q", "--hard", cwd=tree)
+        self.git("clean", "-fdq", cwd=tree)
+        return True
 
     def scale(self, issue, branch, rounds, problems, revision):
         number = issue["number"]
@@ -1228,25 +1213,25 @@ class Loop:
             code, tip = self.git(*lookup)
             tip = tip.strip()
             if code or (not tip and path.exists()):
-                self.keep(number, "could not verify " + branch)
+                self.once(number, "KEPT", "could not verify " + branch)
                 continue
             if tip:
                 code = self.git("merge-base", "--is-ancestor", tip, head)[0] if head else 128
                 if code:
-                    self.keep(number, branch + " has commits its pull request doesn't" if code == 1 else
+                    self.once(number, "KEPT", branch + " has commits its pull request doesn't" if code == 1 else
                               "could not check the ancestry of " + branch)
                     continue
             if path.exists():
                 if not self.checkout_head(path, branch):
-                    self.keep(number, "the checkout no longer belongs to " + branch + " in this repo")
+                    self.once(number, "KEPT", "the checkout no longer belongs to " + branch + " in this repo")
                     continue
                 code, changes = self.git("status", "--porcelain", cwd=path)
                 if code or changes.strip():
-                    self.keep(number, "could not check its checkout" if code else
+                    self.once(number, "KEPT", "could not check its checkout" if code else
                               "its checkout has changes nobody committed")
                     continue
                 if self.git("symbolic-ref", "-q", "HEAD", cwd=path)[1].strip() != "refs/heads/" + branch:
-                    self.keep(number, "its checkout no longer holds " + branch)
+                    self.once(number, "KEPT", "its checkout no longer holds " + branch)
                     continue
                 code, out = self.git("worktree", "remove", str(path))
                 if code != 0:
@@ -1257,22 +1242,17 @@ class Loop:
             if tip:
                 code, current = self.git(*lookup)
                 if code or current.strip() != tip:
-                    self.keep(number, "could not confirm the same tip for " + branch)
+                    self.once(number, "KEPT", "could not confirm the same tip for " + branch)
                     continue
                 code, out = self.git("branch", "-D", branch)
                 if code:
-                    self.keep(number, "could not remove {}: {}".format(branch, out.strip()[:200]))
+                    self.once(number, "KEPT", "could not remove {}: {}".format(branch, out.strip()[:200]))
                     continue
             row["state"] = state
             if state == "closed":
                 row["closed_head"] = head
             self.save_status()
             self.log("CLEANUP", "pull request {}, removed its checkout and {}".format(state, branch), number)
-
-    def keep(self, number, why):
-        if (number, why) not in self.kept:
-            self.kept.add((number, why))
-            self.log("KEPT", why, number)
 
     # -- running ----------------------------------------------------------
 
@@ -1295,13 +1275,8 @@ class Loop:
         edits nobody committed are from an agent nobody saw finish. Only here: a checkout an issue that ended
         cleanly left behind keeps what a person may have changed in it."""
         path = self.worktrees() / "issue-{}".format(number)
-        if not self.checkout_head(path, "loop/issue-{}".format(number)):
-            return
-        if not self.git("status", "--porcelain", cwd=path)[1].strip():
-            return
-        self.git("reset", "-q", "--hard", cwd=path)
-        self.git("clean", "-fdq", cwd=path)
-        self.log("ERROR", "discarded the edits nobody committed in issue-{}'s checkout".format(number), number)
+        if self.checkout_head(path, "loop/issue-{}".format(number)) and self.reset_checkout(path):
+            self.log("ERROR", "discarded the edits nobody committed in issue-{}'s checkout".format(number), number)
 
     def end_left_child(self, path):
         """End the agent, test command or hook .loop/child* says a killed run left running, and its process group.
@@ -1385,6 +1360,18 @@ class Loop:
             self.guard.close()
             self.guard = None
 
+    def config_problem(self):
+        """The first thing in loop.json the loop can't start with, or None."""
+        why = cost_budget(self.cfg)[1]
+        if why:
+            return "max_issue_cost_usd {}. Fix it in loop.json, or set 0 for no budget.".format(why)
+        if not isinstance(self.cfg.get("stop_on_block", False), bool):
+            return "stop_on_block must be true or false in loop.json"
+        why = hooks_problem(self.cfg)
+        if why:
+            return why + ". Fix it in loop.json."
+        return self.adapter_problem or fields_problem(self.cfg, self.tracker)
+
     def run(self, once=False, only=None, dry_run=False):
         if self.level_problem:
             self.log("ERROR", self.level_problem)
@@ -1393,18 +1380,7 @@ class Loop:
             self.level = "info"  # its answer is a log line, so it's said at any level
         self.debug("starting, with these set in loop.json: {}".format(", ".join(sorted(
             key for key in self.cfg if self.cfg[key] != DEFAULTS.get(key))) or "nothing"))
-        why = cost_budget(self.cfg)[1]
-        if why:
-            self.log("ERROR", "max_issue_cost_usd {}. Fix it in loop.json, or set 0 for no budget.".format(why))
-            return 1
-        if not isinstance(self.cfg.get("stop_on_block", False), bool):
-            self.log("ERROR", "stop_on_block must be true or false in loop.json")
-            return 1
-        why = hooks_problem(self.cfg)
-        if why:
-            self.log("ERROR", why + ". Fix it in loop.json.")
-            return 1
-        why = self.adapter_problem or fields_problem(self.cfg, self.tracker)
+        why = self.config_problem()
         if why:
             self.log("ERROR", why)
             return 1

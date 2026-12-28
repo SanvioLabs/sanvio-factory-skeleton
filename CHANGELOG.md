@@ -11,6 +11,18 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-28 · A test keeps the loop under 1,500 lines
+
+`scripts/loop.py` had grown past the 1,500 lines we hold it to, so one person
+can read it in a sitting. Repeated code is gone, it works as before, and a test
+now fails if it passes the limit again. Ori's size audit found it.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`, `docs/specs/001-skeleton/SPEC.md`.
+
+**Do:** nothing, unless you've added to `scripts/loop.py` yourself. If yours has
+1,500 lines or more, the new test fails: move your addition to a hook or an
+extension, or change the limit in `tests/test_loop.py`.
+
 ## 2026-12-28 · On Windows, the factory takes programs from `PATH` only
 
 Windows looks for a program in the current folder first. The factory now starts
