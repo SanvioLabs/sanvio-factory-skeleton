@@ -554,7 +554,8 @@ class TestAPass(unittest.TestCase):
         self.assertGreater(len(self.events("during:loop")), 2)
         self.assertGreater(len(self.events("during:issue")), 2)
         self.assertEqual(self.events("during:issue")[-1]["round"], 1)
-        self.assertEqual(len([l for l in self.lines() if " WARN " in l]), 1)  # said once, not on every repeat
+        warned = [l for l in self.lines() if " WARN " in l]
+        self.assertEqual(len(warned), 1, warned)  # said once, not on every repeat
 
     def test_post_issue_doesnt_run_for_an_issue_that_was_stopped(self):
         self.hook("post:issue")
