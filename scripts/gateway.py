@@ -459,7 +459,7 @@ def require_open(state, entry, step):
 
 
 def check_hook_result(entry, step, why):
-    """Only a still-open request can start or be closed as refused by a hook."""
+    """Only a still-open request can proceed or be closed as refused by a hook."""
     with locked(entry["job"]):
         state = read_state(entry["job"])
         require_open(state, entry, step)
@@ -486,15 +486,14 @@ def open_entry(run):
 
 def at(run, point, fields=None):
     """Run the hooks at pre: or post: one of the caller's steps for an open run. A block closes the run as refused
-    at that point and raises Refused; otherwise None."""
+    at that point. Raise Refused on a block or if the run closed while the hooks ran."""
     entry = open_entry(run)
     when, _, step = point.partition(":")
     if when not in ("pre", "post") or step not in entry.get("steps", []):
         raise Refused("{} isn't a step point of {}: pre: or post: one of {}".format(
             point, run, ", ".join(entry.get("steps", [])) or "none"))
     why = run_hooks(entry, point, fields=fields)
-    if why:
-        check_hook_result(entry, point, why)
+    check_hook_result(entry, point, why)
 
 
 @contextmanager

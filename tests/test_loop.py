@@ -181,6 +181,9 @@ if os.path.exists(cost):
                       "total_cost_usd": float(open(cost).read())}))
 else:
     print("\\n".join(out))
+if "You are the reviewer" in prompt and os.path.exists(os.path.join(state, "fail-review")):
+    print("reviewer unavailable", file=sys.stderr)
+    sys.exit(3)
 """
 
 GH = """#!/usr/bin/env python3
@@ -1101,6 +1104,38 @@ if event["round"] == 1:
         self.assertIn("feature.txt is wrong.", lesson)
         self.assertIn("**What should have happened:** unknown", lesson)
 
+    def check_unconfirmed_block(self, advice):
+        runner = loop.Loop(self.work, self.cfg)
+        polls = [[github.as_item(issue(12))], AssertionError("polled again after failing to block")]
+        with mock.patch.object(runner.tracker, "ready", side_effect=polls), \
+                mock.patch.object(runner.tracker, "mark", side_effect=loop.adapters.AdapterError("labels unavailable")), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(runner.run(), 1)
+        self.assertFalse(self.status()["running"])
+        row, = self.status()["issues"]
+        self.assertEqual(row["state"], "blocked")
+        comment, = self.comments()
+        for text in (row["note"], comment, "\n".join(self.lines())):
+            self.assertIn("could not confirm the label changes", text)
+            self.assertIn(advice, text)
+            self.assertIn("restart the loop", text)
+
+    def test_an_unconfirmed_budget_block_stops_before_spending_again(self):
+        (self.state / "record-prompts").touch()
+        (self.state / "cost").write_text("1.20")
+        self.cfg["max_issue_cost_usd"] = 1
+        self.check_unconfirmed_block("raise max_issue_cost_usd")
+        self.assertEqual(len(self.prompts()), 1)
+
+    def test_an_unconfirmed_block_after_the_last_round_stops_polling(self):
+        (self.state / "verdict").write_text("FIX")
+        self.check_unconfirmed_block("fix the ticket")
+        self.assertEqual(self.status()["issues"][0]["round"], self.cfg["max_rounds"])
+
+    def test_an_unconfirmed_block_after_an_agent_failure_names_the_log(self):
+        (self.state / "fail-plan").touch()
+        self.check_unconfirmed_block("its log is .loop/loop.log")
+
     def test_a_failed_final_issue_check_keeps_the_tested_change_local(self):
         (self.state / "issue-view-fails").touch()
         self.assertEqual(self.go(), 0)
@@ -1194,6 +1229,72 @@ if event["round"] == 1:
         self.assertEqual(step_of(self.lines()[-1]), "BLOCKED")
         self.assertIn("tests failed", "\n".join(self.lines()))
 
+    def test_a_reviewer_exiting_nonzero_after_pass_blocks_without_another_build(self):
+        (self.state / "fail-review").touch()
+        (self.state / "reviewer-stages").touch()
+        self.hook("post:validate")
+        self.hook("post:issue")
+        self.assertEqual(self.go(), 0)
+        row = self.status()["issues"][0]
+        self.assertEqual((row["state"], row["round"], row["tests"], row["review"]), ("blocked", 1, "passed", None))
+        self.assertEqual([step_of(line) for line in self.lines()].count("BUILD"), 1)
+        self.assertEqual(self.events("post:validate"), [])
+        self.assertEqual([(e["outcome"], e["review"]) for e in self.events("post:issue")], [("blocked", None)])
+        self.assertIn("issue edit 12 --add-label loop-blocked", self.calls())
+        self.assertIn("issue edit 12 --remove-label loop-ready", self.calls())
+        self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
+        self.assertEqual(git(self.work, "ls-remote", "origin", "loop/issue-12").stdout, "")
+        self.assertFalse((Path(self.cfg["worktree_dir"]) / "issue-12" / "sneaky.txt").exists())
+        folder = self.work / ".loop" / "issue-12"
+        self.assertIn("VERDICT: PASS", (folder / "review-error.txt").read_text())
+        self.assertIn("reviewer unavailable", (folder / "reader_agent.stderr.txt").read_text())
+        self.assertFalse((folder / "review.md").exists())
+        self.assertIn("fix what stopped it on the machine", self.comments()[-1])
+        lesson = (folder.parent / "lessons.md").read_text()
+        for text in (row["note"], self.comments()[-1], "\n".join(self.lines()), lesson):
+            self.assertIn("reviewer failed (agent exit 3)", text)
+            self.assertNotIn("reviewer unavailable", text)
+
+    def test_a_failed_review_replaces_a_previous_fix_and_a_requeue_clears_the_error(self):
+        (self.state / "verdict").write_text("FIX")
+        self.hook("post:validate", "open(os.path.join(os.environ['LOOP_TEST_STATE'], 'fail-review'), 'w').close()")
+        self.go()
+        folder = self.work / ".loop" / "issue-12"
+        self.assertFalse((folder / "review.md").exists())
+        self.assertIsNone(self.status()["issues"][0]["review"])
+        lesson = (folder.parent / "lessons.md").read_text()
+        self.assertEqual(lesson.count("## "), 1)
+        self.assertIn("round 1: feature.txt is wrong.", lesson)
+        self.assertIn("round 2: reviewer failed", lesson)
+        (self.state / "fail-review").unlink()
+        (self.state / "verdict").write_text("PASS")
+        self.cfg["hooks"] = []
+        self.go()
+        self.assertIn("VERDICT: PASS", (folder / "review.md").read_text())
+        self.assertFalse((folder / "review-error.txt").exists())
+
+    def test_a_stop_during_a_failed_review_leaves_the_issue_ready(self):
+        (self.state / "fail-review").touch()
+        self.stop_during("review")
+        row = self.status()["issues"][0]
+        self.assertEqual((row["state"], row["review"]), ("stopped", None))
+        self.assertFalse(any(c.startswith(("issue edit", "issue comment", "pr create")) for c in self.calls()))
+
+    def test_a_reviewer_timeout_blocks_even_when_tests_are_skipped(self):
+        agent = loop.Loop.agent
+
+        def timeout(runner, which, prompt, cwd):
+            if prompt.startswith("You are the reviewer"):
+                return 124, "timed out after 60s"
+            return agent(runner, which, prompt, cwd)
+
+        self.cfg["test_command"] = ""
+        with mock.patch.object(loop.Loop, "agent", timeout):
+            self.assertEqual(self.go(), 0)
+        row = self.status()["issues"][0]
+        self.assertEqual((row["state"], row["round"], row["tests"], row["review"]), ("blocked", 1, "skipped", None))
+        self.assertIn("timed out after 60s", (self.work / ".loop/issue-12/review-error.txt").read_text())
+
     def test_a_file_the_reviewer_stages_isnt_in_the_next_rounds_commit(self):
         (self.state / "reviewer-stages").write_text("")
         (self.state / "verdict").write_text("FIX")
@@ -1239,6 +1340,7 @@ if event["round"] == 1:
         (self.state / "blank-review").touch()
         self.go()
         row = self.status()["issues"][0]
+        self.assertEqual(row["round"], self.cfg["max_rounds"])
         self.assertEqual((row["tests"], row["review"], row["state"]), ("passed", "FIX", "blocked"))
         self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
         folder = self.work / ".loop" / "issue-12"
@@ -1856,6 +1958,21 @@ class TestChildren(unittest.TestCase):
             {"pid": proc.pid, "which": "agent", "issue": 4, "cwd": "/trees/issue-4", "name": "python",
              "started": time.time() if started is None else started}))
         return proc, grandchild
+
+    def test_recovery_leaves_the_new_loop_hook_alone(self):
+        @contextlib.contextmanager
+        def during(point):
+            # Let the hook write its record immediately, without depending on which thread runs first.
+            record = self.runner.dir / "child-{}-0".format(point)
+            record.write_text("{}")
+            yield
+            self.assertTrue(record.exists(), "Recovery removed the current hook's process record")
+            record.unlink()
+
+        with mock.patch.object(self.runner, "during", side_effect=during) as hooks, \
+                mock.patch.object(self.runner, "find", return_value=None):
+            self.assertEqual(self.runner.run(once=True), 0)
+        hooks.assert_called_once_with("loop")
 
     def test_recover_ends_an_agent_a_killed_run_left_running(self):
         proc, grandchild = self.left_running()
