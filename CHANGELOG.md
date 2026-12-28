@@ -11,6 +11,24 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-28 · The loop is 24 lines shorter, and the tests do less work
+
+- **Loop:** `scripts/loop.py` is 1,472 lines, down from 1,496, and works as before.
+- **Extensions:** `add`, `update` and `try` choose files the same way. An update
+  reads each installed file once, where it read it up to four times.
+- **Tests:** 44 loop tests that never needed Git no longer start it. A new test
+  holds a poll with nothing to do to one call to your tracker.
+
+From Ori's size audit.
+
+Files: `scripts/loop.py`, `scripts/extensions.py`, `scripts/make_extension.py`,
+`tests/test_loop.py`, `tests/test_extensions.py`, `tests/test_check_setup.py`,
+`tests/test_gateway.py`.
+
+**Do:** take `scripts/extensions.py` and `scripts/make_extension.py` together.
+If you run single tests by name, some have moved: 44 to `TestWithoutGit`, two to
+`PackHooks`, and five are now `test_branch_protection`.
+
 ## 2026-12-28 · The four animations are on the docs site
 
 The README's *Watch it animated* links now open them there. The still pictures
@@ -22,6 +40,7 @@ Files: `README.md`, `docs/README.md`, and the four `docs/*.gif` files.
 
 **Do:** nothing, unless something of yours links to `docs/*.gif`. Point it at
 `https://docs.sanviolabs.com/media/skeleton/` and the same file name.
+
 ## 2026-12-28 · A test keeps the loop under 1,500 lines
 
 `scripts/loop.py` had grown past the 1,500 lines we hold it to, so one person

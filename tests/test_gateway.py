@@ -166,31 +166,9 @@ class OneRunAtATime(Gate):
         self.invoke()
         self.assertEqual(self.log()[0]["outcome"], "abandoned")
 
-    def expire_during_step(self, step):
+    def expire_during(self, step, result=None):
         def hook(entry, point, **kwargs):
             if entry["request"] == "first" and point == step:
-                self.assertFalse((self.calls / "report.lock").exists())
-                self.later(seconds=61)
-                self.second = self.invoke("schedule", request="second")
-
-        first = self.invoke("schedule", request="first", timeout=60, steps=("draft",))
-        with mock.patch.object(gateway, "run_hooks", hook):
-            with self.assertRaisesRegex(gateway.Refused, first + ".*closed.*" + step):
-                gateway.at(first, step)
-        self.assertEqual(list(self.state()["open"]), [self.second])
-        gateway.finish(self.second)
-        self.assertEqual([(line["request"], line["outcome"]) for line in self.log()],
-                         [("first", "abandoned"), ("second", "done")])
-
-    def test_a_late_pre_step_hook_cannot_start_a_step_of_an_abandoned_run(self):
-        self.expire_during_step("pre:draft")
-
-    def test_a_late_post_step_hook_cannot_continue_an_abandoned_run(self):
-        self.expire_during_step("post:draft")
-
-    def expire_during_pre_invoke(self, result):
-        def hook(entry, point, **kwargs):
-            if point == "pre:invoke" and entry["request"] == "first":
                 self.assertFalse((self.calls / "report.lock").exists())
                 self.later(seconds=61)
                 self.second = self.invoke("schedule", request="second")
@@ -198,22 +176,34 @@ class OneRunAtATime(Gate):
                     raise result
                 return result
 
+        if step != "pre:invoke":
+            first = self.invoke("schedule", request="first", timeout=60, steps=("draft",))
         with mock.patch.object(gateway, "run_hooks", hook):
-            with self.assertRaisesRegex(gateway.Refused, "closed.*pre:invoke"):
-                self.invoke("schedule", request="first", timeout=60)
+            if step == "pre:invoke":
+                with self.assertRaisesRegex(gateway.Refused, "closed.*pre:invoke"):
+                    self.invoke("schedule", request="first", timeout=60)
+            else:
+                with self.assertRaisesRegex(gateway.Refused, first + ".*closed.*" + step):
+                    gateway.at(first, step)
         self.assertEqual(list(self.state()["open"]), [self.second])
         gateway.finish(self.second)
         self.assertEqual([(line["request"], line["outcome"]) for line in self.log()],
                          [("first", "abandoned"), ("second", "done")])
 
+    def test_a_late_pre_step_hook_cannot_start_a_step_of_an_abandoned_run(self):
+        self.expire_during("pre:draft")
+
+    def test_a_late_post_step_hook_cannot_continue_an_abandoned_run(self):
+        self.expire_during("post:draft")
+
     def test_a_late_hook_success_cannot_start_an_abandoned_run(self):
-        self.expire_during_pre_invoke(None)
+        self.expire_during("pre:invoke", None)
 
     def test_a_late_hook_block_cannot_refuse_an_abandoned_run_again(self):
-        self.expire_during_pre_invoke("hook refused")
+        self.expire_during("pre:invoke", "hook refused")
 
     def test_a_late_hook_error_cannot_fail_an_abandoned_run_again(self):
-        self.expire_during_pre_invoke(ValueError("bad hook"))
+        self.expire_during("pre:invoke", ValueError("bad hook"))
 
 
 class Policy(Gate):

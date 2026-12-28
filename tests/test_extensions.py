@@ -237,6 +237,16 @@ class PlanAdd(unittest.TestCase):
             ext.plan_add(empty(), extension(files=[{"from": "w.md", "to": "workflows/README.md"}]), SOURCE,
                          {"w.md": b""}, dict(CORE))
 
+    def test_identity_is_checked_before_reading_shared_payloads(self):
+        files = [{"from": "x", "to": path} for path in FILES]
+        entries = {"extension.json": json.dumps(extension(files=files)).encode(), "x": b"shared"}
+        source = mock.Mock(entries=entries, read=mock.Mock(side_effect=entries.__getitem__))
+        with self.assertRaisesRegex(ext.Refused, "notes, not other"):
+            ext.load_files(source, "", "other")
+        source.read.assert_called_once_with("extension.json")
+        self.assertEqual(ext.load_files(source, "", "notes")[1], {"x": b"shared"})
+        self.assertEqual(source.read.call_args_list.count(mock.call("x")), 1)
+
     def test_a_folder_entry_stands_for_every_file_under_it(self):
         listing = ["ex/a/one.md", "ex/a/b/two.md", "ex/ab.md", "other.md"]
         self.assertEqual(ext.expand([{"from": "ex/a/", "to": "examples/a/"}, {"from": "other.md", "to": "docs/o.md"}],
@@ -274,6 +284,19 @@ class PlanAdd(unittest.TestCase):
 
 
 class PlanUpdate(unittest.TestCase):
+    def test_update_reads_each_installed_file_once_and_hashes_each_version_once(self):
+        manifest, tree = added()
+        disk = mock.Mock(wraps=tree)
+        with mock.patch.object(ext, "digest", wraps=ext.digest) as hashed:
+            plan = ext.plan_update(manifest, extension(), SOURCE, FILES, disk)
+        self.assertFalse(plan.writes)
+        self.assertEqual(hashed.call_count, 2 * len(FILES))
+        for path in FILES:
+            self.assertEqual(disk.get.call_args_list.count(mock.call(path)), 1)
+        del tree["scripts/notes.py"]
+        self.assertEqual(ext.plan_update(manifest, extension(), SOURCE, FILES, tree).writes,
+                         {"scripts/notes.py": FILES["scripts/notes.py"]})
+
     def test_update_refuses_a_missing_requirement_before_changing_the_manifest(self):
         manifest, tree = added()
         before = ext.write_manifest(manifest)
@@ -466,13 +489,14 @@ class Repos(unittest.TestCase):
                                   check=True).stdout for p in out.split()}
 
 
+class PackHooks(Repos):
     def test_the_pull_request_shows_every_hook_a_pack_brings(self):
         """A hook is a command that runs as you, so nobody merges one without being shown it (SPEC-007 SEC-002)."""
         path = self.source / "examples/workflows/intake/workflow.json"
         item = json.loads(path.read_text(encoding="utf-8"))
         item["hooks"] = [{"at": "pre:request", "run": "echo `whoami`\n## Not a heading"}, "odd"]
         path.write_text(json.dumps(item), encoding="utf-8")
-        run_git(self.source, "commit", "-qam", "Hooks")
+        commit_all(self.source, "Hooks")
         body = self.body_of_add()
         self.assertIn("**Hooks, commands that run here as you:**\n"
                       '- `workflows/intake/workflow.json`: ``{"at": "pre:request", "run": '

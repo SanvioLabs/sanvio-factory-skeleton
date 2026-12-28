@@ -240,7 +240,7 @@ def git(cwd, *args):
     return subprocess.run(["git", "-C", str(cwd)] + list(args), capture_output=True, text=True, check=True)
 
 
-class TestAPass(unittest.TestCase):
+class LoopCase(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         tmp = Path(self.tmp.name)
@@ -252,16 +252,8 @@ class TestAPass(unittest.TestCase):
             path = bin_dir / name
             path.write_text(body)
             path.chmod(path.stat().st_mode | stat.S_IEXEC)
-        origin = tmp / "origin.git"
-        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
         self.work = tmp / "work"
-        subprocess.run(["git", "clone", "-q", str(origin), str(self.work)], check=True, capture_output=True)
-        git(self.work, "config", "user.email", "t@example.test")
-        git(self.work, "config", "user.name", "Test")
-        (self.work / "README.md").write_text("hi")
-        git(self.work, "add", "-A")
-        git(self.work, "commit", "-q", "-m", "init")
-        git(self.work, "push", "-q", "-u", "origin", "main")
+        self.make_workspace(tmp)
         agent = '"{}" "{}"'.format(sys.executable, bin_dir / "agent")
         self.cfg = dict(loop.DEFAULTS, agent=agent, reader_agent=agent, test_command=exists_command("feature.txt"),
                         max_rounds=2, poll_seconds=0, worktree_dir=str(tmp / "trees"))
@@ -304,6 +296,48 @@ class TestAPass(unittest.TestCase):
     def prompts(self):
         return [p for p in (self.state / "prompts").read_text().split("\n=====\n") if p.strip()]
 
+    def sub(self, number, state="open", labels=(), assignees=()):
+        found = issue(number, labels=labels, assignees=assignees, title="Step {}".format(number))
+        found["state"] = state
+        return found
+
+    def hook(self, at, body="", **settings):
+        """Add a hook that saves its event in a file of its own, then runs body. Two hooks can run at once, and on
+        Windows their appends to one file can land on top of each other."""
+        script = Path(self.tmp.name) / "hook{}.py".format(len(self.cfg["hooks"]))
+        script.write_text("import json, os, subprocess, sys, time\n"
+                          "event = json.load(sys.stdin)\n"
+                          "name = os.path.join({!r}, 'event-{{:020d}}-{{}}'.format(time.time_ns(), os.getpid()))\n"
+                          "with open(name + '.part', 'w') as out:\n    out.write(json.dumps(event))\n"
+                          "os.replace(name + '.part', name + '.json')\n{}\n".format(str(self.state), body))
+        self.cfg["hooks"] = self.cfg["hooks"] + [
+            dict({"at": at, "run": '"{}" "{}"'.format(sys.executable, script)}, **settings)]
+
+    def events(self, at=None):
+        found = [json.loads(path.read_text()) for path in sorted(self.state.glob("event-*.json"))]
+        return [e for e in found if at in (None, e["at"])]
+
+    def with_fields(self, found=None, fails=False):
+        """The GitHub tracker, standing in for one with custom fields."""
+        class FieldTracker(github.Tracker):
+            has_fields = True
+
+            def fields(self, number):
+                if fails:
+                    raise loop.adapters.AdapterError("read #{}'s fields".format(number), "board", "HTTP 500")
+                return dict(found or {})
+        patch = mock.patch.object(github, "Tracker", FieldTracker)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+
+class TestWithoutGit(LoopCase):
+    """Discovery, configuration, locks and other checks that never need a Git repository."""
+
+    def make_workspace(self, tmp):
+        self.work.mkdir()
+        (self.work / "README.md").write_text("hi")
+
     def test_a_failed_login_lookup_retries_next_poll_and_keeps_a_success(self):
         issues = [issue(11, assignees=("sam",)), issue(12, assignees=("pat",))]
         (self.state / "issues.json").write_text(json.dumps(issues))
@@ -326,13 +360,6 @@ class TestAPass(unittest.TestCase):
             self.assertEqual(runner.discover()["number"], 21)
             self.assertEqual(me.call_count, 2)
 
-    # -- stop_on_block (SPEC-005 REQ-006) --------------------------------
-
-    def test_by_default_a_blocked_issue_doesnt_stop_the_next(self):
-        (self.state / "issues.json").write_text(json.dumps([issue(11, labels=("loop-blocked",)), issue(12)]))
-        self.assertEqual(self.go(), 0)
-        self.assertIn("SCALE", [step_of(l) for l in self.lines()])
-
     def test_with_stop_on_block_a_blocked_issue_stops_the_loop_taking_another(self):
         self.cfg["stop_on_block"] = True
         (self.state / "issues.json").write_text(json.dumps([issue(11, labels=("loop-blocked",)), issue(12)]))
@@ -345,21 +372,6 @@ class TestAPass(unittest.TestCase):
         self.cfg["stop_on_block"] = "yes"
         self.assertEqual(self.go(), 1)
         self.assertIn("stop_on_block", self.lines()[-1])
-
-    # -- epics (SPEC-005 REQ-010 to REQ-012) -------------------------------
-
-    def sub(self, number, state="open", labels=(), assignees=()):
-        found = issue(number, labels=labels, assignees=assignees, title="Step {}".format(number))
-        found["state"] = state
-        return found
-
-    def test_an_epic_works_its_first_open_sub_issue(self):
-        (self.state / "issues.json").write_text(json.dumps([issue(12, title="The epic")]))
-        (self.state / "sub-12.json").write_text(json.dumps([self.sub(20, "closed"), self.sub(21), self.sub(22)]))
-        self.assertEqual(self.go(), 0)
-        self.assertIn("pr create", "\n".join(self.calls()))
-        self.assertTrue(any(l.startswith("pr create") and "loop/issue-21" in l for l in self.calls()), self.calls())
-        self.assertEqual(self.status()["issues"][0]["number"], 21)
 
     def test_an_epic_waits_on_a_blocked_sub_issue_and_takes_nothing_after_it(self):
         (self.state / "issues.json").write_text(json.dumps([issue(12, title="The epic")]))
@@ -386,6 +398,418 @@ class TestAPass(unittest.TestCase):
         self.go()
         self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
         self.assertTrue(any("epic #12 waits" in l and "#21" in l and "pull request" in l for l in self.lines()))
+
+    def test_an_epic_with_every_sub_issue_closed_loses_its_label_and_says_so(self):
+        (self.state / "issues.json").write_text(json.dumps([issue(12, title="The epic")]))
+        (self.state / "sub-12.json").write_text(json.dumps([self.sub(20, "closed"), self.sub(21, "closed")]))
+        self.go()
+        calls = self.calls()
+        self.assertTrue(any(c.startswith("issue edit 12") and "--remove-label loop-ready" in c for c in calls), calls)
+        self.assertTrue(any("Every sub-issue is closed" in c for c in self.comments()), self.comments())
+        self.assertFalse(any(c.startswith("pr create") for c in calls))
+
+    def test_a_malformed_hook_stops_the_loop_before_it_starts_and_is_named(self):
+        good = {"at": "pre:build", "run": "true"}
+        for bad in ("true", {"at": "pre:build"}, {"run": "true"}, dict(good, at="pre:pr"), dict(good, at="around:build"),
+                    dict(good, at="pre:lunch"), dict(good, run=" "), dict(good, command="true"), dict(good, timeout=0),
+                    dict(good, timeout=True), dict(good, every=5), dict(good, on_fail="stop"),
+                    dict(good, at="post:build", on_fail="block"), dict(good, at="during:build", on_fail="block")):
+            with self.subTest(hook=bad):
+                self.cfg["hooks"] = [good, bad]
+                self.assertEqual(self.go(), 1)
+                self.assertIn("hooks entry 2", self.lines()[-1])
+        self.cfg["hooks"] = good
+        self.assertEqual(self.go(), 1)
+        self.assertIn("hooks isn't a list", self.lines()[-1])
+
+    def test_the_old_metrics_setting_is_refused_with_the_hooks_that_replace_it(self):
+        self.cfg["metrics"] = {"url": "https://example.test/runs", "token_env": "METRICS_TOKEN"}
+        self.assertEqual(self.go(), 1)
+        said = self.lines()[-1]
+        entries = json.loads(said[said.index("["):said.rindex("]") + 1])
+        self.assertEqual([e["at"] for e in entries], ["post:issue", "post:pr"])
+        self.assertEqual(entries[0]["run"],
+                         "python3 scripts/export.py --url https://example.test/runs --token-env METRICS_TOKEN")
+        self.assertIsNone(loop.hooks_problem({"hooks": entries}))
+
+    def test_a_malformed_hook_after_a_gateway_entry_is_named_by_its_place_in_loop_json(self):
+        self.cfg["hooks"] = [{"at": "pre:draft", "run": "true", "for": "workflows"}, {"at": "pre:lunch", "run": "true"}]
+        self.assertEqual(self.go(), 1)
+        self.assertIn("hooks entry 2", self.lines()[-1])
+
+    def test_a_dry_run_lists_only_the_loops_own_hooks(self):
+        self.hook("pre:loop")
+        self.cfg["hooks"].append({"at": "pre:draft", "run": "true", "for": "workflows"})
+        self.go(dry_run=True)
+        self.assertEqual(len([l for l in self.lines() if " HOOK would run at " in l]), 1)
+
+    def test_fields_that_cant_be_read_block_the_issue_without_quoting_them(self):
+        self.with_fields(fails=True)
+        self.cfg["fields"] = ["Custom.AcceptanceNotes"]
+        self.go()
+        self.assertEqual(self.status()["issues"][0]["state"], "blocked")
+        self.assertIn("could not read the ticket's fields: HTTP 500", "\n".join(self.lines()))
+
+    def test_fields_with_a_tracker_that_has_none_stop_the_loop_before_it_starts(self):
+        self.cfg["fields"] = ["Custom.AcceptanceNotes"]
+        self.assertEqual(self.go(), 1)
+        self.assertIn("the github tracker has none", self.lines()[-1])
+        self.assertFalse((self.work / ".loop" / "issue-12").exists())
+
+    def test_fields_that_arent_a_list_of_names_stop_the_loop(self):
+        self.with_fields()
+        for bad in ("Custom.AcceptanceNotes", [""], [3], {"a": 1}):
+            with self.subTest(fields=bad):
+                self.cfg["fields"] = bad
+                self.assertEqual(self.go(), 1)
+                self.assertIn("fields in loop.json must be a list of field names", self.lines()[-1])
+
+    def test_a_dry_run_lists_the_hooks_and_runs_none(self):
+        self.hook("pre:loop")
+        self.hook("post:issue")
+        self.go(dry_run=True)
+        self.assertEqual(self.events(), [])
+        self.assertEqual(len([l for l in self.lines() if " HOOK would run at " in l]), 2)
+
+    def test_a_during_hook_a_killed_run_left_running_is_ended_by_the_next(self):
+        runner = loop.Loop(self.work, self.cfg)
+        left = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], **loop.own_group())
+        self.addCleanup(left.wait)
+        runner.record_child(runner.dir / "child-build-0", left.pid, "hook", "x", self.work, True, 12)
+        with contextlib.redirect_stdout(io.StringIO()):
+            runner.recover()
+        self.assertIsNotNone(left.wait(timeout=10))
+        self.assertFalse((runner.dir / "child-build-0").exists())
+
+    def test_a_loop_with_its_state_in_its_own_repo_says_dot_loop(self):
+        """With no state folder given, messages say .loop whatever folder the repo is in."""
+        with mock.patch.object(loop, "ROOT", self.work.parent):
+            self.assertEqual(loop.Loop(self.work, self.cfg).where(), ".loop")
+
+    def test_status_keeps_the_newest_issues_first_and_survives_a_bad_file(self):
+        (self.work / ".loop").mkdir(exist_ok=True)
+        (self.work / ".loop" / "status.json").write_text("{not json")
+        runner = loop.Loop(self.work, self.cfg)
+        for number in range(1, loop.STATUS_KEEP + 6):
+            runner.mark(number, title="t", state="pr")
+        runner.mark(3, state="blocked")
+        numbers = [r["number"] for r in self.status()["issues"]]
+        self.assertEqual(len(numbers), loop.STATUS_KEEP)
+        self.assertEqual(numbers[:2], [3, loop.STATUS_KEEP + 5])
+
+    def test_status_keeps_an_open_pull_request_until_the_loop_has_seen_it_close(self):
+        link = "https://example.test/pull/{}".format
+        runner = loop.Loop(self.work, self.cfg)
+        runner.mark(1, state="pr", pr=link(1))
+        runner.mark(2, state="pr", pr=link(2), recorded=[link(2), "merged"])  # its checkout was kept
+        runner.mark(3, state="pr", pr=link(3), recorded=[link(9), "closed"])  # that was an earlier one of its
+        for number in range(10, 10 + loop.STATUS_KEEP):
+            runner.mark(number, state="blocked")
+        numbers = [r["number"] for r in self.status()["issues"]]
+        self.assertEqual(numbers, list(range(9 + loop.STATUS_KEEP, 9, -1)) + [3, 1])
+        for number in range(1000, 1000 + loop.OPEN_KEEP):
+            runner.mark(number, state="pr", pr=link(number))
+        self.assertEqual(len(self.status()["issues"]), loop.OPEN_KEEP)
+
+    def test_a_stop_and_a_crash_say_how_long_the_run_took(self):
+        def back(minutes):
+            return (datetime.now() - timedelta(minutes=minutes)).isoformat(timespec="seconds")
+        runner = loop.Loop(self.work, self.cfg)
+        runner.mark(1, state="working", started=back(30))
+        runner.mark(1, state="stopped")
+        self.assertLess(abs(runner.row(1)["minutes"] - 30), 1)
+        runner.mark(2, state="working", started=back(30))
+        runner.row(2)["updated"] = back(25)
+        runner.recover()  # the machine was off since then
+        self.assertEqual(runner.row(2)["state"], "interrupted")
+        self.assertLess(abs(runner.row(2)["minutes"] - 5), 1)
+
+    def test_the_repos_name_never_holds_who_signs_in(self):
+        runner = loop.Loop(self.work, self.cfg)
+        for url, name in (("https://github.com/o/r.git", "o/r"), ("git@github.com:o/r.git", "o/r"),
+                          ("https://who@h.example/r", "h.example/r"), ("https://who@h.example/o/r", "o/r")):
+            with mock.patch.object(runner, "git", return_value=(0, url + "\n")):
+                self.assertEqual(runner.repo_name(), name)
+
+    def test_a_failed_open_pr_lookup_holds_the_issue_until_a_later_pass(self):
+        runner = loop.Loop(self.work, self.cfg)
+        with mock.patch.object(runner.code_host, "open_pr", side_effect=loop.adapters.AdapterError("unreachable")):
+            self.assertIsNone(runner.discover())
+        self.assertEqual(runner.discover()["number"], 12)
+
+    def test_an_agent_that_fails_says_why_from_its_stderr(self):
+        code, said = self.failing_agent()
+        self.assertEqual(code, 3)
+        self.assertIn("no such model", said)
+
+    def failing_agent(self):
+        script = self.state / "fails.py"
+        script.write_text("import sys\nsys.stdin.read()\nsys.stderr.write('no such model\\n')\nsys.exit(3)\n")
+        self.cfg["reader_agent"] = '"{}" "{}"'.format(sys.executable, script)
+        return loop.Loop(self.work, self.cfg).agent("reader_agent", "prompt", self.work)
+
+    def test_a_lock_held_by_another_users_process_is_respected(self):
+        (self.work / ".loop").mkdir(exist_ok=True)
+        (self.work / ".loop" / "lock").write_text("1")
+        with mock.patch.object(loop, "pid_alive", return_value=True):
+            self.assertEqual(self.go(), 1)
+
+    def test_dry_run_names_the_issue_and_starts_no_agent(self):
+        self.go(dry_run=True)
+        self.assertEqual(len(self.lines()), 1)
+        self.assertIn("would pick", self.lines()[0])
+        self.assertFalse((self.work / ".loop" / "issue-12").exists())
+
+    def test_a_dry_run_skips_a_finished_epic_without_changing_it(self):
+        (self.state / "issues.json").write_text(json.dumps([issue(12), issue(13)]))
+        (self.state / "sub-12.json").write_text(json.dumps([self.sub(20, "closed")]))
+        self.assertEqual(self.go(dry_run=True), 0)
+        self.assertIn("#13 DISCOVER would pick", self.lines()[-1])
+        self.assertEqual(self.go(dry_run=True, only=12), 0)
+        self.assertIn("IDLE nothing ready", self.lines()[-1])
+        self.assertFalse(any(c.startswith(("issue edit", "issue comment")) for c in self.calls()), self.calls())
+        self.assertFalse((self.work / ".loop" / "status.json").exists())
+
+    def test_nothing_ready_logs_idle_once(self):
+        (self.state / "issues.json").write_text("[]")
+        self.go()
+        self.assertEqual([step_of(l) for l in self.lines()], ["IDLE"])
+
+    def test_a_second_loop_is_refused_while_one_holds_the_lock(self):
+        (self.work / ".loop").mkdir(exist_ok=True)
+        (self.work / ".loop" / "lock").write_text(str(os.getpid()))
+        self.assertEqual(self.go(), 1)
+        self.assertFalse((self.work / ".loop" / "loop.log").exists())
+
+    def try_lock_in_child(self):
+        # A winning child exits without cleanup, as a killed loop would.
+        code = "import loop, sys; runner = loop.Loop(sys.argv[1]); print(runner.take_lock())"
+        return subprocess.run([sys.executable, "-c", code, str(self.work)], cwd=loop.ROOT / "scripts",
+                              capture_output=True, text=True, check=True, timeout=30).stdout.strip()
+
+    def test_simultaneous_starts_and_stale_recovery_choose_one_owner(self):
+        lock = self.work / ".loop" / "lock"
+        write = Path.write_text
+
+        def while_claiming(path, *args, **kwargs):
+            if path == lock:
+                # Stop just before the PID write, where the other process used to see a free lock.
+                attempts.append(self.try_lock_in_child())
+            return write(path, *args, **kwargs)
+
+        for stale in (False, True):
+            with self.subTest(stale=stale):
+                lock.unlink(missing_ok=True)
+                if stale:
+                    self.assertEqual(self.try_lock_in_child(), "True")
+                attempts = []
+                runner = loop.Loop(self.work, self.cfg)
+                with mock.patch.object(Path, "write_text", while_claiming):
+                    self.assertTrue(runner.take_lock())
+                self.assertEqual(attempts, ["False"])
+                self.assertEqual(self.try_lock_in_child(), "False")
+                self.assertEqual(lock.read_text(), str(os.getpid()))
+                runner.release_lock()
+                self.assertFalse(lock.exists())
+
+    def test_release_keeps_another_owners_pid(self):
+        runner = loop.Loop(self.work, self.cfg)
+        lock = runner.dir / "lock"
+        self.assertTrue(runner.take_lock())
+        lock.write_text("234567")
+        runner.release_lock()
+        self.assertEqual(lock.read_text(), "234567")
+
+    def test_a_killed_loops_pid_that_another_process_has_now_doesnt_keep_the_lock(self):
+        code = "import loop, sys, time; print(loop.Loop(sys.argv[1]).take_lock(), flush=True); time.sleep(60)"
+        env = dict(os.environ, PYTHONPATH=str(loop.ROOT / "scripts"))
+        proc = subprocess.Popen([sys.executable, "-c", code, str(self.work)], stdout=subprocess.PIPE, text=True, env=env)
+        try:
+            self.assertEqual(proc.stdout.readline().strip(), "True")
+            self.assertFalse(loop.Loop(self.work, self.cfg).take_lock())  # it's running
+        finally:
+            proc.kill()  # as in a power cut
+            proc.communicate()
+        lock = self.work / ".loop" / "lock"
+        self.assertEqual(lock.read_text(), str(proc.pid))
+        runner = loop.Loop(self.work, self.cfg)
+        with mock.patch.object(loop, "pid_alive", return_value=True):
+            lock.write_text("4242")  # one from before the guard, which is all there is to go on
+            self.assertFalse(runner.take_lock())
+            lock.write_text(str(proc.pid))
+            self.assertTrue(runner.take_lock())
+        self.assertEqual(lock.read_text(), str(os.getpid()))
+        runner.release_lock()
+        self.assertFalse(lock.exists())
+
+    def test_running_says_yes_no_or_cant_tell_and_never_writes(self):
+        folder = self.work / ".loop"
+        lock, guard = folder / "lock", folder / "lock.guard"
+        self.assertIs(loop.running(folder), False)  # no folder yet, and looking makes none
+        self.assertFalse(folder.exists())
+        runner = loop.Loop(self.work, self.cfg)
+        self.assertIs(loop.running(folder), False)
+        self.assertTrue(runner.take_lock())
+        self.assertIs(loop.running(folder), True)
+        self.assertIs(loop.running(str(folder)), True)
+        runner.release_lock()
+        self.assertIs(loop.running(folder), False)
+
+        self.assertEqual(self.try_lock_in_child(), "True")  # it ended with no cleanup, as in a power cut
+        left = (lock.read_bytes(), guard.read_bytes())
+        with mock.patch.object(loop, "pid_alive", return_value=True):  # its PID is another program's now
+            self.assertIs(loop.running(folder), False)
+            with mock.patch.object(loop.platform, "node", return_value="another-machine"):
+                self.assertIs(loop.running(folder), None)  # in a container, say, whose lock can't be seen here
+        self.assertEqual((lock.read_bytes(), guard.read_bytes()), left)
+
+        for kept in (b"", b"4242", b"17 " + loop.guard_text(17).split(b" ", 1)[1]):
+            with self.subTest(guard=kept):  # an older loop's, or one that isn't this lock's
+                lock.write_text("4242")
+                guard.write_bytes(kept)
+                self.assertIs(loop.running(folder), None)
+        guard.write_bytes(loop.guard_text(4242))
+        for held in ("", "not a pid"):
+            with self.subTest(lock=held):
+                lock.write_text(held)
+                self.assertIs(loop.running(folder), None)
+        guard.unlink()
+        self.assertIs(loop.running(folder), None)
+        self.assertFalse(guard.exists())
+
+    def test_running_cant_tell_where_the_lock_cant_be_asked_for(self):
+        self.assertEqual(self.try_lock_in_child(), "True")
+        for why in (OSError(errno.ENOLCK, "no locks here"), ImportError("fcntl")):
+            with self.subTest(why=why), mock.patch.object(loop, "try_lock", side_effect=why):
+                self.assertIs(loop.running(self.work / ".loop"), None)
+
+    def test_a_look_doesnt_stop_a_loop_from_starting_and_two_looks_dont_say_running(self):
+        self.assertEqual(self.try_lock_in_child(), "True")
+        folder = self.work / ".loop"
+        for start in (False, True):
+            with self.subTest(start=start), (folder / "lock.guard").open("rb") as look:
+                self.assertTrue(loop.try_lock(look))
+                threading.Timer(0.05, look.close).start()
+                if start:
+                    runner = loop.Loop(self.work, self.cfg)
+                    self.assertTrue(runner.take_lock())
+                    runner.release_lock()
+                else:
+                    self.assertIs(loop.running(folder), False)
+
+    def test_a_status_write_error_still_releases_the_lock(self):
+        runner = loop.Loop(self.work, self.cfg)
+        with mock.patch.object(runner, "loop_until_done", return_value=0), \
+                mock.patch.object(runner, "save_status", side_effect=OSError("full")):
+            with self.assertRaisesRegex(OSError, "full"):
+                runner.run(once=True)
+        self.assertFalse((runner.dir / "lock").exists())
+        self.assertEqual(self.try_lock_in_child(), "True")
+
+    def test_a_stale_lock_is_replaced(self):
+        (self.work / ".loop").mkdir(exist_ok=True)
+        (self.work / ".loop" / "lock").write_text("999999")
+        self.assertEqual(self.go(dry_run=True), 0)
+
+    def test_a_stop_while_it_waits_for_an_issue_ends_it_soon(self):
+        (self.state / "issues.json").write_text("[]")
+        self.cfg["poll_seconds"] = 60
+        runs, waits = loop.Loop(self.work, self.cfg), []
+
+        def asked(seconds):
+            waits.append(seconds)
+            if len(waits) == 3:
+                (runs.dir / "STOP").write_text("")
+        with mock.patch.object(loop.time, "sleep", asked), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(runs.run(), 0)
+        self.assertEqual((len(waits), max(waits) <= 1), (3, True))
+        self.assertIn("STOPPED", self.lines()[-1])
+
+    def test_a_stop_while_it_looks_for_an_issue_starts_none(self):
+        runner = loop.Loop(self.work, self.cfg)
+        original = runner.discover
+
+        def discover(only=None):
+            (runner.dir / "STOP").write_text("")
+            return original(only)
+
+        runner.discover = discover
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(runner.run(once=True), 0)
+        self.assertEqual([step_of(l) for l in self.lines()], ["STOPPED"])
+        self.assertEqual(self.status()["issues"], [])
+
+    def test_each_kind_of_block_says_what_to_fix_before_trying_again(self):
+        ticket = loop.block_comment(4, "still failing after 5 rounds", 5, CFG)
+        self.assertIn("To try again, fix the ticket (usually the Done means), then take loop-blocked off", ticket)
+        machine = loop.block_comment(4, "build failed (agent exit 1)", None, CFG, fix=loop.FIX_MACHINE)
+        self.assertIn("To try again, fix what stopped it on the machine that ran it (its log is "
+                      ".loop/loop.log), then take loop-blocked off", machine)
+        self.assertNotIn("Done means", machine)
+
+    def test_a_budget_that_isnt_a_number_stops_the_loop_before_any_agent(self):
+        self.cfg["max_issue_cost_usd"] = "15"
+        self.assertEqual(self.go(), 1)
+        self.assertIn("max_issue_cost_usd isn't a number of dollars above 0", "\n".join(self.lines()))
+        self.assertFalse((self.work / ".loop" / "issue-12").exists())
+
+    def test_a_warm_idle_poll_needs_just_one_tracker_call(self):
+        (self.state / "issues.json").write_text("[]")
+        runner = loop.Loop(self.work, self.cfg)
+        runner.discover()  # the first poll also looks up the login
+        before = len(self.calls())
+        runner.tidy()
+        self.assertIsNone(runner.discover())
+        self.assertEqual([call.split()[:2] for call in self.calls()[before:]], [["issue", "list"]])
+
+    def test_discover_asks_github_for_ready_issues_alone_with_no_low_cap(self):
+        self.go(dry_run=True)
+        listing = next(c for c in self.calls() if c.startswith("issue list"))
+        self.assertIn("--label loop-ready", listing)
+        limit = int(listing.split("--limit ")[1].split()[0])
+        self.assertGreaterEqual(limit, 1000)
+
+    def test_an_issue_left_working_by_a_run_that_died_is_marked_interrupted(self):
+        runner = loop.Loop(self.work, self.cfg)
+        runner.mark(7, title="Half done", step="BUILD", state="working", round=2)
+        runner.mark(8, title="Finished", state="pr")
+        (self.state / "issues.json").write_text("[]")
+        self.go()
+        rows = {r["number"]: r for r in self.status()["issues"]}
+        self.assertEqual(rows[7]["state"], "interrupted")
+        self.assertIn("ended without finishing", rows[7]["note"])
+        self.assertEqual(rows[8]["state"], "pr")
+        self.assertIn("#7", "\n".join(l for l in self.lines() if step_of(l) == "ERROR"))
+
+
+class TestAPass(LoopCase):
+    """Every test of Git behavior gets a fresh local clone and a private bare origin."""
+
+    def make_workspace(self, tmp):
+        origin = tmp / "origin.git"
+        git(tmp, "init", "-q", "--bare", "-b", "main", str(origin))
+        git(tmp, "clone", "-q", "-c", "user.email=t@example.test", "-c", "user.name=Test", str(origin), str(self.work))
+        (self.work / "README.md").write_text("hi")
+        git(self.work, "add", "-A")
+        git(self.work, "commit", "-q", "-m", "init")
+        git(self.work, "push", "-q", "-u", "origin", "main")
+
+    # -- stop_on_block (SPEC-005 REQ-006) --------------------------------
+
+    def test_by_default_a_blocked_issue_doesnt_stop_the_next(self):
+        (self.state / "issues.json").write_text(json.dumps([issue(11, labels=("loop-blocked",)), issue(12)]))
+        self.assertEqual(self.go(), 0)
+        self.assertIn("SCALE", [step_of(l) for l in self.lines()])
+
+    # -- epics (SPEC-005 REQ-010 to REQ-012) -------------------------------
+
+    def test_an_epic_works_its_first_open_sub_issue(self):
+        (self.state / "issues.json").write_text(json.dumps([issue(12, title="The epic")]))
+        (self.state / "sub-12.json").write_text(json.dumps([self.sub(20, "closed"), self.sub(21), self.sub(22)]))
+        self.assertEqual(self.go(), 0)
+        self.assertIn("pr create", "\n".join(self.calls()))
+        self.assertTrue(any(l.startswith("pr create") and "loop/issue-21" in l for l in self.calls()), self.calls())
+        self.assertEqual(self.status()["issues"][0]["number"], 21)
 
     def test_a_waiting_epic_lets_the_next_ready_issue_go(self):
         (self.state / "issues.json").write_text(json.dumps([issue(12, title="The epic"), issue(13)]))
@@ -435,32 +859,7 @@ class TestAPass(unittest.TestCase):
         self.assertEqual(self.go(only=12), 0)
         self.assertTrue(any(c.startswith("pr create") and "loop/issue-12" in c for c in self.calls()), self.calls())
 
-    def test_an_epic_with_every_sub_issue_closed_loses_its_label_and_says_so(self):
-        (self.state / "issues.json").write_text(json.dumps([issue(12, title="The epic")]))
-        (self.state / "sub-12.json").write_text(json.dumps([self.sub(20, "closed"), self.sub(21, "closed")]))
-        self.go()
-        calls = self.calls()
-        self.assertTrue(any(c.startswith("issue edit 12") and "--remove-label loop-ready" in c for c in calls), calls)
-        self.assertTrue(any("Every sub-issue is closed" in c for c in self.comments()), self.comments())
-        self.assertFalse(any(c.startswith("pr create") for c in calls))
-
     # -- hooks (SPEC-006) --------------------------------------------------
-
-    def hook(self, at, body="", **settings):
-        """Add a hook that saves its event in a file of its own, then runs body. Two hooks can run at once, and on
-        Windows their appends to one file can land on top of each other."""
-        script = Path(self.tmp.name) / "hook{}.py".format(len(self.cfg["hooks"]))
-        script.write_text("import json, os, subprocess, sys, time\n"
-                          "event = json.load(sys.stdin)\n"
-                          "name = os.path.join({!r}, 'event-{{:020d}}-{{}}'.format(time.time_ns(), os.getpid()))\n"
-                          "with open(name + '.part', 'w') as out:\n    out.write(json.dumps(event))\n"
-                          "os.replace(name + '.part', name + '.json')\n{}\n".format(str(self.state), body))
-        self.cfg["hooks"] = self.cfg["hooks"] + [
-            dict({"at": at, "run": '"{}" "{}"'.format(sys.executable, script)}, **settings)]
-
-    def events(self, at=None):
-        found = [json.loads(path.read_text()) for path in sorted(self.state.glob("event-*.json"))]
-        return [e for e in found if at in (None, e["at"])]
 
     def test_hooks_run_before_and_after_the_loop_and_every_step_in_order(self):
         points = ["loop", "discover", "issue", "shape", "build", "validate", "scale"]
@@ -632,30 +1031,6 @@ class TestAPass(unittest.TestCase):
     def test_an_open_pull_request_doesnt_run_post_pr(self):
         self.assertEqual([e["outcome"] for e in self.pr_events("OPEN {} null")], ["pr"])
 
-    def test_a_malformed_hook_stops_the_loop_before_it_starts_and_is_named(self):
-        good = {"at": "pre:build", "run": "true"}
-        for bad in ("true", {"at": "pre:build"}, {"run": "true"}, dict(good, at="pre:pr"), dict(good, at="around:build"),
-                    dict(good, at="pre:lunch"), dict(good, run=" "), dict(good, command="true"), dict(good, timeout=0),
-                    dict(good, timeout=True), dict(good, every=5), dict(good, on_fail="stop"),
-                    dict(good, at="post:build", on_fail="block"), dict(good, at="during:build", on_fail="block")):
-            with self.subTest(hook=bad):
-                self.cfg["hooks"] = [good, bad]
-                self.assertEqual(self.go(), 1)
-                self.assertIn("hooks entry 2", self.lines()[-1])
-        self.cfg["hooks"] = good
-        self.assertEqual(self.go(), 1)
-        self.assertIn("hooks isn't a list", self.lines()[-1])
-
-    def test_the_old_metrics_setting_is_refused_with_the_hooks_that_replace_it(self):
-        self.cfg["metrics"] = {"url": "https://example.test/runs", "token_env": "METRICS_TOKEN"}
-        self.assertEqual(self.go(), 1)
-        said = self.lines()[-1]
-        entries = json.loads(said[said.index("["):said.rindex("]") + 1])
-        self.assertEqual([e["at"] for e in entries], ["post:issue", "post:pr"])
-        self.assertEqual(entries[0]["run"],
-                         "python3 scripts/export.py --url https://example.test/runs --token-env METRICS_TOKEN")
-        self.assertIsNone(loop.hooks_problem({"hooks": entries}))
-
     def test_the_gateways_entries_dont_stop_the_loop_and_never_run_in_it(self):
         """SPEC-007 REQ-018: an entry with "for" is the gateway's, whatever its at, and the loop leaves it alone."""
         self.hook("pre:build")
@@ -663,17 +1038,6 @@ class TestAPass(unittest.TestCase):
         self.cfg["hooks"][-1]["for"] = self.cfg["hooks"][-1].pop("for_")
         self.assertEqual(self.go(), 0)
         self.assertEqual([e["at"] for e in self.events()], ["pre:build"])
-
-    def test_a_malformed_hook_after_a_gateway_entry_is_named_by_its_place_in_loop_json(self):
-        self.cfg["hooks"] = [{"at": "pre:draft", "run": "true", "for": "workflows"}, {"at": "pre:lunch", "run": "true"}]
-        self.assertEqual(self.go(), 1)
-        self.assertIn("hooks entry 2", self.lines()[-1])
-
-    def test_a_dry_run_lists_only_the_loops_own_hooks(self):
-        self.hook("pre:loop")
-        self.cfg["hooks"].append({"at": "pre:draft", "run": "true", "for": "workflows"})
-        self.go(dry_run=True)
-        self.assertEqual(len([l for l in self.lines() if " HOOK would run at " in l]), 1)
 
     # -- another tracker and code host (SPEC-008 AC-004) ---------------------
 
@@ -744,19 +1108,6 @@ class CodeHost(CodeHost):
 
     # -- fields (SPEC-008 REQ-007) ------------------------------------------
 
-    def with_fields(self, found=None, fails=False):
-        """The GitHub tracker, standing in for one with custom fields."""
-        class FieldTracker(github.Tracker):
-            has_fields = True
-
-            def fields(self, number):
-                if fails:
-                    raise loop.adapters.AdapterError("read #{}'s fields".format(number), "board", "HTTP 500")
-                return dict(found or {})
-        patch = mock.patch.object(github, "Tracker", FieldTracker)
-        patch.start()
-        self.addCleanup(patch.stop)
-
     def test_chosen_fields_join_the_ticket_under_the_trackers_heading_and_never_a_command_line(self):
         self.with_fields({"Custom.AcceptanceNotes": "Signs in with SSO\nand lands on the board",
                           "Custom.Secret": "not chosen", "Custom.Empty": " "})
@@ -771,44 +1122,6 @@ class CodeHost(CodeHost):
         self.assertNotIn("Custom.Missing", ticket)
         self.assertIn("Signs in with SSO", self.prompts()[0])
         self.assertNotIn("Signs in with SSO", (self.state / "gh-calls").read_text())
-
-    def test_fields_that_cant_be_read_block_the_issue_without_quoting_them(self):
-        self.with_fields(fails=True)
-        self.cfg["fields"] = ["Custom.AcceptanceNotes"]
-        self.go()
-        self.assertEqual(self.status()["issues"][0]["state"], "blocked")
-        self.assertIn("could not read the ticket's fields: HTTP 500", "\n".join(self.lines()))
-
-    def test_fields_with_a_tracker_that_has_none_stop_the_loop_before_it_starts(self):
-        self.cfg["fields"] = ["Custom.AcceptanceNotes"]
-        self.assertEqual(self.go(), 1)
-        self.assertIn("the github tracker has none", self.lines()[-1])
-        self.assertFalse((self.work / ".loop" / "issue-12").exists())
-
-    def test_fields_that_arent_a_list_of_names_stop_the_loop(self):
-        self.with_fields()
-        for bad in ("Custom.AcceptanceNotes", [""], [3], {"a": 1}):
-            with self.subTest(fields=bad):
-                self.cfg["fields"] = bad
-                self.assertEqual(self.go(), 1)
-                self.assertIn("fields in loop.json must be a list of field names", self.lines()[-1])
-
-    def test_a_dry_run_lists_the_hooks_and_runs_none(self):
-        self.hook("pre:loop")
-        self.hook("post:issue")
-        self.go(dry_run=True)
-        self.assertEqual(self.events(), [])
-        self.assertEqual(len([l for l in self.lines() if " HOOK would run at " in l]), 2)
-
-    def test_a_during_hook_a_killed_run_left_running_is_ended_by_the_next(self):
-        runner = loop.Loop(self.work, self.cfg)
-        left = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"], **loop.own_group())
-        self.addCleanup(left.wait)
-        runner.record_child(runner.dir / "child-build-0", left.pid, "hook", "x", self.work, True, 12)
-        with contextlib.redirect_stdout(io.StringIO()):
-            runner.recover()
-        self.assertIsNotNone(left.wait(timeout=10))
-        self.assertFalse((runner.dir / "child-build-0").exists())
 
     def test_a_state_folder_of_its_own_holds_the_log_status_lock_and_issue_folders(self):
         """SPEC-004 REQ-001: a loop given a state folder keeps everything there and writes no .loop/ in the repo."""
@@ -835,11 +1148,6 @@ class CodeHost(CodeHost):
                 contextlib.redirect_stderr(io.StringIO()):
             loop.Loop(self.work, self.cfg, state=elsewhere).run(once=True)
         self.assertIn(".loop/projects/work/issue-13/ on the machine", self.comments()[-1])
-
-    def test_a_loop_with_its_state_in_its_own_repo_says_dot_loop(self):
-        """With no state folder given, messages say .loop whatever folder the repo is in."""
-        with mock.patch.object(loop, "ROOT", self.work.parent):
-            self.assertEqual(loop.Loop(self.work, self.cfg).where(), ".loop")
 
     def test_a_preamble_starts_every_prompt(self):
         """SPEC-004 REQ-002: shape, build and review each begin with it."""
@@ -968,31 +1276,6 @@ if event["round"] == 1:
         self.assertEqual(status["queue"], [])
         self.assertIn("still failing after 2 rounds", row["note"])
 
-    def test_status_keeps_the_newest_issues_first_and_survives_a_bad_file(self):
-        (self.work / ".loop").mkdir(exist_ok=True)
-        (self.work / ".loop" / "status.json").write_text("{not json")
-        runner = loop.Loop(self.work, self.cfg)
-        for number in range(1, loop.STATUS_KEEP + 6):
-            runner.mark(number, title="t", state="pr")
-        runner.mark(3, state="blocked")
-        numbers = [r["number"] for r in self.status()["issues"]]
-        self.assertEqual(len(numbers), loop.STATUS_KEEP)
-        self.assertEqual(numbers[:2], [3, loop.STATUS_KEEP + 5])
-
-    def test_status_keeps_an_open_pull_request_until_the_loop_has_seen_it_close(self):
-        link = "https://example.test/pull/{}".format
-        runner = loop.Loop(self.work, self.cfg)
-        runner.mark(1, state="pr", pr=link(1))
-        runner.mark(2, state="pr", pr=link(2), recorded=[link(2), "merged"])  # its checkout was kept
-        runner.mark(3, state="pr", pr=link(3), recorded=[link(9), "closed"])  # that was an earlier one of its
-        for number in range(10, 10 + loop.STATUS_KEEP):
-            runner.mark(number, state="blocked")
-        numbers = [r["number"] for r in self.status()["issues"]]
-        self.assertEqual(numbers, list(range(9 + loop.STATUS_KEEP, 9, -1)) + [3, 1])
-        for number in range(1000, 1000 + loop.OPEN_KEEP):
-            runner.mark(number, state="pr", pr=link(number))
-        self.assertEqual(len(self.status()["issues"]), loop.OPEN_KEEP)
-
     def test_a_run_that_ended_part_way_counts_in_what_the_issue_took(self):
         """Its cost and time, for a hook. The budget and the status stay about the run that's on."""
         self.hook("post:issue")
@@ -1010,26 +1293,6 @@ if event["round"] == 1:
                 self.assertEqual(event["cost_usd"], None if state == "blocked" else 5.0)
                 self.assertLess(abs(event["minutes"] - (0 if state == "blocked" else 10)), 1)
                 self.assertIsNone(self.status()["issues"][0]["cost_usd"])
-
-    def test_a_stop_and_a_crash_say_how_long_the_run_took(self):
-        def back(minutes):
-            return (datetime.now() - timedelta(minutes=minutes)).isoformat(timespec="seconds")
-        runner = loop.Loop(self.work, self.cfg)
-        runner.mark(1, state="working", started=back(30))
-        runner.mark(1, state="stopped")
-        self.assertLess(abs(runner.row(1)["minutes"] - 30), 1)
-        runner.mark(2, state="working", started=back(30))
-        runner.row(2)["updated"] = back(25)
-        runner.recover()  # the machine was off since then
-        self.assertEqual(runner.row(2)["state"], "interrupted")
-        self.assertLess(abs(runner.row(2)["minutes"] - 5), 1)
-
-    def test_the_repos_name_never_holds_who_signs_in(self):
-        runner = loop.Loop(self.work, self.cfg)
-        for url, name in (("https://github.com/o/r.git", "o/r"), ("git@github.com:o/r.git", "o/r"),
-                          ("https://who@h.example/r", "h.example/r"), ("https://who@h.example/o/r", "o/r")):
-            with mock.patch.object(runner, "git", return_value=(0, url + "\n")):
-                self.assertEqual(runner.repo_name(), name)
 
     def test_a_github_pull_request_for_an_external_item_doesnt_close_a_local_issue(self):
         load = loop.adapters.load
@@ -1081,12 +1344,6 @@ if event["round"] == 1:
         self.assertEqual(rows[1], published)
         self.assertEqual(sum("loop/issue-12" in c for c in self.calls() if c.startswith("pr create")), 1)
         self.assertEqual(sum("#12 BUILD" in line for line in self.lines()), 1)
-
-    def test_a_failed_open_pr_lookup_holds_the_issue_until_a_later_pass(self):
-        runner = loop.Loop(self.work, self.cfg)
-        with mock.patch.object(runner.code_host, "open_pr", side_effect=loop.adapters.AdapterError("unreachable")):
-            self.assertIsNone(runner.discover())
-        self.assertEqual(runner.discover()["number"], 12)
 
     def test_a_closed_pr_can_be_requeued(self):
         runner, tree, tip = self.opened()
@@ -1397,181 +1654,12 @@ if event["round"] == 1:
         self.assertEqual((folder / "review.md").read_text().strip(), "")
         self.assertIn("VERDICT: PASS", (folder / "reader_agent.stderr.txt").read_text())
 
-    def test_an_agent_that_fails_says_why_from_its_stderr(self):
-        code, said = self.failing_agent()
-        self.assertEqual(code, 3)
-        self.assertIn("no such model", said)
-
-    def failing_agent(self):
-        script = self.state / "fails.py"
-        script.write_text("import sys\nsys.stdin.read()\nsys.stderr.write('no such model\\n')\nsys.exit(3)\n")
-        self.cfg["reader_agent"] = '"{}" "{}"'.format(sys.executable, script)
-        return loop.Loop(self.work, self.cfg).agent("reader_agent", "prompt", self.work)
-
     def test_checkouts_live_outside_the_clone(self):
         self.go()
         self.assertTrue((Path(self.cfg["worktree_dir"]) / "issue-12" / "feature.txt").exists())
         self.assertFalse((self.work / ".loop" / "worktrees").exists())
         default = loop.Loop(self.work, dict(loop.DEFAULTS)).worktrees()
         self.assertEqual(default, Path.home() / ".sanvio-loop" / "work")
-
-    def test_a_lock_held_by_another_users_process_is_respected(self):
-        (self.work / ".loop").mkdir(exist_ok=True)
-        (self.work / ".loop" / "lock").write_text("1")
-        with mock.patch.object(loop, "pid_alive", return_value=True):
-            self.assertEqual(self.go(), 1)
-
-    def test_dry_run_names_the_issue_and_starts_no_agent(self):
-        self.go(dry_run=True)
-        self.assertEqual(len(self.lines()), 1)
-        self.assertIn("would pick", self.lines()[0])
-        self.assertFalse((self.work / ".loop" / "issue-12").exists())
-
-    def test_a_dry_run_skips_a_finished_epic_without_changing_it(self):
-        (self.state / "issues.json").write_text(json.dumps([issue(12), issue(13)]))
-        (self.state / "sub-12.json").write_text(json.dumps([self.sub(20, "closed")]))
-        self.assertEqual(self.go(dry_run=True), 0)
-        self.assertIn("#13 DISCOVER would pick", self.lines()[-1])
-        self.assertEqual(self.go(dry_run=True, only=12), 0)
-        self.assertIn("IDLE nothing ready", self.lines()[-1])
-        self.assertFalse(any(c.startswith(("issue edit", "issue comment")) for c in self.calls()), self.calls())
-        self.assertFalse((self.work / ".loop" / "status.json").exists())
-
-    def test_nothing_ready_logs_idle_once(self):
-        (self.state / "issues.json").write_text("[]")
-        self.go()
-        self.assertEqual([step_of(l) for l in self.lines()], ["IDLE"])
-
-    def test_a_second_loop_is_refused_while_one_holds_the_lock(self):
-        (self.work / ".loop").mkdir(exist_ok=True)
-        (self.work / ".loop" / "lock").write_text(str(os.getpid()))
-        self.assertEqual(self.go(), 1)
-        self.assertFalse((self.work / ".loop" / "loop.log").exists())
-
-    def try_lock_in_child(self):
-        # A winning child exits without cleanup, as a killed loop would.
-        code = "import loop, sys; runner = loop.Loop(sys.argv[1]); print(runner.take_lock())"
-        return subprocess.run([sys.executable, "-c", code, str(self.work)], cwd=loop.ROOT / "scripts",
-                              capture_output=True, text=True, check=True, timeout=30).stdout.strip()
-
-    def test_simultaneous_starts_and_stale_recovery_choose_one_owner(self):
-        lock = self.work / ".loop" / "lock"
-        write = Path.write_text
-
-        def while_claiming(path, *args, **kwargs):
-            if path == lock:
-                # Stop just before the PID write, where the other process used to see a free lock.
-                attempts.append(self.try_lock_in_child())
-            return write(path, *args, **kwargs)
-
-        for stale in (False, True):
-            with self.subTest(stale=stale):
-                lock.unlink(missing_ok=True)
-                if stale:
-                    self.assertEqual(self.try_lock_in_child(), "True")
-                attempts = []
-                runner = loop.Loop(self.work, self.cfg)
-                with mock.patch.object(Path, "write_text", while_claiming):
-                    self.assertTrue(runner.take_lock())
-                self.assertEqual(attempts, ["False"])
-                self.assertEqual(self.try_lock_in_child(), "False")
-                self.assertEqual(lock.read_text(), str(os.getpid()))
-                runner.release_lock()
-                self.assertFalse(lock.exists())
-
-    def test_release_keeps_another_owners_pid(self):
-        runner = loop.Loop(self.work, self.cfg)
-        lock = runner.dir / "lock"
-        self.assertTrue(runner.take_lock())
-        lock.write_text("234567")
-        runner.release_lock()
-        self.assertEqual(lock.read_text(), "234567")
-
-    def test_a_killed_loops_pid_that_another_process_has_now_doesnt_keep_the_lock(self):
-        code = "import loop, sys, time; print(loop.Loop(sys.argv[1]).take_lock(), flush=True); time.sleep(60)"
-        env = dict(os.environ, PYTHONPATH=str(loop.ROOT / "scripts"))
-        proc = subprocess.Popen([sys.executable, "-c", code, str(self.work)], stdout=subprocess.PIPE, text=True, env=env)
-        try:
-            self.assertEqual(proc.stdout.readline().strip(), "True")
-            self.assertFalse(loop.Loop(self.work, self.cfg).take_lock())  # it's running
-        finally:
-            proc.kill()  # as in a power cut
-            proc.communicate()
-        lock = self.work / ".loop" / "lock"
-        self.assertEqual(lock.read_text(), str(proc.pid))
-        runner = loop.Loop(self.work, self.cfg)
-        with mock.patch.object(loop, "pid_alive", return_value=True):
-            lock.write_text("4242")  # one from before the guard, which is all there is to go on
-            self.assertFalse(runner.take_lock())
-            lock.write_text(str(proc.pid))
-            self.assertTrue(runner.take_lock())
-        self.assertEqual(lock.read_text(), str(os.getpid()))
-        runner.release_lock()
-        self.assertFalse(lock.exists())
-
-    def test_running_says_yes_no_or_cant_tell_and_never_writes(self):
-        folder = self.work / ".loop"
-        lock, guard = folder / "lock", folder / "lock.guard"
-        self.assertIs(loop.running(folder), False)  # no folder yet, and looking makes none
-        self.assertFalse(folder.exists())
-        runner = loop.Loop(self.work, self.cfg)
-        self.assertIs(loop.running(folder), False)
-        self.assertTrue(runner.take_lock())
-        self.assertIs(loop.running(folder), True)
-        self.assertIs(loop.running(str(folder)), True)
-        runner.release_lock()
-        self.assertIs(loop.running(folder), False)
-
-        self.assertEqual(self.try_lock_in_child(), "True")  # it ended with no cleanup, as in a power cut
-        left = (lock.read_bytes(), guard.read_bytes())
-        with mock.patch.object(loop, "pid_alive", return_value=True):  # its PID is another program's now
-            self.assertIs(loop.running(folder), False)
-            with mock.patch.object(loop.platform, "node", return_value="another-machine"):
-                self.assertIs(loop.running(folder), None)  # in a container, say, whose lock can't be seen here
-        self.assertEqual((lock.read_bytes(), guard.read_bytes()), left)
-
-        for kept in (b"", b"4242", b"17 " + loop.guard_text(17).split(b" ", 1)[1]):
-            with self.subTest(guard=kept):  # an older loop's, or one that isn't this lock's
-                lock.write_text("4242")
-                guard.write_bytes(kept)
-                self.assertIs(loop.running(folder), None)
-        guard.write_bytes(loop.guard_text(4242))
-        for held in ("", "not a pid"):
-            with self.subTest(lock=held):
-                lock.write_text(held)
-                self.assertIs(loop.running(folder), None)
-        guard.unlink()
-        self.assertIs(loop.running(folder), None)
-        self.assertFalse(guard.exists())
-
-    def test_running_cant_tell_where_the_lock_cant_be_asked_for(self):
-        self.assertEqual(self.try_lock_in_child(), "True")
-        for why in (OSError(errno.ENOLCK, "no locks here"), ImportError("fcntl")):
-            with self.subTest(why=why), mock.patch.object(loop, "try_lock", side_effect=why):
-                self.assertIs(loop.running(self.work / ".loop"), None)
-
-    def test_a_look_doesnt_stop_a_loop_from_starting_and_two_looks_dont_say_running(self):
-        self.assertEqual(self.try_lock_in_child(), "True")
-        folder = self.work / ".loop"
-        for start in (False, True):
-            with self.subTest(start=start), (folder / "lock.guard").open("rb") as look:
-                self.assertTrue(loop.try_lock(look))
-                threading.Timer(0.05, look.close).start()
-                if start:
-                    runner = loop.Loop(self.work, self.cfg)
-                    self.assertTrue(runner.take_lock())
-                    runner.release_lock()
-                else:
-                    self.assertIs(loop.running(folder), False)
-
-    def test_a_status_write_error_still_releases_the_lock(self):
-        runner = loop.Loop(self.work, self.cfg)
-        with mock.patch.object(runner, "loop_until_done", return_value=0), \
-                mock.patch.object(runner, "save_status", side_effect=OSError("full")):
-            with self.assertRaisesRegex(OSError, "full"):
-                runner.run(once=True)
-        self.assertFalse((runner.dir / "lock").exists())
-        self.assertEqual(self.try_lock_in_child(), "True")
 
     def dirty_checkout(self):
         self.go()
@@ -1617,11 +1705,6 @@ if event["round"] == 1:
         runner.recover()
         self.assertIn("stray.txt", git(tree, "status", "--porcelain").stdout)
         self.assertEqual((tree / "feature.txt").read_text(), "half written")
-
-    def test_a_stale_lock_is_replaced(self):
-        (self.work / ".loop").mkdir(exist_ok=True)
-        (self.work / ".loop" / "lock").write_text("999999")
-        self.assertEqual(self.go(dry_run=True), 0)
 
     # -- stop: the loop ends at its next step, and the next run goes on from what was committed --
 
@@ -1696,34 +1779,6 @@ if event["round"] == 1:
         self.tearDown()
         self.setUp()
 
-    def test_a_stop_while_it_waits_for_an_issue_ends_it_soon(self):
-        (self.state / "issues.json").write_text("[]")
-        self.cfg["poll_seconds"] = 60
-        runs, waits = loop.Loop(self.work, self.cfg), []
-
-        def asked(seconds):
-            waits.append(seconds)
-            if len(waits) == 3:
-                (runs.dir / "STOP").write_text("")
-        with mock.patch.object(loop.time, "sleep", asked), contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(runs.run(), 0)
-        self.assertEqual((len(waits), max(waits) <= 1), (3, True))
-        self.assertIn("STOPPED", self.lines()[-1])
-
-    def test_a_stop_while_it_looks_for_an_issue_starts_none(self):
-        runner = loop.Loop(self.work, self.cfg)
-        original = runner.discover
-
-        def discover(only=None):
-            (runner.dir / "STOP").write_text("")
-            return original(only)
-
-        runner.discover = discover
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(runner.run(once=True), 0)
-        self.assertEqual([step_of(l) for l in self.lines()], ["STOPPED"])
-        self.assertEqual(self.status()["issues"], [])
-
     def test_an_issue_over_its_cost_budget_is_blocked_before_the_next_agent(self):
         (self.state / "cost").write_text("0.60")
         self.cfg["max_issue_cost_usd"] = 1
@@ -1775,14 +1830,6 @@ if event["round"] == 1:
         self.assertIn("checkout changed", self.status()["issues"][0]["note"])
         self.assertEqual(git(tree, "log", "-1", "--format=%s").stdout.strip(), "newer")
         self.assertTrue((tree / "report.txt").exists())
-
-    def test_each_kind_of_block_says_what_to_fix_before_trying_again(self):
-        ticket = loop.block_comment(4, "still failing after 5 rounds", 5, CFG)
-        self.assertIn("To try again, fix the ticket (usually the Done means), then take loop-blocked off", ticket)
-        machine = loop.block_comment(4, "build failed (agent exit 1)", None, CFG, fix=loop.FIX_MACHINE)
-        self.assertIn("To try again, fix what stopped it on the machine that ran it (its log is "
-                      ".loop/loop.log), then take loop-blocked off", machine)
-        self.assertNotIn("Done means", machine)
 
     def test_an_agent_that_fails_blocks_with_the_machine_to_fix_not_the_ticket(self):
         (self.state / "fail-plan").write_text("")
@@ -1913,31 +1960,6 @@ if event["round"] == 1:
         budget = [l for l in self.lines() if step_of(l) == "BUDGET"]
         self.assertEqual(len(budget), 1)
         self.assertIn("reported no cost, so max_issue_cost_usd can't see its spend", budget[0])
-
-    def test_a_budget_that_isnt_a_number_stops_the_loop_before_any_agent(self):
-        self.cfg["max_issue_cost_usd"] = "15"
-        self.assertEqual(self.go(), 1)
-        self.assertIn("max_issue_cost_usd isn't a number of dollars above 0", "\n".join(self.lines()))
-        self.assertFalse((self.work / ".loop" / "issue-12").exists())
-
-    def test_discover_asks_github_for_ready_issues_alone_with_no_low_cap(self):
-        self.go(dry_run=True)
-        listing = next(c for c in self.calls() if c.startswith("issue list"))
-        self.assertIn("--label loop-ready", listing)
-        limit = int(listing.split("--limit ")[1].split()[0])
-        self.assertGreaterEqual(limit, 1000)
-
-    def test_an_issue_left_working_by_a_run_that_died_is_marked_interrupted(self):
-        runner = loop.Loop(self.work, self.cfg)
-        runner.mark(7, title="Half done", step="BUILD", state="working", round=2)
-        runner.mark(8, title="Finished", state="pr")
-        (self.state / "issues.json").write_text("[]")
-        self.go()
-        rows = {r["number"]: r for r in self.status()["issues"]}
-        self.assertEqual(rows[7]["state"], "interrupted")
-        self.assertIn("ended without finishing", rows[7]["note"])
-        self.assertEqual(rows[8]["state"], "pr")
-        self.assertIn("#7", "\n".join(l for l in self.lines() if step_of(l) == "ERROR"))
 
     def test_agent_output_that_isnt_ascii_is_kept_whole(self):
         # As gh prints it: UTF-8, not escaped.

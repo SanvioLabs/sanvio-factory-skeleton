@@ -32,7 +32,6 @@ import os
 import platform
 import re
 import shlex
-import shutil
 import signal
 import subprocess
 import sys
@@ -332,7 +331,7 @@ def own_hooks(cfg):
 def with_json(cmd):
     """A claude command with --output-format json added, so it reports what it cost. Any other command,
     or a claude command that already names an output format, is left as it is."""
-    if Path(cmd[0].replace("\\", "/")).stem.lower() != "claude":
+    if program_name(cmd) != "claude":
         return cmd
     if any(word == "--output-format" or word.startswith("--output-format=") for word in cmd):
         return cmd
@@ -375,15 +374,10 @@ def ready(issues, me, cfg):
 
     Skips one already labelled blocked, and one assigned to someone who isn't you.
     """
-    out = []
-    for issue in sorted(issues, key=lambda i: i["number"]):
-        if has_marker(issue, cfg, "blocked_label") or not has_marker(issue, cfg, "ready_label"):
-            continue
-        who = issue["assignees"]
-        if who and me not in who:
-            continue
-        out.append(issue)
-    return out
+    eligible = (issue for issue in issues
+                if has_marker(issue, cfg, "ready_label") and not has_marker(issue, cfg, "blocked_label")
+                and (not issue["assignees"] or me in issue["assignees"]))
+    return sorted(eligible, key=lambda issue: issue["number"])
 
 
 def fields_problem(cfg, tracker):
@@ -797,8 +791,7 @@ class Loop:
     def find(self, only):
         """discover() with its hooks around it. A pre:discover that blocks holds the loop: it takes no issue now,
         and asks again at the next look."""
-        why = self.hooks("pre:discover")
-        if why:
+        if why := self.hooks("pre:discover"):
             self.once("-", "WAIT", why + ", so no issue is taken until it passes")
             return None
         with self.during("discover"):
@@ -819,42 +812,34 @@ class Loop:
         issue."""
         number = issue["number"]
         subs = self.tracker.children(number)
-        if not subs:
-            # Publishing may have succeeded even if removing the ready label failed.
-            try:
-                pr = self.code_host.open_pr("loop/issue-{}".format(number))
-            except adapters.AdapterError as err:
-                self.once(number, "ERROR", str(err))
-                return None
-            if pr:
-                self.once(number, "WAIT", "pull request already open: " + pr)
-                return None
-            return issue
-        left = [s for s in subs if s["state"] == "open"]
-        if not left:
-            if dry_run:
-                return None
-            self.relabel(number, remove=[self.cfg["ready_label"]])
-            self.comment(number, "Every sub-issue is closed, so the loop is done with this epic and took {} "
-                                 "off.".format(self.cfg["ready_label"]))
-            self.log("EPIC", "every sub-issue is closed; took {} off".format(self.cfg["ready_label"]), number)
+        step = next((s for s in subs if s["state"] == "open"), None) if subs else issue
+        if step is None:
+            if not dry_run:
+                label = self.cfg["ready_label"]
+                self.relabel(number, remove=[label])
+                self.comment(number, f"Every sub-issue is closed, so the loop is done with this epic and took {label} off.")
+                self.log("EPIC", f"every sub-issue is closed; took {label} off", number)
             return None
-        step = left[0]
-        who = step["assignees"]
+        # A PR may have opened even if removing the ready label failed.
+        target = step["number"]
         try:
-            pr, failed = self.code_host.open_pr("loop/issue-{}".format(step["number"])), False
+            pr, failed = self.code_host.open_pr(f"loop/issue-{target}"), False
         except adapters.AdapterError as err:
             self.once(number, "ERROR", str(err))
             pr, failed = None, True
+        if not subs:
+            if pr:
+                self.once(number, "WAIT", "pull request already open: " + pr)
+            return None if pr or failed else issue
         if has_marker(step, self.cfg, "blocked_label"):
-            why = "#{} is blocked".format(step["number"])
-        elif who and self.me not in who:
-            why = "#{} is assigned to someone else".format(step["number"])
+            why = f"#{target} is blocked"
+        elif step["assignees"] and self.me not in step["assignees"]:
+            why = f"#{target} is assigned to someone else"
         elif failed or pr:
-            why = "#{}'s pull request is open; it goes on once that merges".format(step["number"])
+            why = f"#{target}'s pull request is open; it goes on once that merges"
         else:
             return step
-        self.once(number, "WAIT", "epic #{} waits: {}".format(number, why))
+        self.once(number, "WAIT", f"epic #{number} waits: {why}")
         return None
 
     def worktrees(self):
@@ -1003,13 +988,11 @@ class Loop:
             (folder / "ticket.md").write_text("# #{}: {}\n\n{}\n".format(
                 number, issue["title"], issue["body"]), encoding="utf-8")
 
-        why = self.hooks("pre:issue", number) or self.hooks("pre:shape", number)
-        if why:
+        if why := (self.hooks("pre:issue", number) or self.hooks("pre:shape", number)):
             return self.block(number, why, fix=FIX_MACHINE)
         if self.halt(number, "before the plan"):
             return
-        why = self.branch_problem(number)
-        if why:
+        if why := self.branch_problem(number):
             return self.block(number, why, fix=FIX_MACHINE)
         self.log("SHAPE", "started", number, "debug")
         with self.during("shape", number):
@@ -1032,12 +1015,10 @@ class Loop:
             if self.halt(number, "before round {}".format(round_no)):
                 return
             self.mark(number, step="BUILD", round=round_no)
-            over = self.over_budget(number)
-            if over:
+            if over := self.over_budget(number):
                 return self.block(number, over, rounds=round_no - 1, fix=FIX_BUDGET)
 
-            why = self.hooks("pre:build", number)
-            if why:
+            if why := self.hooks("pre:build", number):
                 return self.block(number, why, rounds=round_no - 1, fix=FIX_MACHINE)
             if not self.checkout_head(tree, branch):
                 return self.block(number, changed_checkout, fix=FIX_MACHINE)
@@ -1061,8 +1042,7 @@ class Loop:
             if self.halt(number, "before round {}'s tests".format(round_no), tree):
                 return
             self.mark(number, step="VALIDATE")
-            why = self.hooks("pre:validate", number)
-            if why:
+            if why := self.hooks("pre:validate", number):
                 return self.block(number, why, rounds=round_no, fix=FIX_MACHINE)
 
             revision = self.checkout_head(tree, branch)
@@ -1082,8 +1062,7 @@ class Loop:
 
                 if self.halt(number, "before round {}'s review".format(round_no), tree):
                     return
-                over = self.over_budget(number)
-                if over:
+                if over := self.over_budget(number):
                     if self.checkout_head(tree, branch) != revision:
                         return self.block(number, changed_checkout, fix=FIX_MACHINE)
                     self.discard_edits(tree, number, "VALIDATE", "the tests")
@@ -1108,8 +1087,7 @@ class Loop:
                 self.lesson(number, round_no, problems, passed=False)
                 return self.block(number, why, rounds=round_no, fix=FIX_MACHINE)
 
-            why = self.hooks("post:validate", number)
-            if why:
+            if why := self.hooks("post:validate", number):
                 return self.block(number, why, rounds=round_no, fix=FIX_MACHINE)
             if tcode in (0, None) and verdict == "PASS":
                 return self.scale(issue, branch, round_no, problems, revision)
@@ -1153,8 +1131,7 @@ class Loop:
         if state != "open":
             return self.block(number, "the final check could not confirm the issue was open, so nothing was pushed",
                               rounds=rounds, fix=FIX_TRACKER)
-        why = self.hooks("pre:scale", number)
-        if why:
+        if why := self.hooks("pre:scale", number):
             return self.block(number, why, rounds=rounds, fix=FIX_MACHINE)
         if self.halt(number, "before its pull request"):  # asked for while pre:scale ran
             return
@@ -1391,8 +1368,7 @@ class Loop:
             with stop_on_signals():
                 if dry_run:
                     return self.preview(only)
-                why = self.hooks("pre:loop")
-                if why:
+                if why := self.hooks("pre:loop"):
                     self.log("STOPPED", why + ", so the loop didn't start")
                     return 1
                 outcome = "interrupted"

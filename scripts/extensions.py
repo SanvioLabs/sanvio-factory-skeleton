@@ -215,9 +215,14 @@ def digest(data):
     return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
 
 
+def inspect_files(files, tree):
+    """Read each installed path once. Missing files may need restoring, edited ones must be kept."""
+    present = {path: digest(data) for path in files if (data := tree.get(path)) is not None}
+    return present, {path for path in present if present[path] != files[path]}
+
+
 def adapted(files, tree):
-    """The paths of files whose bytes in tree no longer match the hash recorded when they were placed."""
-    return sorted(path for path, want in files.items() if tree.get(path) is not None and digest(tree.get(path)) != want)
+    return sorted(inspect_files(files, tree)[1])
 
 
 # -- the factory's files ---------------------------------------------------
@@ -303,6 +308,18 @@ def expand(entries, listing):
     return out
 
 
+def load_files(source, folder, name, mismatch="the extension there is {}, not {}"):
+    """Select the same files for add, update and try. Each reader enforces its own source rules."""
+    path = posixpath.join(folder, "extension.json")
+    raw = source.read(path)
+    extension = read_extension(raw.decode("utf-8"))
+    if extension["name"] != name:
+        raise Refused(mismatch.format(extension["name"], name))
+    extension["files"] = expand(extension["files"], source.entries)
+    paths = dict.fromkeys(item["from"] for item in extension["files"])
+    return extension, {p: raw if p == path else source.read(p) for p in paths}
+
+
 def pack_folders(extension):
     spec = extension.get("packs") or {}
     return tuple(folder for folder in (spec.get("into"),) + tuple(spec.get("follow", {}).values()) if folder)
@@ -318,7 +335,7 @@ def place(extension, files, tree, mine=()):
             raise Refused("two files go to {}".format(to))
         if item["from"] not in files:
             raise Refused("{} isn't in the source".format(item["from"]))
-        if tree.get(to) is not None and to not in mine:
+        if to not in mine and tree.get(to) is not None:
             raise Refused("{} is already in the factory and isn't the extension's, so it was left as it is".format(to))
         writes[to] = files[item["from"]]
     return writes
@@ -393,23 +410,12 @@ def plan_update(manifest, extension, source, files, tree):
         raise Refused("{} isn't on; add it first".format(name))
     check_update_requirements(manifest["extensions"], extension)
     old = entry["files"]
-    changed_by_person = set(adapted(old, tree))
+    present, kept = inspect_files(old, tree)
     wanted = place(extension, files, tree, mine=old)
-    writes, kept, recorded = {}, [], {}
-    for to, data in wanted.items():
-        if to in changed_by_person:
-            kept.append(to)
-            recorded[to] = old[to]
-        else:
-            recorded[to] = digest(data)
-            if old.get(to) != digest(data) or tree.get(to) is None:
-                writes[to] = data
-    deletes = []
-    for to in sorted(set(old) - set(wanted)):
-        if to in changed_by_person:
-            kept.append(to)
-        elif tree.get(to) is not None:
-            deletes.append(to)
+    # Keep the original hash of a local edit so the next update still recognizes it.
+    recorded = {to: old[to] if to in kept else digest(data) for to, data in wanted.items()}
+    writes = {to: data for to, data in wanted.items() if to not in kept and recorded[to] != present.get(to)}
+    deletes = sorted(present.keys() - wanted.keys() - kept)
     check_rows(extension, tree, writes)
     check_commands(extension.get("commands", {}), wanted, others_commands(manifest, name))
     rows_remove = {t: [r for r in rows if r not in extension["rows"].get(t, [])] for t, rows in entry["rows"].items()}
@@ -880,11 +886,7 @@ def add(root, name, repo=None, path=None, ref=None, pack=None, dry_run=False, al
     check_source(source, allow_file=allow_file)
     with tempfile.TemporaryDirectory(prefix="sanvio-source-") as tmp:
         fetched = Source(source, tmp, allow_file=allow_file)
-        extension = read_extension(fetched.read(posixpath.join(source["path"], "extension.json")).decode("utf-8"))
-        if extension["name"] != name:
-            raise Refused("the extension there is {}, not {}".format(extension["name"], name))
-        extension["files"] = expand(extension["files"], sorted(fetched.entries))
-        files = {item["from"]: fetched.read(item["from"]) for item in extension["files"]}
+        extension, files = load_files(fetched, source["path"], name)
         packs = []
         spec = extension.get("packs") or {}
         wanted = pack or spec.get("default")
@@ -926,11 +928,7 @@ def update(root, name, ref=None, dry_run=False, allow_file=None, out=print):
         fetched = Source(source, tmp, allow_file=allow_file)
         recorded, source["path"] = source.get("path", ""), folder_now(name, source, fetched.entries, root)
         moved_from = recorded if recorded != source["path"] else None
-        extension = read_extension(fetched.read(posixpath.join(source["path"], "extension.json")).decode("utf-8"))
-        if extension["name"] != name:
-            raise Refused("the extension there is {}, not {}".format(extension["name"], name))
-        extension["files"] = expand(extension["files"], sorted(fetched.entries))
-        files = {item["from"]: fetched.read(item["from"]) for item in extension["files"]}
+        extension, files = load_files(fetched, source["path"], name)
 
         def make(tree):
             return plan_update(manifest_at(tree), extension, source, files, tree)
