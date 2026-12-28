@@ -88,8 +88,9 @@ record REQ-009 describes is unchanged but for `at`, which says which hook sent i
 
 ## Evidence
 
-Checked 2026-12-25 against `staging` at `a9320fe`. Everything is built. Two checks
-in AC-001 are still open, so the status isn't `complete`.
+Checked 2026-12-25 against `staging` at `a9320fe`, and the headless run on 2026-12-27
+at `8746356`. Everything is built. One check in AC-001 is still open, so the status
+isn't `complete`.
 
 | ID | State | Evidence |
 |---|---|---|
@@ -102,7 +103,7 @@ in AC-001 are still open, so the status isn't `complete`.
 
 Still to do for AC-001:
 
-- [ ] A headless `LOOP_MODE=once` run of the built image against the sandbox repo, with a real `GH_TOKEN` and Anthropic key, ending with the loop's code.
+- [x] A headless `LOOP_MODE=once` run of the built image against the sandbox repo, with a real `GH_TOKEN` and Claude sign-in, ending with the loop's code. 2026-12-27, Docker Desktop on macOS (arm64), image built with `AZURE_CLI=no`: the firewall went on, the loop took one ticket, built it, passed its tests and review, opened a pull request and the container exited 0. The token was limited to that repo, and nothing shaped like a sign-in was in the output or in `.loop/`.
 - [ ] The built image started on Docker Desktop for Windows. On 2026-12-21 its scripts, firewall and tests passed there in another image, since that PC had no room to build this one (#35).
 
 REQ-002's `core.symlinks` note left the README in #35: the repo holds no links.
