@@ -11,6 +11,121 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-28 · Resumed sessions exclude time between visits
+
+Two five-minute visits with the same session ID now add up to ten
+minutes even when they are a day apart. Missing boundaries are marked
+incomplete. Without a start, the duration is unknown.
+
+Files: `scripts/sessions.py`, `tests/test_sessions.py`, `README.md`.
+
+**Do:** Run `./factory sessions show` to read existing logs with
+the new calculation. Use the info level to record starts and ends.
+
+## 2026-12-28 · Manual extension pull requests keep their review instructions
+
+After pushing to Azure Repos, or if GitHub PR creation fails, the command
+prints the branch, target, title and body, including hooks and setup steps.
+A GitHub failure still exits with an error.
+
+Files: `scripts/extensions.py`, `tests/test_extensions.py`.
+
+**Do:** Check for an existing pull request first. If needed, open one
+from the pushed branch with the printed title and body.
+
+## 2026-12-28 · GitHub can host pull requests with Issues off
+
+Setup checks for GitHub Issues only when GitHub is the tracker.
+With Azure Boards it still checks that GitHub targets the right repo.
+
+Files: `scripts/check_setup.py`, `tests/test_check_setup.py`.
+
+**Do:** If you use a separate tracker, run setup again. You can
+leave GitHub Issues off.
+
+## 2026-12-28 · A retained issue branch stops a fresh build before planning
+
+If cleanup removed the local branch but origin still has it, the loop
+blocks before spending another agent round. It also stops if the branch
+lookup fails. Existing local branches still resume as before.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`, `README.md`.
+
+**Do:** Review the remote commits. Restore the local branch at the
+reviewed tip before requeuing, or start fresh with another issue.
+
+## 2026-12-28 · Gateway recovery keeps the logged result together
+
+When a finish line survives a failed state write, retrying finish skips
+`post:invoke` and gives `post:request` the original outcome and fields.
+
+Files: `scripts/gateway.py`, `tests/test_gateway.py`.
+
+**Do:** Keep hooks safe to retry. If a failure happens before the log
+line is written, `post:invoke` can still run again.
+
+## 2026-12-28 · A recovered refusal leaves the request ID free
+
+When a refusal reaches the call log and the state write fails, finishing
+or expiring that run now leaves the same request ID available for retry.
+A completed retry still prevents duplicates.
+
+Files: `scripts/gateway.py`, `tests/test_gateway.py`.
+
+**Do:** Retry the refused request with the same ID after recovery.
+
+## 2026-12-28 · Extension pins follow the exact branch or tag
+
+An extension asking for `main` can no longer get `archive/main`.
+Annotated tags pin the commit they point to.
+
+Files: `scripts/extensions.py`, `tests/test_extensions.py`.
+
+**Do:** If a branch and a tag share a name, use the full name with
+`--ref`, such as `refs/heads/release` or `refs/tags/release`.
+
+## 2026-12-28 · Session logging preserves other commands
+
+Turning session logging on or off leaves commands for other projects and
+`sessions.py show` in place. Setup checks for the recorder itself.
+
+Files: `scripts/sessions.py`, `tests/test_sessions.py`.
+
+**Do:** If setup reports a missing recorder, run `./factory sessions on`
+in this clone. Restore any previously removed custom hooks from a backup.
+
+## 2026-12-28 · A work item on another tracker keeps its own number
+
+When the tracker and code host differ, the pull request names the tracker
+and item in the title and body. This prevents an Azure Boards item from
+closing a GitHub issue with the same number.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`, `README.md`,
+`docs/specs/001-skeleton/SPEC.md`.
+
+**Do:** For a separate tracker, close the item through that tracker.
+
+## 2026-12-28 · A budget stop cleans up test edits
+
+If the loop reaches the cost limit before review, it discards test edits
+so the next attempt cannot commit them. It leaves a changed checkout or
+revision alone for inspection.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** If the loop reports a changed checkout, save your edits and
+restore the issue checkout before retrying.
+
+## 2026-12-28 · Updates check the extension name
+
+An update stops if the source manifest names a different extension.
+The refusal tells you both names before any files are selected.
+
+Files: `scripts/extensions.py`, `tests/test_extensions.py`.
+
+**Do:** If the names differ, check the source folder and its
+`extension.json` before retrying.
+
 ## 2026-12-27 · The loop sees every merge, and counts stopped runs
 
 - The loop kept only its 20 newest issues. If a pull request was still open after 20

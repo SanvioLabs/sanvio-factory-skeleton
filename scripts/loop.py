@@ -481,11 +481,12 @@ def review_prompt(plan, diff, tests, code):
 UNTESTED = "Untested: test_command is empty, so no tests ran and only the reviewer checked this change."
 
 
-def pr_body(number, tested=True, where=".loop"):
-    """Closes the issue when the pull request merges into the default branch."""
-    return ("Closes #{n}.\n\n{untested}Opened by the loop. Plan, test output and review are in "
+def pr_body(number, tested=True, where=".loop", external=None):
+    """Only ask the code host to close a local issue."""
+    lead = external or "Closes #{}".format(number)
+    return ("{lead}.\n\n{untested}Opened by the loop. Plan, test output and review are in "
             "{where}/issue-{n}/ on the machine that ran it.\n").format(
-        n=number, where=where, untested="" if tested else "**" + UNTESTED + "**\n\n")
+        lead=lead, n=number, where=where, untested="" if tested else "**" + UNTESTED + "**\n\n")
 
 
 def pr_comment(url, rounds, tested=True):
@@ -896,6 +897,27 @@ class Loop:
             pass
         return None
 
+    def branch_problem(self, number):
+        """A fresh checkout from base cannot safely replace a remote issue branch."""
+        branch = "loop/issue-{}".format(number)
+        ref = "refs/heads/" + branch
+        code, _ = self.git("show-ref", "--verify", "--quiet", ref)
+        if code == 0:  # an existing local branch is resumed by worktree()
+            return None
+        if code != 1:
+            return "could not check the local branch " + branch + ", inspect it before retrying"
+        code, out = self.git("ls-remote", "--heads", "--exit-code", "origin", ref)
+        if code == 2:  # no matching remote ref
+            return None
+        tip = next((line.split("\t")[0] for line in out.splitlines() if line.endswith("\t" + ref)), None)
+        if code or not tip:
+            return "could not verify origin/" + branch + ", check origin and access before retrying"
+        closed = self.row(number).get("closed_head")
+        reason = "still exists"
+        if closed:
+            reason = "still points to the closed pull request" if tip == closed else "changed since the pull request closed"
+        return "origin/{} {}. Review its commits and restore the local branch or use a new issue".format(branch, reason)
+
     def worktree(self, number):
         path = self.worktrees() / "issue-{}".format(number)
         branch = "loop/issue-{}".format(number)
@@ -1000,6 +1022,9 @@ class Loop:
             return self.block(number, why, fix=FIX_MACHINE)
         if self.halt(number, "before the plan"):
             return
+        why = self.branch_problem(number)
+        if why:
+            return self.block(number, why, fix=FIX_MACHINE)
         self.log("SHAPE", "started", number, "debug")
         with self.during("shape", number):
             code, plan = self.agent("reader_agent", shape_prompt(issue), self.root)
@@ -1073,6 +1098,9 @@ class Loop:
                     return
                 over = self.over_budget(number)
                 if over:
+                    if self.checkout_head(tree, branch) != revision:
+                        return self.block(number, changed_checkout, fix=FIX_MACHINE)
+                    self.discard_edits(tree, number, "VALIDATE", "the tests")
                     return self.block(number, over, rounds=round_no, fix=FIX_BUDGET)
                 rcode, review = self.agent("reader_agent", review_prompt(plan, diff, tout or "(no output)", tcode), tree)
             if self.checkout_head(tree, branch) != revision:
@@ -1153,10 +1181,13 @@ class Loop:
             if code != 0:
                 return self.block(number, "push failed: " + out.strip()[:200], fix=FIX_MACHINE)
             self.git("branch", "--set-upstream-to=origin/" + branch, branch)
-            body = pr_body(number, self.tested(), self.where())
+            tracker = self.cfg.get("tracker", DEFAULTS["tracker"])
+            host = self.cfg.get("code_host", DEFAULTS["code_host"])
+            external = "{} item {}".format(tracker, number) if tracker != host else None
+            title = "{} ({})".format(issue["title"], external or "#{}".format(number))
+            body = pr_body(number, self.tested(), self.where(), external)
             try:
-                url, failed = self.code_host.create_pr(self.cfg["base"], branch, "{} (#{})".format(
-                    issue["title"], number), body, issue), None
+                url, failed = self.code_host.create_pr(self.cfg["base"], branch, title, body, issue), None
             except adapters.AdapterError as err:
                 url, failed = None, err
         if failed:
@@ -1231,6 +1262,8 @@ class Loop:
                     self.keep(number, "could not remove {}: {}".format(branch, out.strip()[:200]))
                     continue
             row["state"] = state
+            if state == "closed":
+                row["closed_head"] = head
             self.save_status()
             self.log("CLEANUP", "pull request {}, removed its checkout and {}".format(state, branch), number)
 

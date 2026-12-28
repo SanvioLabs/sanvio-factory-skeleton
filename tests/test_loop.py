@@ -1033,10 +1033,26 @@ if event["round"] == 1:
             with mock.patch.object(runner, "git", return_value=(0, url + "\n")):
                 self.assertEqual(runner.repo_name(), name)
 
+    def test_a_github_pull_request_for_an_external_item_doesnt_close_a_local_issue(self):
+        load = loop.adapters.load
+
+        def adapter(kind, name, run, cfg):
+            # Use the fixture's issues as the board, keeping the real GitHub code host.
+            return load(kind, "github" if kind == "tracker" else name, run, cfg)
+
+        self.cfg.update(tracker="azure-devops", test_command="")
+        with mock.patch.object(loop.adapters, "load", side_effect=adapter):
+            self.assertEqual(self.go(), 0)
+        text = (self.state / "gh-calls").read_text()
+        self.assertIn("--title Add the thing (azure-devops item 12) --body azure-devops item 12.", text)
+        self.assertNotIn("Closes #12", text)
+        self.assertIn(loop.UNTESTED, text)
+        self.assertIn(".loop/issue-12/", text)
+
     def test_a_pull_request_closes_the_issue_and_the_issue_hears_about_it(self):
         self.go()
         text = (self.state / "gh-calls").read_text()
-        self.assertIn("Closes #12.", text)
+        self.assertIn("--title Add the thing (#12) --body Closes #12.", text)
         self.assertNotIn("Refs #12", text)
         comments = self.comments()
         self.assertEqual(len(comments), 1)
@@ -1079,6 +1095,42 @@ if event["round"] == 1:
         (self.state / "pr-state").write_text("CLOSED " + tip)
         runner.tidy()
         self.assertEqual(runner.discover()["number"], 12)
+
+    def test_a_retained_remote_branch_blocks_a_fresh_retry_before_any_agent(self):
+        runner, tree, tip = self.opened()
+        (self.state / "pr-state").write_text("CLOSED " + tip)
+        runner.tidy()
+        self.assertFalse(tree.exists())
+        branch = "loop/issue-12"
+        origin = self.work.parent / "origin.git"
+        with mock.patch.object(loop.Loop, "agent") as agent:
+            self.go()
+            self.assertIn("still points to the closed pull request", self.status()["issues"][0]["note"])
+            self.assertEqual(git(origin, "rev-parse", branch).stdout.strip(), tip)
+            git(self.work, "checkout", "-qb", "other", tip)
+            git(self.work, "commit", "--allow-empty", "-qm", "new work")
+            newer = git(self.work, "rev-parse", "HEAD").stdout.strip()
+            git(self.work, "push", "origin", "HEAD:refs/heads/" + branch)
+            git(self.work, "checkout", "-q", "main")
+            self.go()
+            self.assertIn("changed since", self.status()["issues"][0]["note"])
+            self.assertEqual(git(origin, "rev-parse", branch).stdout.strip(), newer)
+            agent.assert_not_called()
+        git(origin, "branch", "-D", branch)
+        self.go()
+        self.assertEqual(self.status()["issues"][0]["state"], "pr")
+
+    def test_an_unreadable_remote_branch_stops_before_the_plan(self):
+        runner = loop.Loop(self.work, self.cfg)
+        git_call = runner.git
+
+        def lookup(*args, **kwargs):
+            return (128, "offline") if args[0] == "ls-remote" else git_call(*args, **kwargs)
+
+        with mock.patch.object(runner, "git", side_effect=lookup), mock.patch.object(runner, "agent") as agent:
+            runner.process(runner.discover())
+            agent.assert_not_called()
+        self.assertIn("could not verify origin/loop/issue-12", runner.row(12)["note"])
 
     def test_a_comment_that_fails_is_logged_and_the_pull_request_stands(self):
         (self.state / "comment-fails").write_text("")
@@ -1692,6 +1744,39 @@ if event["round"] == 1:
         self.assertIn("To try again, raise max_issue_cost_usd in loop.json, or split the issue so one run "
                       "spends less, then take loop-blocked off and put loop-ready back.", comment)
         self.assertNotIn("Done means", comment)
+
+    def run_over_budget(self, code):
+        (self.state / "cost").write_text("0.60")
+        script = self.state / "report.py"
+        script.write_text("from pathlib import Path\nimport subprocess\n" + code)
+        self.cfg.update(max_issue_cost_usd=1, test_command='"{}" "{}"'.format(sys.executable, script))
+        self.go()
+        self.assertEqual(self.status()["issues"][0]["state"], "blocked")
+        return Path(self.cfg["worktree_dir"]) / "issue-12"
+
+    def test_a_budget_block_never_sends_test_output_to_the_next_build(self):
+        tree = self.run_over_budget("Path('README.md').write_text('changed')\n"
+                                    "Path('staged.txt').touch()\n"
+                                    "subprocess.run(['git', 'add', 'staged.txt'], check=True)\n"
+                                    "Path('report.txt').touch()\n")
+        self.assertIn("spent $1.20", self.status()["issues"][0]["note"])
+        self.assertTrue(any("the tests edited files" in line for line in self.lines()))
+        self.assertFalse(git(tree, "status", "--porcelain").stdout.strip())
+        self.cfg.update(max_issue_cost_usd=5, test_command=exists_command("feature.txt"))
+        self.go()
+        self.assertEqual(self.status()["issues"][0]["state"], "pr")
+        origin = self.work.parent / "origin.git"
+        branch = "loop/issue-12"
+        self.assertEqual(git(origin, "ls-tree", "--name-only", branch).stdout.splitlines(),
+                         ["README.md", "feature.txt"])
+        self.assertEqual(git(origin, "show", branch + ":README.md").stdout, "hi")
+
+    def test_a_budget_block_leaves_a_changed_revision_for_inspection(self):
+        tree = self.run_over_budget("subprocess.run(['git', 'commit', '--allow-empty', '-m', 'newer'], check=True)\n"
+                                    "Path('report.txt').touch()\n")
+        self.assertIn("checkout changed", self.status()["issues"][0]["note"])
+        self.assertEqual(git(tree, "log", "-1", "--format=%s").stdout.strip(), "newer")
+        self.assertTrue((tree / "report.txt").exists())
 
     def test_each_kind_of_block_says_what_to_fix_before_trying_again(self):
         ticket = loop.block_comment(4, "still failing after 5 rounds", 5, CFG)

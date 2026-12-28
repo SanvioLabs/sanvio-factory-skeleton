@@ -231,7 +231,7 @@ One issue is one turn of five steps:
 | Shape | A fresh agent writes the smallest plan that would count as done |
 | Build | A fresh agent makes the change in a git worktree in `~/.sanvio-loop/`, outside this clone |
 | Validate | The loop runs your tests itself, then a fresh agent reads the plan, the diff and the test output and ends with `VERDICT: PASS` or `VERDICT: FIX` |
-| Scale | On a pass, it opens a pull request that closes the issue. What went wrong goes to `.loop/lessons.md`, where the `learn` skill turns a repeated mistake into a rule |
+| Scale | On a pass, it opens a pull request. With GitHub Issues and GitHub, merging into the default branch closes the issue. What went wrong goes to `.loop/lessons.md`, where the `learn` skill turns a repeated mistake into a rule |
 
 A round passes only when the configured tests pass **and** the reviewer
 exits 0 with PASS. Failed tests, FIX or a missing verdict after a successful
@@ -261,6 +261,12 @@ issue whose pull request was merged or closed, so `~/.sanvio-loop/` doesn't
 fill up. It keeps one with changes nobody committed, or with commits its pull
 request doesn't have, since those may be yours, and logs a `KEPT` line saying
 why.
+
+Before spending an agent round on a fresh branch, the loop checks origin.
+If origin still has the issue branch, review its commits first. To resume
+that work, restore the local branch from the reviewed tip and requeue the
+issue. To start separately, use another issue number. The loop never
+force-pushes over the retained branch.
 
 ### Stopping it
 
@@ -365,7 +371,13 @@ you talk to the agent yourself, turn it on once in each clone:
 ./factory sessions off
 ```
 
-They go to `.loop/sessions.log`, at the same `log_level`, with the start of the
+`sessions show` adds up the intervals from each start to its end,
+excluding gaps between sessions with the same ID. When an end is
+missing, the interval counts only to the last event observed before the
+next start. If log filtering removes all starts, the duration is unknown.
+Use your provider's records for billing.
+
+Session events go to `.loop/sessions.log`, at the same `log_level`, with the start of the
 session's id in place of an issue:
 
 ```
@@ -451,7 +463,11 @@ comments) and a code host for pull requests, both through
 them, `"github"` by default, so nothing changes on GitHub. Another name loads
 `scripts/adapters/repo/<name>.py`, which an extension places, such as
 `azure-devops` for Azure Boards and Azure Repos; the two can differ, so Azure
-Boards can drive code on GitHub. A tracker with custom fields can add the ones
+Boards can drive code on GitHub. When the adapters differ, the pull request
+names the tracker and item (for example, `azure-devops item 12`). It leaves
+closing the item to your tracker workflow.
+
+A tracker with custom fields can add the ones
 you choose to the ticket the agents read, read-only, under their own heading:
 `"fields": ["Custom.AcceptanceNotes"]`. GitHub issues have none, so `fields`
 is refused there.

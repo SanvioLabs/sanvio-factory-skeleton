@@ -353,6 +353,25 @@ class HalfLine(Gate):
             self.said(gateway.finish, self.invoke())
             self.assertEqual(self.aside.exists(), there)
 
+    def test_recovering_a_finish_uses_the_logged_fields_and_doesnt_repeat_post_invoke(self):
+        for original in ({"gate": "pass"}, {}):
+            with self.subTest(original=original):
+                run = self.invoke()
+                seen = []
+
+                def hook(entry, point, outcome=None, fields=None):
+                    self.assertFalse((self.calls / "report.lock").exists())
+                    seen.append((point, outcome, fields))
+
+                with mock.patch.object(gateway, "run_hooks", hook):
+                    with mock.patch.object(gateway, "write_state", side_effect=OSError("disk")), \
+                            self.assertRaises(gateway.Failed):
+                        gateway.finish(run, fields=original)
+                    self.said(gateway.finish, run, "failed", fields={"gate": "fail"})
+                self.assertEqual(seen, [("post:invoke", None, original), ("post:request", "done", original)])
+                self.assertEqual([(line["outcome"], line["fields"]) for line in self.log() if line["run"] == run],
+                                 [("done", original)])
+
     def test_a_finish_that_fails_partway_leaves_one_line_and_the_next_one_closes_the_run(self):
         for step in ("prune", "write_state"):
             with self.subTest(step=step):
@@ -376,7 +395,8 @@ class HalfLine(Gate):
     def test_a_blocked_step_whose_state_write_fails_leaves_one_line(self):
         for close in ("finish", "sweep"):
             with self.subTest(close=close):
-                run = self.invoke(steps=["draft"])
+                request = "retry-" + close
+                run = self.invoke("schedule", request=request, steps=["draft"])
                 with mock.patch.object(gateway, "run_hooks", return_value="blocked"), \
                         mock.patch.object(gateway, "write_state", side_effect=OSError("disk")), \
                         self.assertRaises((gateway.Failed, gateway.Refused, OSError)):
@@ -386,8 +406,13 @@ class HalfLine(Gate):
                     self.said(gateway.finish, run, "failed")
                 else:
                     self.later(minutes=31)
-                    gateway.finish(self.invoke())
+                retry = self.invoke("schedule", request=request)
+                self.assertEqual(list(self.state()["open"]), [retry])
+                self.assertNotIn(request, self.state()["done"])
                 self.assertEqual([line["outcome"] for line in self.log() if line["run"] == run], ["refused"])
+                gateway.finish(retry)
+                with self.assertRaisesRegex(gateway.Refused, "duplicate"):
+                    self.invoke("schedule", request=request)
 
     def test_a_blocked_step_tried_again_after_its_state_write_failed_leaves_one_line(self):
         run = self.invoke(steps=["draft"])

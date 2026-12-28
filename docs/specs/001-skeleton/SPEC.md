@@ -110,7 +110,7 @@ are restated here so this spec stands alone.
 | REQ-013 | Optional | Where `--dry-run`, `--once` or `--issue N` is given, the loop shall only name the issue it would take, take one issue, or take only that issue. |
 | REQ-014 | Ubiquitous | The loop shall read its settings from `loop.json` at the repo root, each key defaulting when absent. |
 | REQ-015 | Unwanted | If the issue is no longer open when a round passes, then the loop shall not push or open a pull request, and shall log that it skipped. |
-| REQ-016 | Event-Driven | When the loop opens a pull request, its body shall say `Closes #N`, and the loop shall comment the link and the round count on the issue. When it blocks an issue, it shall comment the reason and how to put it back. |
+| REQ-016 | Event-Driven | When the loop opens a pull request, its body shall say `Closes #N` for a local issue or name the tracker and item when the tracker and code host differ, and the loop shall comment the link and the round count on the issue. When it blocks an issue, it shall comment the reason and how to put it back. |
 
 ### Added to core
 

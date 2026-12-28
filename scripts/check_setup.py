@@ -327,9 +327,12 @@ def check_repo(root, run=None, cfg=None):
         return ("WARN", "repo: couldn't ask gh which repo it works on, so it isn't known whether that's "
                         "{}".format(origin), "gh repo set-default " + origin)
     if found["nameWithOwner"].lower() != origin.lower():
-        return ("FAIL", "repo: gh works on {}, not {} (origin), so the loop would take that repo's issues and "
-                        "open its pull requests there".format(found["nameWithOwner"], origin),
+        return ("FAIL", "repo: gh works on {}, not {} (origin), so the loop would open its pull requests "
+                        "on the wrong repo".format(found["nameWithOwner"], origin),
                 "gh repo set-default " + origin)
+    tracker = (cfg or {}).get("tracker", "github")
+    if tracker != "github":
+        return ("PASS", "repo: gh works on {} for pull requests, with {} as the tracker".format(origin, tracker), None)
     if found.get("hasIssuesEnabled") is False:
         return ("FAIL", "repo: issues are off on {} (a fork starts with them off), so the loop has nothing to "
                         "take".format(origin), "gh repo edit {} --enable-issues".format(origin))

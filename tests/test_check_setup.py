@@ -259,6 +259,20 @@ class RepoTest(unittest.TestCase):
         status, _, fix = check_setup.check_repo(self.root, self.gh("you/my-factory", issues=False))
         self.assertEqual((status, fix), ("FAIL", "gh repo edit you/my-factory --enable-issues"))
 
+    def test_a_github_host_with_an_external_tracker_doesnt_require_issues(self):
+        cfg = {"code_host": "github", "tracker": "azure-devops"}
+        for enabled in (False, True):
+            run = self.gh("you/my-factory", issues=enabled)
+            status, line, fix = check_setup.check_repo(self.root, run, cfg)
+            self.assertEqual((status, fix), ("PASS", None))
+            self.assertIn("azure-devops", line)
+            self.assertNotIn("with issues on", line)
+            wrong = self.gh("other/repo", issues=enabled)
+            status, _, fix = check_setup.check_repo(self.root, wrong, cfg)
+            self.assertEqual((status, fix), ("FAIL", "gh repo set-default you/my-factory"))
+        disabled = self.gh("you/my-factory", issues=False)
+        self.assertEqual(check_setup.check_repo(self.root, disabled, {"tracker": "github"})[0], "FAIL")
+
     def test_the_name_is_compared_without_case_and_an_ssh_origin_counts(self):
         subprocess.run(["git", "-C", str(self.root), "remote", "set-url", "origin",
                         "git@github.com:You/My-Factory.git"], check=True)

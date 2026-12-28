@@ -62,6 +62,10 @@ class Refused(Exception):
     """Why a command changed nothing, in words for the person who ran it."""
 
 
+class PullRequestFailed(Refused):
+    """The branch was pushed, but opening the pull request failed."""
+
+
 # -- the manifest ---------------------------------------------------------
 
 def write_manifest(manifest):
@@ -471,11 +475,23 @@ def resolve(repo, ref, allow_file=None):
     check_source({"repo": repo, "commit": "0" * 40}, allow_file=allow_file)
     if COMMIT.match(ref or ""):
         return ref
-    code, out = git("ls-remote", "--", repo, ref or "HEAD")
-    shas = [line.split()[0] for line in out.splitlines() if line.strip()] if code == 0 else []
-    if not shas or not COMMIT.match(shas[0]):
-        raise Refused("couldn't find {} in {}: {}".format(ref or "HEAD", repo, out.strip()[:200]))
-    return shas[0]
+    ref = ref or "HEAD"
+    names = [ref] if ref == "HEAD" or ref.startswith("refs/") else ["refs/heads/" + ref, "refs/tags/" + ref]
+    # ls-remote also matches suffixes. Take only an exact name and its peeled target.
+    code, out = git("ls-remote", "--", repo, *names, *(name + "^{}" for name in names))
+    found = {}
+    if code == 0:
+        for line in out.splitlines():
+            sha, tab, name = line.partition("\t")
+            if tab:
+                found[name] = sha
+    matches = [name for name in names if name in found]
+    if len(matches) > 1:
+        raise Refused("{} names both a branch and a tag: use {} or {}".format(ref, *matches))
+    pin = found.get(matches[0] + "^{}", found[matches[0]]) if matches else None
+    if not pin or not COMMIT.match(pin):
+        raise Refused("couldn't find {} in {}: {}".format(ref, repo, out.strip()[:200]))
+    return pin
 
 
 def default_branch(repo, allow_file=None):
@@ -715,6 +731,14 @@ def branch_tip(root, branch):
     return tip
 
 
+def manual_pr(out, branch, base, title, body):
+    """Leave the same review instructions a person would get from the automatic pull request."""
+    out("Pushed {} to origin. Check for an existing pull request before opening one into {}.".format(branch, base))
+    out("Title: " + title)
+    out("Body:")
+    out(body)
+
+
 def land(root, op, name, make_plan, describe, dry_run=False, out=print):
     """Plan in a detached checkout of origin/<base>. Only publication needs a named branch, on origin."""
     base = base_branch(root)
@@ -751,15 +775,22 @@ def land(root, op, name, make_plan, describe, dry_run=False, out=print):
                     raise Refused("git {} failed: {}".format(args[0], said.strip()[:300]))
             azure = azure_repo(root)
             if azure:  # git can push there, but only a person or the loop's adapter can open a pull request
-                out("pushed {}. Open its pull request here:".format(branch))
+                manual_pr(out, branch, base, title, body)
+                out("Open the pull request here:")
                 out("{}/pullrequestcreate?sourceRef={}&targetRef={}".format(azure, quote(branch, safe=""),
                                                                             quote(base, safe="")))
                 return plan
-            done = subprocess.run(GH + ["pr", "create", "--base", base, "--head", branch, "--title", title,
-                                        "--body", body], cwd=str(where), capture_output=True)
+            try:
+                done = subprocess.run(GH + ["pr", "create", "--base", base, "--head", branch, "--title", title,
+                                            "--body", body], cwd=str(where), capture_output=True)
+            except OSError as err:
+                manual_pr(out, branch, base, title, body)
+                raise PullRequestFailed("{} is pushed, but gh could not start: {}".format(branch, err)) from err
             said = (done.stdout + done.stderr).decode("utf-8", "replace").strip()
             if done.returncode != 0:
-                raise Refused("{} is pushed, but the pull request couldn't be opened: {}".format(branch, said[:300]))
+                manual_pr(out, branch, base, title, body)
+                raise PullRequestFailed("{} is pushed, but gh could not confirm a pull request: {}".format(
+                    branch, said[:300]))
             out(said.splitlines()[-1] if said else branch)
             return plan
         finally:
@@ -896,6 +927,8 @@ def update(root, name, ref=None, dry_run=False, allow_file=None, out=print):
         recorded, source["path"] = source.get("path", ""), folder_now(name, source, fetched.entries, root)
         moved_from = recorded if recorded != source["path"] else None
         extension = read_extension(fetched.read(posixpath.join(source["path"], "extension.json")).decode("utf-8"))
+        if extension["name"] != name:
+            raise Refused("the extension there is {}, not {}".format(extension["name"], name))
         extension["files"] = expand(extension["files"], sorted(fetched.entries))
         files = {item["from"]: fetched.read(item["from"]) for item in extension["files"]}
 
@@ -963,6 +996,9 @@ def main(argv=None, root=ROOT):
             remove(root, args.name, args.drop_adapted, args.dry_run)
         else:
             print("\n".join(listing(root)))
+    except PullRequestFailed as why:
+        print("ERROR: {}".format(why), file=sys.stderr)
+        return 1
     except Refused as why:
         print("REFUSED: {}. Nothing was changed.".format(why), file=sys.stderr)
         return 1

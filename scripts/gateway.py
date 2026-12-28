@@ -218,12 +218,12 @@ def read_lines(job):
 
 
 def logged(entry):
-    """The outcome the call log already has for this request's run, or None. A duplicate refused in the clock tick the
+    """The line the call log already has for this request's run, or None. A duplicate refused in the clock tick the
     run opened in has the same run and request, and isn't the run's own line."""
     for _, line in read_lines(entry["job"])[0]:
         ours = (line.get("run"), line.get("request")) == (entry["run"], entry["request"])
         if ours and line.get("outcome") in OUTCOMES and line.get("step") != "dedupe":
-            return line["outcome"]
+            return line
     return None
 
 
@@ -262,15 +262,17 @@ def record(entry, outcome, now, step=None, fields=None):
 
 
 def close(state, entry, outcome, now, step=None, fields=None):
-    """Take the request off the open ones, and return its outcome: the one in the call log where an earlier close got
-    that far and no further, so a request never has two lines."""
+    """Take the request off the open ones, and return the outcome and fields together from the first complete line.
+    A previous close may have written that line before failing to save the state."""
     earlier = logged(entry)
     if earlier is None:
         record(entry, outcome, now, step, fields)
-    outcome = earlier or outcome
+    else:
+        outcome, fields = earlier["outcome"], earlier.get("fields", {})
     state["open"].pop(entry["run"], None)
-    state["done"][entry["request"]] = {"run": entry["run"], "closed": now.isoformat(), "outcome": outcome}
-    return outcome
+    if outcome != "refused":  # a recovered refusal leaves its request id free, just like refuse()
+        state["done"][entry["request"]] = {"run": entry["run"], "closed": now.isoformat(), "outcome": outcome}
+    return outcome, fields
 
 
 def holder(state, request):
@@ -474,7 +476,10 @@ def check_hook_result(entry, step, why):
 def open_entry(run):
     job = job_of(run)
     with locked(job):
-        state = read_state(job)
+        return find_open(read_state(job), run)
+
+
+def find_open(state, run):
     entry = state["open"].get(run)
     if entry is None:
         for done in state["done"].values():
@@ -516,16 +521,21 @@ def finish(run, outcome="done", fields=None):
     post:request hooks after. Refused when the run isn't open."""
     if outcome not in ("done", "failed"):
         raise Refused("a run finishes done or failed, not {!r}".format(outcome))
-    entry = open_entry(run)
-    run_hooks(entry, "post:invoke", fields=fields)
-    job, now = entry["job"], clock()
+    job = job_of(run)
+    with locked(job):
+        entry = find_open(read_state(job), run)
+        try:
+            recorded = logged(entry) is not None
+        except OSError:
+            raise Failed("the gateway failed at finish for {}".format(run))
+    if not recorded:  # the log line follows post:invoke, even if the state write then fails
+        run_hooks(entry, "post:invoke", fields=fields)
+    now, asked = clock(), outcome
     with locked(job):
         state = read_state(job)
-        entry = state["open"].get(run)
-        if entry is None:
-            raise Refused("{} was closed while its post:invoke hooks ran".format(run))
+        require_open(state, entry, "post:invoke")
         try:
-            asked, outcome = outcome, close(state, entry, outcome, now, fields=fields)
+            outcome, fields = close(state, entry, outcome, now, fields=fields)
             prune(job, state, now)
             write_state(job, state)
         except Exception:
