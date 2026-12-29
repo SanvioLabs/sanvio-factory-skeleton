@@ -17,6 +17,9 @@ Files: `scripts/loop.py`, `tests/test_loop.py`, `tests/test_extensions.py`,
 `extensions/known.json`, `README.md`.
 
 **Do:** nothing.
+The few changes people would take a release for also say, in one plain sentence,
+what they get: **In short:**, on a line of its own above *Files*. The docs site's
+*Coming next* page puts those first.
 
 ## 2026-12-24 · A check can send work back to the builder
 
@@ -61,9 +64,20 @@ Files: `scripts/extension_hooks.py`, `scripts/extensions.py`, `scripts/hooks.py`
 `docs/specs/012-extension-hooks/SPEC.md`.
 
 **Do:** nothing. Hooks you already have go on working.
-The few changes people would take a release for also say, in one plain sentence,
-what they get: **In short:**, on a line of its own above *Files*. The docs site's
-*Coming next* page puts those first.
+
+## 2026-12-29 · Keep a choice that worked
+
+Say "do it this way next time" and the `learn` skill drafts a rule from what
+worked, as it does from a mistake, and writes it once you say yes. Before
+`loop-control` labels an issue, it now checks the issue against the rules you've
+already written, and tells you if the issue is on the loop already.
+
+From Ori.
+
+Files: `skills/learn/SKILL.md`, `skills/loop-control/SKILL.md`,
+`skills/README.md`, `AGENTS.md`, `steering/operating.md`.
+
+**Do:** nothing.
 
 ## 2026-12-28 · Checking for a running loop has a file of its own
 
