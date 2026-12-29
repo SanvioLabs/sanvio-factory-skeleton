@@ -7,6 +7,10 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+The few changes people would take a release for also say, in one plain sentence,
+what they get: **In short:**, on a line of its own above *Files*. The docs site's
+*Coming next* page puts those first.
+
 ## 2026-12-24 · Say how much an extension may do without you
 
 `./factory mode <extension> <mode>` sets one of five: `report`, `strict`, `ask`,
@@ -21,9 +25,6 @@ Files: `scripts/modes.py`, `scripts/extensions.py`, `scripts/extension_hooks.py`
 `docs/specs/013-extension-modes/SPEC.md`.
 
 **Do:** nothing.
-The few changes people would take a release for also say, in one plain sentence,
-what they get: **In short:**, on a line of its own above *Files*. The docs site's
-*Coming next* page puts those first.
 
 ## 2026-12-24 · Turn an extension's hooks on with one command
 
