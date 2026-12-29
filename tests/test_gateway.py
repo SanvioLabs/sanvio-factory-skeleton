@@ -1,4 +1,6 @@
 """scripts/gateway.py: one way in and one way out for a caller's jobs (SPEC-007)."""
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -14,6 +16,18 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import gateway  # noqa: E402 (after the sys.path line above)
 
 T0 = datetime(2026, 12, 21, 9, 0, 0)
+
+
+@contextlib.contextmanager
+def warnings_from_call():
+    """Keep the diagnostic visible if the call fails before the test can check it."""
+    err = io.StringIO()
+    try:
+        with contextlib.redirect_stderr(err):
+            yield err
+    except BaseException:
+        print(err.getvalue(), end="", file=sys.stderr)
+        raise
 
 
 class Gate(unittest.TestCase):
@@ -164,6 +178,45 @@ class OneRunAtATime(Gate):
         self.invoke()
         self.assertEqual(self.log()[0]["outcome"], "abandoned")
 
+    def expire_during(self, step, result=None):
+        def hook(entry, point, **kwargs):
+            if entry["request"] == "first" and point == step:
+                self.assertFalse((self.calls / "report.lock").exists())
+                self.later(seconds=61)
+                self.second = self.invoke("schedule", request="second")
+                if isinstance(result, Exception):
+                    raise result
+                return result
+
+        if step != "pre:invoke":
+            first = self.invoke("schedule", request="first", timeout=60, steps=("draft",))
+        with mock.patch.object(gateway, "run_hooks", hook):
+            if step == "pre:invoke":
+                with self.assertRaisesRegex(gateway.Refused, "closed.*pre:invoke"):
+                    self.invoke("schedule", request="first", timeout=60)
+            else:
+                with self.assertRaisesRegex(gateway.Refused, first + ".*closed.*" + step):
+                    gateway.at(first, step)
+        self.assertEqual(list(self.state()["open"]), [self.second])
+        gateway.finish(self.second)
+        self.assertEqual([(line["request"], line["outcome"]) for line in self.log()],
+                         [("first", "abandoned"), ("second", "done")])
+
+    def test_a_late_pre_step_hook_cannot_start_a_step_of_an_abandoned_run(self):
+        self.expire_during("pre:draft")
+
+    def test_a_late_post_step_hook_cannot_continue_an_abandoned_run(self):
+        self.expire_during("post:draft")
+
+    def test_a_late_hook_success_cannot_start_an_abandoned_run(self):
+        self.expire_during("pre:invoke", None)
+
+    def test_a_late_hook_block_cannot_refuse_an_abandoned_run_again(self):
+        self.expire_during("pre:invoke", "hook refused")
+
+    def test_a_late_hook_error_cannot_fail_an_abandoned_run_again(self):
+        self.expire_during("pre:invoke", ValueError("bad hook"))
+
 
 class Policy(Gate):
     def test_the_callers_refusal_is_refused_and_recorded(self):
@@ -214,11 +267,211 @@ class Keeping(Gate):
         self.finished_long_ago()
         self.assertIn("old", self.state()["done"])
 
+    def test_a_keep_days_that_makes_no_sense_is_the_default(self):
+        for value in ("0", "-5", "soon", " "):
+            os.environ["SANVIO_KEEP_DAYS"] = value
+            self.assertEqual(gateway.keep_days(), gateway.KEEP_DAYS, value)
+
+    def test_a_very_long_keep_days_keeps_everything(self):
+        os.environ["SANVIO_KEEP_DAYS"] = "9999999999"
+        self.finished_long_ago()
+        self.assertIn("old", self.state()["done"])
+
     def test_nothing_is_pruned_under_a_hold(self):
         os.environ["SANVIO_HOLD"] = "on"
         self.finished_long_ago()
         self.assertIn("old", self.state()["done"])
         self.assertEqual(len(self.log()), 2)
+
+
+class HalfLine(Gate):
+    """A power cut can leave half a line at the end of a job's call log (#145)."""
+    HALF = b'{"asked_by": "pat", "calle'
+
+    def setUp(self):
+        super().setUp()
+        gateway.finish(self.invoke())
+        self.path = self.calls / "report.jsonl"
+        self.aside = self.calls / "report.jsonl.bad"
+
+    def invoke(self, *args, **kwargs):
+        self.later(seconds=1)  # a run's id is the time it opened
+        return super().invoke(*args, **kwargs)
+
+    def said(self, call, *args, **kwargs):
+        """(what the call returned, its lines on stderr)."""
+        with warnings_from_call() as err:
+            found = call(*args, **kwargs)
+        return found, err.getvalue().splitlines()
+
+    def test_the_job_still_runs_and_the_half_line_is_moved_aside_with_one_warning(self):
+        with open(self.path, "ab") as out:
+            out.write(self.HALF)
+        run, said = self.said(self.invoke)
+        self.assertEqual(len(said), 1, said)
+        self.assertTrue(said[0].startswith("WARN "), said)
+        self.assertIn("report.jsonl.bad", said[0])
+        self.assertNotIn("asked_by", said[0])
+        self.assertEqual(self.said(gateway.finish, run), (None, []))
+        self.assertEqual([line["outcome"] for line in self.log()], ["done", "done"])
+        self.assertEqual(self.aside.read_bytes(), self.HALF + b"\n")
+
+    def test_a_run_that_was_open_when_it_happened_finishes(self):
+        run = self.invoke()
+        with open(self.path, "ab") as out:
+            out.write(self.HALF)
+        _, said = self.said(gateway.finish, run)
+        self.assertEqual(len(said), 1, said)
+        self.assertEqual([line["run"] for line in self.log()][1:], [run])
+        self.assertEqual(self.state()["open"], {})
+
+    def test_other_lines_that_arent_one_of_its_own_are_moved_aside_too(self):
+        good = self.path.read_bytes()
+        bad = [b"\x00\x00\x00", b"[1]", b'{"run": "x"}', b'{"time": 5}', b"\xff\xfe", b"[" * 100_000]
+        self.path.write_bytes(b"\n".join(bad) + b"\n\n" + good)
+        _, said = self.said(self.invoke)
+        self.assertEqual(len(said), 1, said)
+        self.assertEqual(self.path.read_bytes(), good)
+        self.assertEqual(self.aside.read_bytes(), b"\n".join(bad) + b"\n")
+
+    def test_under_a_hold_nothing_moves_and_the_next_line_starts_on_its_own(self):
+        os.environ["SANVIO_HOLD"] = "on"
+        with open(self.path, "ab") as out:
+            out.write(self.HALF)
+        before = self.path.read_bytes()
+        run, said = self.said(self.invoke)
+        self.assertEqual((self.said(gateway.finish, run), said), ((None, []), []))
+        after = self.path.read_bytes()
+        self.assertTrue(after.startswith(before + b"\n"))
+        self.assertEqual(json.loads(after.splitlines()[-1].decode())["run"], run)
+        self.assertFalse(self.aside.exists())
+
+    def test_what_was_moved_aside_goes_after_the_keep_days(self):
+        self.aside.write_bytes(b"old\n")
+        for days, there in ((89, True), (91, False)):
+            when = (self.now - timedelta(days=days)).timestamp()
+            os.utime(self.aside, (when, when))
+            self.said(gateway.finish, self.invoke())
+            self.assertEqual(self.aside.exists(), there)
+
+    def test_recovering_a_finish_uses_the_logged_fields_and_doesnt_repeat_post_invoke(self):
+        for original in ({"gate": "pass"}, {}):
+            with self.subTest(original=original):
+                run = self.invoke()
+                seen = []
+
+                def hook(entry, point, outcome=None, fields=None):
+                    self.assertFalse((self.calls / "report.lock").exists())
+                    seen.append((point, outcome, fields))
+
+                with mock.patch.object(gateway, "run_hooks", hook):
+                    with mock.patch.object(gateway, "write_state", side_effect=OSError("disk")), \
+                            self.assertRaises(gateway.Failed):
+                        gateway.finish(run, fields=original)
+                    self.said(gateway.finish, run, "failed", fields={"gate": "fail"})
+                self.assertEqual(seen, [("post:invoke", None, original), ("post:request", "done", original)])
+                self.assertEqual([(line["outcome"], line["fields"]) for line in self.log() if line["run"] == run],
+                                 [("done", original)])
+
+    def test_a_finish_that_fails_partway_leaves_one_line_and_the_next_one_closes_the_run(self):
+        for step in ("prune", "write_state"):
+            with self.subTest(step=step):
+                run = self.invoke()
+                with mock.patch.object(gateway, step, side_effect=OSError("disk")), self.assertRaises(gateway.Failed):
+                    gateway.finish(run)
+                self.assertEqual(list(self.state()["open"]), [run])
+                _, said = self.said(gateway.finish, run, "failed")
+                self.assertEqual(said, ["WARN {} was already logged as done, so it stays done".format(run)])
+                self.assertEqual([line["outcome"] for line in self.log() if line["run"] == run], ["done"])
+                self.assertEqual(self.state()["open"], {})
+                self.assertIn({"run": run, "closed": self.now.isoformat(), "outcome": "done"},
+                              list(self.state()["done"].values()))
+
+    def test_a_retry_naming_another_outcome_says_which_one_the_log_has(self):
+        run = self.invoke()
+        with mock.patch.object(gateway, "write_state", side_effect=OSError("disk")), self.assertRaises(gateway.Failed):
+            gateway.finish(run)
+        _, said = self.said(gateway.finish, run, "failed")
+        self.assertEqual(said, ["WARN {} was already logged as done, so it stays done".format(run)])
+
+    def test_a_blocked_step_whose_state_write_fails_leaves_one_line(self):
+        for close in ("finish", "sweep"):
+            with self.subTest(close=close):
+                request = "retry-" + close
+                run = self.invoke("schedule", request=request, steps=["draft"])
+                with mock.patch.object(gateway, "run_hooks", return_value="blocked"), \
+                        mock.patch.object(gateway, "write_state", side_effect=OSError("disk")), \
+                        self.assertRaises((gateway.Failed, gateway.Refused, OSError)):
+                    gateway.at(run, "pre:draft")
+                self.assertEqual(list(self.state()["open"]), [run])
+                if close == "finish":
+                    self.said(gateway.finish, run, "failed")
+                else:
+                    self.later(minutes=31)
+                retry = self.invoke("schedule", request=request)
+                self.assertEqual(list(self.state()["open"]), [retry])
+                self.assertNotIn(request, self.state()["done"])
+                self.assertEqual([line["outcome"] for line in self.log() if line["run"] == run], ["refused"])
+                gateway.finish(retry)
+                with self.assertRaisesRegex(gateway.Refused, "duplicate"):
+                    self.invoke("schedule", request=request)
+
+    def test_a_blocked_step_tried_again_after_its_state_write_failed_leaves_one_line(self):
+        run = self.invoke(steps=["draft"])
+        with mock.patch.object(gateway, "run_hooks", return_value="blocked"):
+            with mock.patch.object(gateway, "write_state", side_effect=OSError("disk")), self.assertRaises(OSError):
+                gateway.at(run, "pre:draft")
+            with self.assertRaisesRegex(gateway.Refused, "stopped: blocked"):
+                gateway.at(run, "pre:draft")
+        self.assertEqual([line["outcome"] for line in self.log() if line["run"] == run], ["refused"])
+        self.assertEqual(self.state()["open"], {})
+
+    def test_a_duplicate_refused_in_the_same_clock_tick_doesnt_stand_in_for_the_run(self):
+        run = self.invoke("loop", request="twice")
+        with self.assertRaisesRegex(gateway.Refused, "duplicate"):
+            gateway.invoke("workflows", "report", "loop", request="twice")
+        gateway.finish(run)
+        self.assertEqual([line["outcome"] for line in self.log() if line["run"] == run], ["refused", "done"])
+
+    def test_a_line_with_an_outcome_the_gateway_never_writes_isnt_taken_for_the_runs(self):
+        run = self.invoke()
+        request = self.state()["open"][run]["request"]
+        with open(self.path, "a") as out:
+            for outcome in ("\x1b[2Jfine", ["done"], None):
+                out.write(json.dumps({"time": self.now.isoformat(), "run": run, "request": request,
+                                      "outcome": outcome}) + "\n")
+        self.assertEqual(self.said(gateway.finish, run), (None, []))
+        self.assertEqual(self.log()[-1]["outcome"], "done")
+        self.assertEqual([done["outcome"] for done in self.state()["done"].values()], ["done", "done"])
+
+    def test_every_file_it_replaces_or_moves_lines_to_is_synced_first(self):
+        with open(self.path, "ab") as out:
+            out.write(self.HALF)
+        done, real_replace, real_sync = [], gateway.os.replace, gateway.os.fsync
+
+        def sync(handle):
+            done.append("sync")
+            real_sync(handle)
+
+        def replace(source, target):
+            done.append(Path(target).name)
+            real_replace(source, target)
+        with mock.patch.object(gateway.os, "fsync", sync), mock.patch.object(gateway.os, "replace", replace):
+            run, said = self.said(self.invoke)
+            self.assertEqual(said, ["WARN 1 of report's call-log lines can't be read, as a power cut can leave one: "
+                                    "moved to {}".format(self.aside)])
+            self.assertEqual(self.said(gateway.finish, run), (None, []))
+        self.assertEqual(done[:3], ["sync", "sync", "report.jsonl"])  # the lines moved aside, then the log without them
+        for before, name in zip(done, done[1:]):
+            self.assertTrue(name == "sync" or before == "sync", done)
+
+    def test_a_run_a_failed_finish_left_open_isnt_logged_again_as_abandoned(self):
+        run = self.invoke()
+        with mock.patch.object(gateway, "write_state", side_effect=OSError("disk")), self.assertRaises(gateway.Failed):
+            gateway.finish(run)
+        self.later(minutes=31)
+        self.invoke()
+        self.assertEqual([line["outcome"] for line in self.log() if line["run"] == run], ["done"])
 
 
 class Hooks(Gate):
@@ -291,9 +544,18 @@ class Hooks(Gate):
         self.call(job_hooks=[self.hook("pre:invoke", "open({!r}, 'a').write('job')".format(order))])
         self.assertEqual((self.root / "order.txt").read_text(), "factoryjob")
 
+    @contextlib.contextmanager
+    def blocked_hook(self, at, job):
+        with warnings_from_call() as err:
+            with self.assertRaisesRegex(gateway.Refused, "the {} hook failed".format(at)) as caught:
+                yield
+            self.assertNotIn("hook-", str(caught.exception))
+        self.assertEqual(err.getvalue(), "WARN the {} hook failed (exit 3): see its entry in the hooks list. "
+                         "Its output is in {}\n".format(at, self.calls / (job + ".hooks.log")))
+
     def test_a_block_before_a_hand_off_stops_the_next_job(self):
         self.add(self.hook("pre:handoff", "sys.exit(3)", on_fail="block", **{"for": "workflows"}))
-        with self.assertRaisesRegex(gateway.Refused, "pre:handoff"):
+        with self.blocked_hook("pre:handoff", "intake"):
             gateway.invoke("workflows", "intake", "chat", request="p:intake", parent="report-1", steps=self.STEPS)
         line = json.loads((self.calls / "intake.jsonl").read_text())
         self.assertEqual((line["outcome"], line["step"]), ("refused", "pre:handoff"))
@@ -303,10 +565,9 @@ class Hooks(Gate):
             with self.subTest(at=at):
                 self.factory = []
                 self.add(self.hook(at, "sys.exit(3)", on_fail="block", **{"for": "workflows"}))
-                with self.assertRaisesRegex(gateway.Refused, "the {} hook failed".format(at)) as caught:
+                with self.blocked_hook(at, "report"):
                     run = self.call()
                     gateway.at(run, at)
-                self.assertNotIn("hook-", str(caught.exception))
                 line = self.log()[-1]
                 self.assertEqual((line["outcome"], line["step"]), ("refused", at))
                 self.assertEqual(self.state()["open"], {})
@@ -319,6 +580,22 @@ class Hooks(Gate):
             self.assertIsNone(gateway.at(run, "post:draft"))
         self.assertIn("post:draft", "".join(c.args[0] for c in err.write.call_args_list))
         self.assertIn(run, self.state()["open"])
+
+    def test_a_refusal_and_its_warning_name_the_point_and_the_run_and_never_the_command(self):
+        """SEC-005: a caller may show both where other people read."""
+        for number, (at, extra) in enumerate((("pre:handoff", {"parent": "a-1"}), ("pre:request", {}),
+                                              ("pre:invoke", {}))):
+            with self.subTest(at=at):
+                self.factory = []
+                self.add(dict(self.hook(at, "sys.exit(1)", on_fail="block"), **{"for": "workflows"}))
+                self.now += timedelta(seconds=1)
+                run = "report-" + self.now.strftime("%Y%m%dT%H%M%S%f")
+                with mock.patch("sys.stderr", new_callable=io.StringIO) as said, \
+                        self.assertRaises(gateway.Refused) as caught:
+                    self.call(**extra)
+                self.assertEqual(str(caught.exception), "{} stopped: the {} hook failed (exit 1)".format(run, at))
+                self.assertIn("WARN the {} hook failed (exit 1)".format(at), said.getvalue())
+                self.assertNotIn(sys.executable, said.getvalue())
 
     def test_bad_entries_are_refused_by_their_place_and_recorded(self):
         good = {"at": "pre:draft", "run": "true", "for": "workflows"}
@@ -366,6 +643,93 @@ class Hooks(Gate):
         self.config.write_text(json.dumps({"hooks": []}))
         gateway.at(run, "pre:draft")
         self.assertEqual(len(self.seen()), 1)
+
+
+class LinkedCheckout(unittest.TestCase):
+    """A run in a checkout of its own, as the loop's are, gets the main folder's hooks, run from there."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.main, self.linked = Path(tmp.name).resolve() / "main", Path(tmp.name).resolve() / "linked"
+        (self.main / "scripts").mkdir(parents=True)
+        for name in ("gateway.py", "hooks.py"):
+            (self.main / "scripts" / name).write_bytes((ROOT / "scripts" / name).read_bytes())
+        self.hook("main")
+        (self.main / ".gitignore").write_text("loop.json\n.loop/\n__pycache__/\n")
+        self.git("init", "-q")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "factory")
+        self.git("worktree", "add", "-q", "-b", "loop/issue-1", str(self.linked))
+        (self.main / "loop.json").write_text(json.dumps({"hooks": [
+            {"at": "pre:request", "for": "workflows", "run": '"{}" scripts/note.py'.format(sys.executable)}]}))
+
+    def git(self, *args):
+        subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.test"] + list(args),
+                       cwd=str(self.main), check=True, capture_output=True)
+
+    def hook(self, whose, root=None):
+        ((root or self.main) / "scripts" / "note.py").write_text(
+            "import sys\nsys.stdin.read()\nopen({!r}, 'a').write({!r})\n".format(
+                str(self.main.parent / "ran"), whose + " "))
+
+    def invoke(self, root):
+        env = {key: value for key, value in os.environ.items() if not key.startswith("SANVIO_")}
+        return subprocess.run([sys.executable, str(root / "scripts" / "gateway.py"), "invoke", "report", "--caller",
+                               "workflows", "--as", "chat"], cwd=str(root), env=env, capture_output=True, text=True)
+
+    def ran(self):
+        path = self.main.parent / "ran"
+        return path.read_text().split() if path.exists() else []
+
+    def test_the_main_folders_hooks_run_though_the_checkout_has_no_loop_json(self):
+        done = self.invoke(self.linked)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertEqual(self.ran(), ["main"])
+        self.assertTrue((self.linked / ".loop" / "calls" / "report.json").exists())  # its log is still its own
+        self.assertFalse((self.main / ".loop").exists())
+
+    def test_a_loop_json_or_a_hooks_script_changed_in_the_checkout_isnt_used(self):
+        self.hook("linked", self.linked)
+        (self.linked / "loop.json").write_text(json.dumps({"hooks": [
+            {"at": "pre:request", "for": "workflows", "run": "exit 1", "on_fail": "block"}]}))
+        self.assertEqual(self.invoke(self.linked).returncode, 0)
+        self.assertEqual(self.ran(), ["main"])
+
+    def test_the_main_folder_uses_its_own(self):
+        self.assertEqual(self.invoke(self.main).returncode, 0)
+        self.assertEqual(self.ran(), ["main"])
+
+    def refused(self, checkout):
+        done = self.invoke(checkout)
+        self.assertEqual((done.returncode, done.stderr), (1, "this checkout's main folder can't be found, so its "
+                                                             "hooks can't be read\n"))
+        self.assertEqual(self.ran(), [])
+
+    def test_a_checkout_whose_main_folder_cant_be_found_is_refused(self):
+        (self.linked / ".git").unlink()  # Windows hides it, and won't open a hidden file to write over it
+        (self.linked / ".git").write_text("not a link\n")
+        self.refused(self.linked)
+
+    def test_a_checkout_of_a_bare_repo_has_no_main_folder_so_its_refused(self):
+        for bare in (".git", "factory.git"):  # the first looks like a main folder's, and its parent isn't one
+            with self.subTest(bare=bare):
+                home = self.main.parent / ("home-" + bare)
+                self.git("clone", "-q", "--bare", str(self.main), str(home / bare))
+                self.git("-C", str(home / bare), "worktree", "add", "-q", "--detach", str(home / "work"))
+                (home / "work" / "loop.json").write_text((self.main / "loop.json").read_text())
+                self.refused(home / "work")
+
+    def test_a_checkout_of_a_repo_whose_git_folder_is_elsewhere_is_refused_and_its_main_folder_isnt(self):
+        other = self.main.parent / "other"
+        (self.main.parent / "kept").mkdir()
+        self.git("clone", "-q", "--separate-git-dir", str(self.main.parent / "kept" / ".git"), str(self.main),
+                 str(other))
+        self.git("-C", str(other), "worktree", "add", "-q", "--detach", str(self.main.parent / "beside"))
+        self.refused(self.main.parent / "beside")
+        (other / "loop.json").write_text((self.main / "loop.json").read_text())
+        self.assertEqual(self.invoke(other).returncode, 0)
+        self.assertEqual(self.ran(), ["main"])
 
 
 class Command(unittest.TestCase):

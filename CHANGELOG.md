@@ -7,6 +7,906 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+The few changes people would take a release for also say, in one plain sentence,
+what they get: **In short:**, on a line of its own above *Files*. The docs site's
+*Coming next* page puts those first.
+
+## 2026-12-29 · One more extension by name: monitor
+
+`./factory add monitor` brings a page on your own machine. It shows each issue the
+loop is on and what waits for you, and can put an issue on the loop, start it or
+stop it when you say yes.
+
+Files: `extensions/known.json`, `README.md`, `tests/test_extensions.py`.
+
+**Do:** nothing, or add it if you'd rather look at a page than the log.
+
+## 2026-12-29 · One more extension by name: open-factory
+
+`./factory add open-factory` brings two commands. One writes your factory out in
+the Open Factory Spec's format, so another tool can read it. The other brings in a
+factory written in it, or one from Warp Factories, on a branch of its own.
+
+Files: `extensions/known.json`, `README.md`, `tests/test_extensions.py`.
+
+**Do:** nothing, or add it if you want to move a factory in or out.
+
+## 2026-12-29 · A budget can count agents that report no cost
+
+`max_issue_cost_usd` couldn't see what Codex spent. With the `usage` extension on
+and `"cost": "usage"` in `loop.json`, the loop estimates each such session from its
+tokens and counts that, and says the total is estimated. Where a cost can't be
+known, the log still says so and the issue goes on; `"stop_on_unknown_cost": true`
+blocks it instead. The setup check warns about a budget that can't see Codex. What
+hooks are told, and the records `scripts/export.py` sends, now have `cost_estimated`.
+
+Files: `scripts/loop.py`, `scripts/adapters/`, `scripts/usage_records.py`,
+`extensions/known.json`,
+`scripts/check_setup.py`, `scripts/extensions.py`, `README.md`, and their tests.
+
+**Do:** nothing. If you use Codex with a budget, add `usage` and set `cost`.
+
+## 2026-12-29 · The loop records the tokens each agent used
+
+Every plan, build and review now leaves a line in `.loop/usage.jsonl`: the model,
+its tokens in, cached and out, the dollars when the agent gives them, and the issue
+and step it was for. It works for Claude Code and Codex, whose tokens the loop
+couldn't see before. A session that fails or times out is counted too, as far as it
+can be read. It holds no prompt or reply, git ignores it, and lines are
+dropped after 90 days. The spending limit works as it did: turning Codex's tokens
+into an estimate comes with the `usage` extension.
+
+Files: `scripts/usage_records.py`, `scripts/loop.py`, `scripts/extensions.py`,
+`README.md`, `scripts/README.md`, `docs/specs/018-usage/`,
+`tests/test_usage_records.py`.
+
+**Do:** nothing.
+
+## 2026-12-29 · A tracker can read one issue whole, and lists every blocked one
+
+For a page that shows what the loop is doing (SPEC-019). `Tracker.item(number)` gives
+one issue with its comments and its link, and refuses a pull request's number.
+`Tracker.blocked()` lists every blocked issue with its title, where it stopped at one.
+An adapter without `item()` works as it did. With `stop_on_block` on, the log now names
+the oldest blocked issue rather than the newest.
+
+A dry run now changes nothing on any tracker. On Azure DevOps it could block a work
+item that hides text, and comment on it. And a stop asked for while a `pre:loop` hook
+runs now stops the loop, where it was lost before.
+
+A dry run also takes no lock, so you can ask what the loop would take while it runs.
+`status.json` says when the queue was read (`queued`), and which epic a sub-issue is
+worked for (`epic`).
+
+Files: `scripts/adapters/repo/__init__.py`, `scripts/adapters/repo/github.py`,
+`scripts/loop.py`, `tests/test_adapters.py`, `tests/test_loop.py`,
+`docs/specs/019-monitor/`.
+
+**Do:** nothing.
+
+## 2026-12-29 · An agent can be a script of the factory's own
+
+An `agent` or `reader_agent` in `loop.json` can start with `{python}`, as a hook can.
+The script after it is always this factory's own copy, whatever checkout the agent
+works in. The `agents` extension needs it, and can now be added by name.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`, `tests/test_extensions.py`,
+`extensions/known.json`, `README.md`.
+
+**Do:** nothing.
+
+## 2026-12-29 · A check can send work back to the builder
+
+A `post:validate` hook with `"on_fail": "fix"` that exits 3 fails the round, and
+what it printed goes to the builder in the next one. Until now a check there
+could only block the issue. The `security-review` extension uses it. That one,
+`aws-well-architected-review` and `aws-code-review` can now be added by name.
+
+Files: `scripts/hooks.py`, `scripts/loop.py`, `scripts/extension_hooks.py`,
+`tests/test_hooks.py`, `tests/test_loop.py`, `tests/test_extension_hooks.py`,
+`extensions/known.json`, `README.md`.
+
+**Do:** nothing. Hooks you already have go on working.
+
+## 2026-12-29 · Say how much an extension may do without you
+
+`./factory mode <extension> <mode>` sets one of five: `report`, `strict`, `ask`,
+`warn` or `auto`. `ask` is the default: the work is done here, and nothing is
+pushed or posted until you say yes. `review-replies` is the first to have them.
+With a mode set, a change to secrets, sign-in code, deploy files or the
+factory's own settings never goes out without you.
+
+Files: `scripts/modes.py`, `scripts/extensions.py`, `scripts/extension_hooks.py`,
+`scripts/cli.py`, `scripts/check_setup.py`, `tests/test_modes.py`, `README.md`,
+`extensions/README.md`, `scripts/README.md`,
+`docs/specs/013-extension-modes/SPEC.md`.
+
+**Do:** nothing.
+
+## 2026-12-29 · Turn an extension's hooks on with one command
+
+`./factory hooks on <extension>` shows what the extension would run in your loop,
+when, and what a failure does, then adds it to `loop.json` once you say yes.
+Until now you copied that in by hand. `./factory hooks` lists every hook, and
+`./factory remove` turns an extension's hooks off first, so none is left pointing
+at a missing script. `./factory check` now fails when a hook's script is gone.
+A hook's command can start with `{python}`, the Python that runs the loop.
+
+Files: `scripts/extension_hooks.py`, `scripts/extensions.py`, `scripts/hooks.py`,
+`scripts/cli.py`, `scripts/check_setup.py`, `tests/test_extension_hooks.py`,
+`README.md`, `extensions/README.md`, `scripts/README.md`,
+`docs/specs/012-extension-hooks/SPEC.md`.
+
+**Do:** nothing. Hooks you already have go on working.
+
+## 2026-12-29 · Keep a choice that worked
+
+Say "do it this way next time" and the `learn` skill drafts a rule from what
+worked, as it does from a mistake, and writes it once you say yes. Before
+`loop-control` labels an issue, it now checks the issue against the rules you've
+already written, and tells you if the issue is on the loop already.
+
+From Ori.
+
+Files: `skills/learn/SKILL.md`, `skills/loop-control/SKILL.md`,
+`skills/README.md`, `AGENTS.md`, `steering/operating.md`.
+
+**Do:** nothing.
+
+## 2026-12-28 · Checking for a running loop has a file of its own
+
+The part of `scripts/loop.py` that tells whether a loop is running moved to
+`scripts/processes.py`, unchanged. That leaves about 150 lines of room under the
+1,500 line limit, for what's planned next. `loop.running(folder)` and the other
+names still work from `loop.py`.
+
+Files: `scripts/processes.py`, `scripts/loop.py`, `scripts/extensions.py`,
+`scripts/README.md`, `tests/test_loop.py`, `docs/specs/001-skeleton/SPEC.md`.
+
+**Do:** take `scripts/processes.py` with `scripts/loop.py`. The loop doesn't start
+without it. A test of yours that stands something in for `loop.pid_alive` or
+`loop.try_lock` inside `loop.running()` does it on `processes` instead.
+
+## 2026-12-28 · Passing tests print a third as much
+
+The skeleton's tests set off errors on purpose, and their messages filled the
+output of a run that passed. The tests now check those messages instead of
+printing them, so the reviewer gets less to read and less to mistake for a real
+error. A test that fails still shows them.
+
+When a signal such as Ctrl-C stops a command, on macOS and Linux the loop now
+closes its connections to that command before it exits.
+
+From Ori.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`, `tests/test_adapters.py`,
+`tests/test_gateway.py`.
+
+**Do:** nothing.
+
+## 2026-12-28 · The reviewer reads the whole change
+
+In a change over 60,000 characters, the reviewer was given only the end and
+wasn't told, so it could pass work it hadn't seen. Now it gets all of it. A
+change over 100,000 characters, or one Git can't show, is blocked before the
+review. Your own Git diff settings no longer change what the reviewer reads.
+
+When your tests run past `test_timeout`, the next build now gets what they
+printed before they were stopped. It's still a failed round, not a stop.
+
+From Ori's benchmarks.
+
+**In short:** the reviewer sees every line of a change, or the loop stops and tells you.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`, `README.md`,
+`docs/specs/001-skeleton/SPEC.md`.
+
+**Do:** nothing. If an issue is blocked for its size, split it, or keep generated
+files such as lock files out of the change.
+
+## 2026-12-28 · Run the skeleton's own tests side by side
+
+`python3 tests/parallel.py 4` runs every test once, shared between four
+processes. On a Mac that took 41 seconds, against 143 one at a time. The usual
+command hasn't changed.
+
+From Ori's benchmarks.
+
+Files: `tests/parallel.py`, `tests/test_parallel.py`, `tests/README.md`,
+`scripts/extensions.py`.
+
+**Do:** nothing. To try it, start with two and read `tests/README.md`,
+*Parallel runs*. On Windows, keep the usual command.
+
+## 2026-12-28 · The loop is 24 lines shorter, and the tests do less work
+
+- **Loop:** `scripts/loop.py` is 1,472 lines, down from 1,496, and works as before.
+- **Extensions:** `add`, `update` and `try` choose files the same way. An update
+  reads each installed file once, where it read it up to four times.
+- **Tests:** 44 loop tests that never needed Git no longer start it. A new test
+  holds a poll with nothing to do to one call to your tracker.
+
+From Ori's size audit.
+
+Files: `scripts/loop.py`, `scripts/extensions.py`, `scripts/make_extension.py`,
+`tests/test_loop.py`, `tests/test_extensions.py`, `tests/test_check_setup.py`,
+`tests/test_gateway.py`.
+
+**Do:** take `scripts/extensions.py` and `scripts/make_extension.py` together.
+If you run single tests by name, some have moved: 44 to `TestWithoutGit`, two to
+`PackHooks`, and five are now `test_branch_protection`.
+
+## 2026-12-28 · The four animations are on the docs site
+
+The README's *Watch it animated* links now open them there. The still pictures
+stay here, so the guides work offline. Each checkout the loop makes is about
+4.5 MB smaller, down from 7. A clone still downloads the history that has them.
+Ori's size audit found it.
+
+Files: `README.md`, `docs/README.md`, and the four `docs/*.gif` files.
+
+**Do:** nothing, unless something of yours links to `docs/*.gif`. Point it at
+`https://docs.sanviolabs.com/media/skeleton/` and the same file name.
+
+## 2026-12-28 · A test keeps the loop under 1,500 lines
+
+`scripts/loop.py` had grown past the 1,500 lines we hold it to, so one person
+can read it in a sitting. Repeated code is gone, it works as before, and a test
+now fails if it passes the limit again. Ori's size audit found it.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`, `docs/specs/001-skeleton/SPEC.md`.
+
+**Do:** nothing, unless you've added to `scripts/loop.py` yourself. If yours has
+1,500 lines or more, the new test fails: move your addition to a hook or an
+extension, or change the limit in `tests/test_loop.py`.
+
+## 2026-12-28 · On Windows, the factory takes programs from `PATH` only
+
+Windows looks for a program in the current folder first. The factory now starts
+your agent, `git`, `gh` and Python from `PATH`, and never from the folder it's
+working on. `test_command` and hooks run as before.
+
+**Do:** nothing, unless your agent is a program kept inside your repo. Then give
+its full path in `loop.json`.
+
+## 2026-12-28 · Resumed sessions exclude time between visits
+
+Two five-minute visits with the same session ID now add up to ten
+minutes even when they are a day apart. Missing boundaries are marked
+incomplete. Without a start, the duration is unknown.
+
+Files: `scripts/sessions.py`, `tests/test_sessions.py`, `README.md`.
+
+**Do:** Run `./factory sessions show` to read existing logs with
+the new calculation. Use the info level to record starts and ends.
+
+## 2026-12-28 · Manual extension pull requests keep their review instructions
+
+After pushing to Azure Repos, or if GitHub PR creation fails, the command
+prints the branch, target, title and body, including hooks and setup steps.
+A GitHub failure still exits with an error.
+
+Files: `scripts/extensions.py`, `tests/test_extensions.py`.
+
+**Do:** Check for an existing pull request first. If needed, open one
+from the pushed branch with the printed title and body.
+
+## 2026-12-28 · GitHub can host pull requests with Issues off
+
+Setup checks for GitHub Issues only when GitHub is the tracker.
+With Azure Boards it still checks that GitHub targets the right repo.
+
+Files: `scripts/check_setup.py`, `tests/test_check_setup.py`.
+
+**Do:** If you use a separate tracker, run setup again. You can
+leave GitHub Issues off.
+
+## 2026-12-28 · A retained issue branch stops a fresh build before planning
+
+If cleanup removed the local branch but origin still has it, the loop
+blocks before spending another agent round. It also stops if the branch
+lookup fails. Existing local branches still resume as before.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`, `README.md`.
+
+**Do:** Review the remote commits. Restore the local branch at the
+reviewed tip before requeuing, or start fresh with another issue.
+
+## 2026-12-28 · Gateway recovery keeps the logged result together
+
+When a finish line survives a failed state write, retrying finish skips
+`post:invoke` and gives `post:request` the original outcome and fields.
+
+Files: `scripts/gateway.py`, `tests/test_gateway.py`.
+
+**Do:** Keep hooks safe to retry. If a failure happens before the log
+line is written, `post:invoke` can still run again.
+
+## 2026-12-28 · A recovered refusal leaves the request ID free
+
+When a refusal reaches the call log and the state write fails, finishing
+or expiring that run now leaves the same request ID available for retry.
+A completed retry still prevents duplicates.
+
+Files: `scripts/gateway.py`, `tests/test_gateway.py`.
+
+**Do:** Retry the refused request with the same ID after recovery.
+
+## 2026-12-28 · Extension pins follow the exact branch or tag
+
+An extension asking for `main` can no longer get `archive/main`.
+Annotated tags pin the commit they point to.
+
+Files: `scripts/extensions.py`, `tests/test_extensions.py`.
+
+**Do:** If a branch and a tag share a name, use the full name with
+`--ref`, such as `refs/heads/release` or `refs/tags/release`.
+
+## 2026-12-28 · Session logging preserves other commands
+
+Turning session logging on or off leaves commands for other projects and
+`sessions.py show` in place. Setup checks for the recorder itself.
+
+Files: `scripts/sessions.py`, `tests/test_sessions.py`.
+
+**Do:** If setup reports a missing recorder, run `./factory sessions on`
+in this clone. Restore any previously removed custom hooks from a backup.
+
+## 2026-12-28 · A work item on another tracker keeps its own number
+
+When the tracker and code host differ, the pull request names the tracker
+and item in the title and body. This prevents an Azure Boards item from
+closing a GitHub issue with the same number.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`, `README.md`,
+`docs/specs/001-skeleton/SPEC.md`.
+
+**Do:** For a separate tracker, close the item through that tracker.
+
+## 2026-12-28 · A budget stop cleans up test edits
+
+If the loop reaches the cost limit before review, it discards test edits
+so the next attempt cannot commit them. It leaves a changed checkout or
+revision alone for inspection.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** If the loop reports a changed checkout, save your edits and
+restore the issue checkout before retrying.
+
+## 2026-12-28 · Updates check the extension name
+
+An update stops if the source manifest names a different extension.
+The refusal tells you both names before any files are selected.
+
+Files: `scripts/extensions.py`, `tests/test_extensions.py`.
+
+**Do:** If the names differ, check the source folder and its
+`extension.json` before retrying.
+
+## 2026-12-27 · The gateway has a page of its own
+
+The README's section on `scripts/gateway.py` is now [`docs/gateway.md`](docs/gateway.md), and the
+README keeps four lines and a link. Only something that calls the gateway, such as
+the `workflows` extension, needs the rest. Nothing about how it works changed.
+
+Files: `docs/gateway.md`, `README.md`, `docs/README.md`, `scripts/README.md`.
+
+## 2026-12-27 · The loop sees every merge, and counts stopped runs
+
+- The loop kept only its 20 newest issues. If a pull request was still open after 20
+  more, the loop never saw it merge: no `post:pr` hook ran, and its checkout was left
+  behind. It now keeps an issue while its pull request is open, up to its 100 newest.
+- `cost_usd` and `minutes`, as hooks get them, now include runs of the issue that were
+  stopped or cut off before this one. The issue budget still counts one run.
+- `repo`, as hooks get it, never holds the sign-in name from an unusual git address.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`, `README.md`.
+
+**Do:** nothing, unless you add up `cost_usd` yourself and also add stopped runs from
+the log. Then stop adding those.
+
+## 2026-12-27 · A failed reviewer stops the issue
+
+When the reviewer timed out or exited nonzero, the loop treated that as FIX
+and sent its output to another build. Now it blocks the issue right away
+and keeps the output in `review-error.txt`. A reviewer that exits 0 with
+FIX or no verdict still gets another round if there's one left.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`, `README.md`,
+`docs/specs/001-skeleton/SPEC.md`, `skills/loop-control/SKILL.md`.
+
+**Do:** If the reviewer fails, check `.loop/issue-N/review-error.txt` on the
+machine that ran the loop. Fix the reviewer before requeuing the issue.
+
+## 2026-12-27 · The loop stops if it can't block an issue
+
+If the tracker could list issues but couldn't change their labels, the loop
+could pick the same issue again, even after it went over budget. Now whenever
+the tracker can't confirm the label changes to block an issue, the loop exits
+with code 1 before it polls again.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`, `README.md`.
+
+**Do:** If the loop stops for this reason, restore label access and follow the
+retry instructions in `.loop/loop.log` before restarting it.
+
+## 2026-12-27 · A late step hook can no longer let an abandoned run continue
+
+If another call takes over a job while a step's hook runs, the gateway now refuses
+the old run when the hook returns, even if it succeeded. Previously the caller could
+go ahead with the step while the new run was already open.
+
+Files: `scripts/gateway.py`, `tests/test_gateway.py`.
+
+**Do:** nothing.
+
+## 2026-12-27 · Keep the new loop hook running at startup
+
+The loop now finishes cleaning up after an interrupted run before it starts
+`during:loop` hooks. It could mistake a new hook for one the last run left
+behind and stop it.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** nothing.
+
+## 2026-12-27 · Ask a question, or get updates
+
+The repo has GitHub Discussions now: *Q&A* for questions and *Announcements* for
+news. README.md, *Support*, says where to ask, and how to hear about each version
+by email or in your own Slack.
+
+Files: `README.md`.
+
+## 2026-12-27 · Explain what the issue budget can count
+
+Setup warns when a positive budget includes a direct Codex command. Codex
+reports no cost, so this setting cannot stop its spending. The setup guide
+now says this before anyone chooses a budget.
+
+Files: scripts/check_setup.py, tests/test_check_setup.py, README.md, INSTALL.md,
+docs/README.md and docs/release-2026.12.2.md
+
+**Do:** If you use Codex, check usage in your OpenAI account. Maintainers
+can replace the 2026.12.2 GitHub release body with docs/release-2026.12.2.md.
+
+## 2026-12-27 · Use matching setup instructions for a release or a preview
+
+Setup now uses the checked-out guide before running newer commands.
+An explicit staging preview uses staging for the clone, the projects
+extension and the download without GitHub.
+
+Files: `INSTALL.md`, `docs/start-here.md`, `README.md`, `tests/test_cli.py`.
+
+**Do:** Use the guide supplied with your version.
+
+## 2026-12-27 · Finish an upgrade on the machine that runs the loop
+
+The update guide now follows a release through review, merge, local
+verification and restart. The security note also covers project reviews.
+
+Files: `README.md`, `docs/README.md`, `docs/release-2026.12.4.md`.
+
+**Do:** Check any affected checkout and open reviews using the security note.
+
+## 2026-12-27 · Keep conditional steps in draft release notes
+
+The monthly draft now skips a **Do:** instruction only when it says
+“nothing” on its own. It keeps conditions and follow-up steps such as
+updating an extension.
+
+Files: `.github/release.py`, `tests/test_release.py`.
+
+**Do:** nothing.
+
+## 2026-12-27 · A waiting loop stops within a second or so
+
+With nothing ready, the loop waits `poll_seconds`, 60 unless you set it, before it
+looks again. `./factory stop` went unnoticed until that wait was over. The loop now
+looks for it every second while it waits.
+
+## 2026-12-27 · A power cut can't stop a job through its call log
+
+A power cut could leave half a line at the end of `.loop/calls/<job>.jsonl`. After
+that, every new call of the job failed until a person mended the file. Now a line that
+can't be read is moved to `<job>.jsonl.bad` with one `WARN` line, and the job carries
+on. That file goes after the keep days. A `finish` that fails partway can be run again
+and never leaves a second line for its run.
+
+**In short:** A power cut no longer stops a workflow until someone repairs its log.
+
+Files: `scripts/gateway.py`, `tests/test_gateway.py`, `README.md`.
+
+**Do:** nothing. If you see that `WARN` line, look in the `.bad` file. A half line is
+usually a run that was closing when the power went.
+
+## 2026-12-27 · An extension's pull request lists the hooks it brings
+
+A workflow from a pack can carry `hooks` of its own, and each one is a command that
+runs as you. The pull request `./factory add` or `update` opens now lists every hook
+in the files it writes, whole. Before, it said nothing of them.
+
+**In short:** Before you merge an extension, its pull request shows you every hook it would run.
+
+Files: `scripts/extensions.py`, `tests/test_extensions.py`, `README.md`.
+
+**Do:** nothing. To check the workflows you already have, look for `hooks` in each
+`workflow.json`.
+
+## 2026-12-26 · On Windows, Ctrl-C stops a working agent
+
+Ctrl-C did nothing on Windows until the agent, test run or hook the loop was waiting
+for had finished, so an agent could go on working, and spending, for as long as it
+took. The loop now ends it within a second or so, as it always has on macOS and Linux.
+
+**In short:** On Windows, Ctrl-C stops a working agent within a second or so, so it can't go on spending.
+
+Files: `scripts/hooks.py`, `scripts/loop.py`, `tests/test_interrupt.py`.
+
+**Do:** on Windows, take this version. Until you do, stop an agent by ending its
+process in Task Manager, since Ctrl-C and `./factory stop` both wait for it.
+
+## 2026-12-26 · The gateway uses the main folder's hooks in every checkout
+
+A run in a checkout linked with `git worktree`, as the loop's are, now gets the hooks
+in the main folder's `loop.json`, and they run from the main folder. The call log
+stays in the checkout. A checkout whose main folder can't be found, such as one of
+a bare repo, is refused. A hook's warning no longer shows its command, and a refusal
+always names the run.
+
+Files: `scripts/gateway.py`, `tests/test_gateway.py`, `README.md`.
+
+**Do:** nothing, unless you keep a `loop.json` of its own in a linked checkout: the
+gateway doesn't read that one any more. With a bare repo, make your calls from an
+ordinary clone. A caller that passes a job's own hooks reads
+them under `gateway.MAIN`, the main folder.
+
+## 2026-12-26 · The container starts when GitHub changes address
+
+When GitHub refuses the container its address list, the firewall allows GitHub by
+the addresses its names have at that moment. GitHub could answer the next look-up
+with another address, which was refused, so the loop didn't start. The container
+now keeps using the addresses it allowed, for every host it allows by name, such as
+your package registries in `egress_allow`.
+
+Files: `.devcontainer/init-firewall.sh`, `tests/test_container.py`,
+`.github/workflows/ci.yml`.
+
+**Do:** rebuild the container's image to take it. If a host you allow by name moves
+to a new address while the container runs, restart the container.
+
+## 2026-12-26 · A keep-days of 0 no longer lets a request run twice
+
+With `SANVIO_KEEP_DAYS` at 0 or below, the gateway forgot each finished request at
+once, so the same request could run again. It now uses the default, 90 days. A very
+long period is kept to 100 years, where it used to stop the call with an error.
+
+Files: `scripts/gateway.py`, `tests/test_gateway.py`.
+
+**Do:** nothing. Sanvio Factory's copy of `scripts/gateway.py` takes this when it's
+next updated.
+
+## 2026-12-26 · The example workflows an extension installs can run
+
+`./factory add workflows` left each example workflow's source branch blank, and
+`workflows.py show` refuses a workflow with a blank one, so none of the installed
+workflows would run. `add` now writes the branch the pack came from. For a pack you
+name with `--pack`, that's its repo's default branch. Git also ignores
+`local-data/` now, where the extension keeps each run's record. Before this, a
+commit of everything, as the loop makes, took those records with it.
+
+Files: `scripts/extensions.py`, `.gitignore`, `tests/test_extensions.py`.
+
+**Do:** if you added `workflows` before this, set `"ref": "main"` in the `source` of
+each `workflows/<name>/workflow.json` where it's `""`. Run `git ls-files local-data`,
+and if it lists anything, take it out of git with `git rm -r --cached local-data`.
+
+## 2026-12-26 · An extension can ask whether a loop is running
+
+After a power cut, `voice` and `projects` could say a loop was running when it
+wasn't: each read the process number in `.loop/lock`, which another program can have
+by then. The core now answers. `loop.running(folder)` gives yes, no, or `None` when
+it can't tell, as with a loop in a container. `.loop/lock.guard` holds the machine's
+name beside the process number, which is how it knows. The file stays on your machine.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** nothing here. For the fix itself, run `./factory update voice` and
+`./factory update projects` once you have this version.
+
+## 2026-12-25 · An edit a reviewer or a hook stages is thrown away too
+
+The loop throws away what the reviewer, the tests or a hook change in the checkout.
+One that ran `git add` kept its change, so the tests could pass on it, or the next
+round commit it. Now staged changes go too. Ori Neidich found and fixed this.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** nothing.
+
+## 2026-12-25 · A power cut can't leave a loop unable to start
+
+A power cut leaves `.loop/lock` behind with the loop's process number in it. After
+the restart another program could have that number, so the loop took itself for
+already running and quit. It now also checks `.loop/lock.guard`, which the
+operating system lets go when a loop ends for any reason.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** nothing. If a loop from before this quits at once after a power cut, make
+sure no loop is running in that clone, then delete `.loop/lock`.
+
+## 2026-12-25 · Run one loop for each repo
+
+The README now says so. Two loops on one repo, on two machines, can build the same
+issue: the second one's push is refused, and it labels the issue `loop-blocked`.
+Nothing in the loop has changed.
+
+Files: `README.md`.
+
+**Do:** if two machines run a loop on the same repo, stop one of them.
+
+## 2026-12-25 · A release no longer conflicts in the changelog
+
+Your entries, such as the one each extension adds, and a release's both go at the
+top of this file, so taking a version stopped on a conflict here. Git now keeps
+both sides. It works from the merge after the one that brings it.
+
+Files: `.gitattributes`, `README.md`, `tests/test_release.py`.
+
+**Do:** nothing. If this merge stops on `CHANGELOG.md`, keep both sides once more.
+
+## 2026-12-25 · Preview the queue without losing unfinished work
+
+`./factory run --dry-run` now skips completed epics without changing labels
+or posting comments. It leaves the last run's status, stop request, processes
+and uncommitted edits alone. The next real run still handles recovery.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** nothing. Use `--dry-run` to see which issue the loop would take.
+
+## 2026-12-25 · A requeued issue starts with a fresh build prompt
+
+The first build of each run now gets the new plan alone. The previous run's
+review and test output stay on disk until validation replaces them. Each retry
+gets feedback from the round that just failed.
+
+## 2026-12-25 · Publish the exact commit that passed validation
+
+The loop checks that a saved checkout belongs to this repo and the issue's
+branch before using it. If the branch moves during validation or before
+publication, the loop blocks the issue. A push names the validated commit
+directly, so a last-second branch change cannot substitute a different one.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** If a checkout changed, save any local work, restore the issue's
+checkout on `loop/issue-N` in this repo and requeue the issue.
+
+## 2026-12-25 · Extension commands preserve existing branches
+
+Extension previews and installs now work in a detached checkout. Local
+branches stay in place. The factory reuses a branch on GitHub only if its
+tip still matches the latest merged pull request when the push happens.
+
+Files: `scripts/extensions.py`, `tests/test_extensions.py`.
+
+**Do:** If a push is refused, check the branch on origin for newer work
+before trying again.
+
+## 2026-12-25 · Keep unpublished commits when a checkout disappears
+
+The loop checks a local branch against its pull request even if the
+checkout is gone. If it cannot verify or remove the branch, it logs
+`KEPT` and checks again on the next pass.
+
+**In short:** Work your factory hasn't published yet is kept if its folder goes missing.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** Check the `KEPT` line before removing a branch by hand.
+
+## 2026-12-25 · Only one loop starts in the same state folder
+
+The loop takes an operating system lock before checking or replacing
+the PID in `.loop/lock`. A competing start exits with code 1,
+even during the first process's startup or recovery of a stale PID.
+When a process dies the operating system releases its lock.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** Leave `.loop/lock.guard` in place between runs. Its presence
+alone does not indicate a running loop.
+
+## 2026-12-25 · Skip a ready issue whose pull request is already open
+
+If an issue keeps its ready label after the loop opens a pull request, the
+loop now skips it and checks the next issue. If the code host cannot list
+the branch's open pull requests, the loop waits for a later poll before
+taking that issue. A closed pull request still allows a retry.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** nothing.
+
+## 2026-12-25 · Match GitHub labels regardless of case
+
+The loop reads GitHub ready and blocked labels the way the setup check
+does. For example, Loop-Blocked now holds an issue or the first open step
+of an epic. Label edits keep the configured spelling. Other trackers
+still use exact matches.
+
+Files: `scripts/adapters/repo/__init__.py`, `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** nothing.
+
+## 2026-12-25 · Stop a late hook from starting an abandoned run
+
+If another call takes over a job while a `pre:invoke` hook runs, the gateway
+now tells the first caller its run has closed. The call log keeps just the
+one `abandoned` entry for that request, even if the hook blocks it.
+
+Files: `scripts/gateway.py`, `tests/test_gateway.py`.
+
+**Do:** nothing.
+
+## 2026-12-25 · Retry a failed sign-in lookup on the next poll
+
+If the tracker cannot say who is signed in, the loop skips assigned work
+for that poll, including assigned sub-issues. It tries again on the next
+poll and remembers a successful answer for the rest of the run.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** nothing.
+
+## 2026-12-25 · Check dependencies before updating an extension
+
+An update now names missing requirements or extensions in a dependency
+cycle and stops before changing the manifest. This keeps an update from
+leaving two extensions that each prevent the other from being removed.
+
+Files: `scripts/extensions.py`, `tests/test_extensions.py`.
+
+**Do:** If an update stops, install the missing extension first or resolve
+the circular requirements in the source before retrying.
+
+## 2026-12-25 · Extension folders include translated filenames
+
+The installer now reads literal UTF-8 paths from Git. It includes files
+such as `日本語.md` even when Git usually quotes their names. If the
+source listing fails, the installer stops before proposing a partial change.
+If two new names refer to one file on disk, installation stops before
+the second file can overwrite the first.
+
+Files: `scripts/extensions.py`, `tests/test_extensions.py`.
+
+**Do:** If a folder install missed files, run `./factory update <name>`
+and review the proposed files.
+
+## 2026-12-25 · Skip an issue when its sub-issues can't be read
+
+If the lookup fails or GitHub returns an unreadable sub-issue, the loop logs
+the error and leaves the issue ready. It skips that issue for the rest of the
+pass, even as another epic's first child, and checks the next eligible issue.
+A dry run makes the same choice. On a GitHub Enterprise Server from before
+sub-issues, every issue is worked as itself.
+
+Files: `scripts/loop.py`, `scripts/adapters/repo/github.py`, `tests/test_loop.py`,
+`tests/test_adapters.py`.
+
+**Do:** If a run with `--issue` exited after this error, rerun it once the
+tracker can list sub-issues again. A running loop retries on its next poll.
+
+## 2026-12-25 · The loop checks that the issue is open before pushing
+
+The loop tries the final tracker check three times over about half a minute. If it
+still fails, or returns an unknown state, the loop blocks the issue and keeps the commit and worktree locally. If the tracker can't
+confirm the label changes, the loop exits with code 1 before polling again.
+It skips closed issues. Only a confirmed open issue gets a push and a pull request.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** If this check blocks an issue, restore tracker access and confirm the
+issue is still open. Check that `loop-blocked` is off and `loop-ready` is on.
+Restart the loop if it stopped.
+
+## 2026-12-25 · Get me started, whether or not you write code
+
+Say "get me started" and the new `orientation` skill asks what you'd like to hand
+over. For code, it carries on from wherever setup stopped, to your first issue. For
+other work, such as a proposal or a quote, it takes your rules down as you say them,
+writes a check from them and drafts the first one. That route needs no GitHub
+account: it keeps everything in `company/work/`, which git ignores. `INSTALL.md` has
+a part for it, *Without GitHub*, and Start here says which AI plan to use with real
+customers' details.
+
+**In short:** Say "get me started" and your agent takes you from setup to your first piece of work, even if you don't write code.
+
+Files: `skills/orientation/SKILL.md`, `skills/README.md`, `AGENTS.md`, `INSTALL.md`,
+`docs/start-here.md`.
+
+**Do:** nothing, or say "get me started".
+
+## 2026-12-25 · The setup check finds more, and stop stops at the next step
+
+`./factory check` used to pass on a factory that couldn't run. It now fails when
+`gh` is signed out, when the command `agent` or `reader_agent` starts with isn't
+installed, when `origin` can't be reached, has no base branch or is still Sanvio
+Labs' public repo, and when `loop-ready` is missing. It warns when only
+`loop-blocked` is missing, and tells a GitHub plan that doesn't offer branch
+protection apart from having no access to it. An adapter for another tracker or
+code host is asked nothing about GitHub, and can answer for itself with
+`signed_in()` and `markers()`.
+
+`./factory stop` was only noticed between rounds, so a stop during a build still
+ended in a pull request. The step under way now finishes and nothing after it
+starts. The issue keeps its label, and the next run goes on from what was
+committed.
+
+The tests no longer fail now and then with `Directory not empty: 'objects'`: git
+was repacking in the background while a test removed its repo.
+
+**In short:** The setup check catches more of what stops a factory running, and `./factory stop` works partway through an issue.
+
+Files: `scripts/check_setup.py`, `scripts/loop.py`, `scripts/extensions.py`,
+`scripts/adapters/__init__.py`, `scripts/adapters/repo/__init__.py`,
+`scripts/adapters/repo/github.py`, `README.md`, `skills/loop-control/SKILL.md`,
+`scripts/README.md`, `tests/README.md`, `tests/quiet_git.py` and the tests.
+
+**Do:** run `./factory check` once after you take this. It may name something it
+used to miss.
+
+## 2026-12-25 · A session transcript can no longer approve a change
+
+When an agent finished with a blank reply, the loop read its diagnostics as the
+reply. Codex, for one, prints its whole session there, so a line reading only
+`VERDICT: PASS` in the plan, the test output or the code could count as the
+reviewer's approval, and the loop opened a pull request nobody had reviewed. Now
+only the reply counts: a blank plan stops the build, and a blank review is a
+`FIX`. The diagnostics still go to `.loop/issue-N/reader_agent.stderr.txt`. A
+Claude reviewer wasn't affected. Found and fixed by Ori (`0ri` on GitHub).
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** take this version if your `reader_agent` isn't Claude, then stop the loop
+and start it again. Look over any open pull request it made whose
+`.loop/issue-N/review.md` isn't a review.
+
+## 2026-12-25 · Set up as a private copy
+
+The README's *Set up* now creates your factory's repo as private, and says why
+it's a clone and not a fork: a fork of a public repo stays public, and your
+company notes and settings end up in your factory. Both guides keep this repo as
+the `upstream` remote, so later versions are easier to bring in, and point `gh`
+at your own repo. Forking is still there as a second option, for a factory you're
+happy to have public.
+
+Files: `README.md`, `INSTALL.md`.
+
+**Do:** check that your factory's repo is private. To add `upstream` to one you
+already have: `git remote add upstream
+https://github.com/SanvioLabs/sanvio-factory-skeleton.git`, then
+`gh repo set-default <you>/<your-factory>`.
+
+## 2026-12-25 · Start here, and a guide your agent can follow
+
+A first page for someone new, with a route for people who write code and one for
+people who don't. `INSTALL.md` is the whole setup as steps a coding agent
+follows: it asks what to call the factory and which repo to start with, checks
+the tools, sets a spending limit, turns on the `projects` extension so the loop
+works your own code, and runs one issue. It asks before it creates anything. The
+README's Set up points to both, and its two references to sections elsewhere are
+links now.
+
+Files: `INSTALL.md`, `docs/start-here.md`, `docs/README.md`, `README.md`,
+`.github/release.py`, `.github/workflows/ci.yml`, `tests/test_release.py`.
+
+**Do:** nothing if your factory already runs. To work issues in a code repo of
+yours, start at step 6 of `INSTALL.md`.
+
 ## 2026-12-24 · README corrections
 
 `./factory run` waits for more issues rather than stopping when none are
@@ -37,6 +937,8 @@ Files: `README.md`.
 changes whose right answer is known, so you can compare two models or check an
 edit to your rules.
 
+**In short:** Measure how well your factory's reviewer catches mistakes, so you can compare models or rules.
+
 Files: `extensions/known.json`, `README.md`,
 `docs/specs/011-evals/SPEC.md`.
 
@@ -48,6 +950,8 @@ Files: `extensions/known.json`, `README.md`,
 technical debt or security. It drafts a few tickets for the loop, and can scan
 again before a fix's pull request opens.
 
+**In short:** Turn a security or code scanner's report into a few tickets your factory can work on.
+
 Files: `extensions/known.json`, `README.md`.
 
 **Do:** nothing.
@@ -58,6 +962,8 @@ Files: `extensions/known.json`, `README.md`.
 hello` checks it and runs its tests in a throwaway copy of your factory, with
 nothing pushed. `./factory try hello hello Pat` runs its command there.
 [`extensions/README.md`](extensions/README.md) has the steps.
+
+**In short:** Start an extension of your own and test it safely before you share it.
 
 Files: `scripts/make_extension.py`, `scripts/cli.py`, `scripts/extensions.py`,
 `tests/test_make_extension.py`, `extensions/README.md`, `README.md`.
@@ -77,6 +983,8 @@ permission rules that name them still work.
 `update` also follows an extension that moved to another folder in its repo.
 You no longer edit `factory.json` first.
 
+**In short:** Run, check and extend your factory with one command, `./factory`, on Mac, Linux and Windows.
+
 Files: `factory`, `factory.cmd`, `scripts/cli.py`, `scripts/extensions.py`,
 `scripts/check_setup.py`, `scripts/sessions.py`, `extensions/known.json`,
 `.gitattributes`, `tests/test_cli.py`, and the guides.
@@ -88,6 +996,8 @@ each one whose command you want.
 
 `./factory add` now finds `discovery`, `review-replies`,
 `pqc` and `voice` by name. README.md, *Extensions*, says what each one does.
+
+**In short:** Add discovery, review replies, a post-quantum check or voice to your factory by name.
 
 Files: `extensions/known.json`, `README.md`, `tests/test_extensions.py`.
 
@@ -146,12 +1056,12 @@ Files: `README.md`.
 
 **Do:** nothing until the next version. Then follow *Updates*.
 
-## 2026-12-23 · Set up by forking
+## 2026-12-23 · The setup check looks at which repo gh works on
 
-The README's *Set up* now forks this repo (`gh repo fork`) rather than cloning
-it, so your factory keeps `upstream` for releases. A private factory still
-starts from a clone pushed to a private repo, since a fork of a public repo
-stays public. Both paths end with `gh repo set-default`, and the setup check
+The README's *Set up* has a second option, a fork (`gh repo fork`), for a
+factory you're happy to have public. A private copy comes first, since a fork
+of a public repo stays public. Both keep this repo as `upstream` for releases
+and end with `gh repo set-default`, and the setup check
 has a new `repo` line: it fails when `gh` works on a repo other than
 `origin`'s, which is where `gh repo fork` and an `upstream` remote leave it and
 would send the loop's issues and pull requests to this repo, or when the repo
@@ -190,6 +1100,7 @@ call-log line come from.
 Files: `docs/gateway-hooks.png`, `README.md`, `docs/README.md`.
 
 **Do:** nothing.
+
 ## 2026-12-22 · A GitHub rate limit no longer stops the container
 
 At start the container checks that GitHub answers. It took GitHub's 403, sent to
@@ -298,6 +1209,7 @@ Files: `scripts/adapters/__init__.py`, `scripts/adapters/repo/__init__.py`,
 **Do:** take `scripts/adapters/` with `loop.py`; the loop doesn't start without
 it. A test or extension that patched `loop.GH` patches `adapters.repo.github.GH`
 now.
+
 ## 2026-12-21 · The container starts when GitHub won't give its address list
 
 GitHub limits unsigned requests per address, so on a busy shared address,
@@ -427,6 +1339,7 @@ Files: `.devcontainer/`, `.gitattributes`, `.github/workflows/ci.yml`,
 
 **Do:** nothing, unless you want it: the README's *In a container* has the
 two commands.
+
 ## 2026-12-21 · Epics in order, stop on a blocked issue, metrics, and the hook off by default
 
 From SPEC-005:

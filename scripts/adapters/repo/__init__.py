@@ -14,11 +14,26 @@ def item(number, title, body, markers, assignees, state):
             "assignees": list(assignees), "state": str(state).lower()}
 
 
+def has_marker(issue, cfg, key):
+    """Compare GitHub labels as the setup check does, keeping their spelling for edits."""
+    label = cfg[key]
+    if cfg.get("tracker", "github") == "github":
+        wanted = label.lower()
+        return any(name.lower() == wanted for name in issue["markers"])
+    return label in issue["markers"]
+
+
 class Tracker(Adapter):
     """Where the work items live. Markers are named by loop.json's ready_label and blocked_label."""
 
     METHODS = ("me", "ready", "blocked", "children", "state", "mark", "comment", "fields")
     has_fields = True  # False for a tracker with no custom fields, where loop.json's "fields" is refused
+    NEW_MARKER = ""  # the command that makes a marker, with {} for its name, for a tracker where each has to exist first
+
+    def markers(self):
+        """Every marker the tracker has, by name, for scripts/check_setup.py. None where one needs no making, as a
+        tag doesn't, or the adapter can't say."""
+        return None
 
     def me(self):
         """Who the loop acts as."""
@@ -28,8 +43,15 @@ class Tracker(Adapter):
         """Open items carrying the ready marker, as item()s, oldest first."""
         raise NotImplementedError
 
+    def item(self, number):
+        """One item as item() has it, with two keys more: url, its link, and comments, each with author, at and body,
+        oldest first. A third, refused, says why the loop won't take it, where its text alone decides that. For a page
+        or a person: the loop never asks. None where the adapter can't, as one from before
+        2027.01."""
+        return None
+
     def blocked(self):
-        """Open items carrying the blocked marker, as item()s."""
+        """Every open item carrying the blocked marker, as item()s with at least a number and a title."""
         raise NotImplementedError
 
     def children(self, number):

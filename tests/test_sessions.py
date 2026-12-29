@@ -12,6 +12,8 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import quiet_git  # noqa: E402,F401 (git does no upkeep behind a test that removes its repo)
 import check_setup  # noqa: E402
 import logs  # noqa: E402
 import loop  # noqa: E402
@@ -140,6 +142,32 @@ class Switching(Case):
         self.assertEqual(self.settings(), mine)
         self.assertEqual(json.loads((self.root / "loop.json").read_text()), {"base": "trunk"})
 
+    def test_session_switches_keep_other_commands_even_in_the_same_group(self):
+        path = sessions.settings_file(self.root)
+        script = "${CLAUDE_PROJECT_DIR}/scripts/sessions.py"
+        command = {"type": "command", "command": sys.executable}
+        mine = [dict(command, args=["${CLAUDE_PROJECT_DIR}/projects/web/scripts/sessions.py", "hook"]),
+                dict(command, args=[script, "show"]), dict(command, args=[script, "hook", "extra"])]
+        group = {"matcher": "custom", "hooks": mine}
+        expected = {"permissions": {"allow": ["Read"]}, "hooks": {"Stop": [group]}}
+        old = dict(command, command="old-python", args=[script, "hook"])
+        sessions.write_json(path, dict(expected, hooks={"Stop": [dict(group, hooks=mine + [old])]}))
+        sessions.turn_off(self.root)
+        self.assertEqual(self.settings(), expected)
+        sessions.turn_on(self.root)
+        sessions.turn_on(self.root)
+        self.assertEqual(self.settings()["hooks"]["Stop"][0], group)
+        self.assertEqual(len(self.settings()["hooks"]["Stop"]), 2)
+        sessions.turn_off(self.root)
+        self.assertEqual(self.settings(), expected)
+
+    def test_setup_needs_the_recorder_even_if_a_report_hook_uses_the_same_script(self):
+        sessions.turn_on(self.root)
+        settings = self.settings()
+        settings["hooks"]["Stop"][0]["hooks"][0]["args"][-1] = "show"
+        sessions.write_json(sessions.settings_file(self.root), settings)
+        self.assertEqual(check_setup.check_sessions(self.root)[0], "FAIL")
+
     def test_a_file_it_cannot_read_is_left_alone(self):
         path = sessions.settings_file(self.root)
         path.parent.mkdir()
@@ -169,14 +197,40 @@ class Switching(Case):
 
 
 class Reading(unittest.TestCase):
+    def test_resuming_counts_each_interval_once_and_keeps_the_event_totals(self):
+        text = "\n".join((
+            "2026-12-24T10:00:00 INFO a START startup",
+            "2026-12-24T10:01:00 INFO a ASKED",
+            "2026-12-24T10:02:00 INFO b START startup",
+            "2026-12-24T10:03:00 INFO a CHANGED notes.md",
+            "2026-12-24T10:05:00 INFO a END exit",
+            "2026-12-24T10:07:00 INFO b END exit",
+            "2026-12-25T10:00:00 INFO a START resume",
+            "2026-12-25T10:01:00 INFO a ASKED",
+            "2026-12-25T10:02:00 INFO a CHANGED notes.md",
+            "2026-12-25T10:05:00 INFO a END exit"))
+        self.assertEqual(sessions.summary(text).splitlines(), [
+            "2026-12-24 10:00 a  10 min, messages 2, files changed 1, warnings 0, errors 0",
+            "2026-12-24 10:02 b  5 min, messages 0, files changed 0, warnings 0, errors 0"])
+
+    def test_a_filtered_log_without_starts_cannot_supply_a_duration(self):
+        text = "2026-12-24T10:00:00 WARN a FAILED\n2026-12-25T10:00:00 ERROR a NO ANSWER"
+        self.assertIn("duration unknown (incomplete), messages 0, files changed 0, warnings 1, errors 1",
+                      sessions.summary(text))
+
+    def test_a_missing_end_counts_only_to_the_last_event_before_resume(self):
+        text = "\n".join(("2026-12-24T10:00:00 INFO a START startup", "2026-12-24T10:02:00 INFO a ASKED",
+                          "2026-12-25T10:00:00 INFO a START resume", "2026-12-25T10:05:00 INFO a END exit"))
+        self.assertIn("7 min (incomplete)", sessions.summary(text))
+
     def test_a_line_for_each_session_newest_first(self):
         text = "\n".join((
             "2026-12-24T10:00:00 INFO aaaaaaaa START startup, x", "2026-12-24T10:01:00 INFO aaaaaaaa ASKED a message of 5 characters",
             "2026-12-24T11:00:00 INFO bbbbbbbb START startup, x", "2026-12-24T11:02:00 WARN bbbbbbbb FAILED Bash after 1.0s",
             "2026-12-24T11:03:00 INFO bbbbbbbb CHANGED a.md", "2026-12-24T11:04:00 INFO bbbbbbbb CHANGED a.md", "junk"))
         self.assertEqual(sessions.summary(text).splitlines(), [
-            "2026-12-24 11:00 bbbbbbbb  4 min, messages 0, files changed 1, warnings 1, errors 0",
-            "2026-12-24 10:00 aaaaaaaa  1 min, messages 1, files changed 0, warnings 0, errors 0"])
+            "2026-12-24 11:00 bbbbbbbb  4 min (incomplete), messages 0, files changed 1, warnings 1, errors 0",
+            "2026-12-24 10:00 aaaaaaaa  1 min (incomplete), messages 1, files changed 0, warnings 0, errors 0"])
 
 
 if __name__ == "__main__":

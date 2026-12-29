@@ -2,7 +2,8 @@
 
 repo/ holds where the loop's work comes from and where its pull requests go: a tracker and a code host, which
 loop.json's "tracker" and "code_host" name, "github" by default. Any other name is scripts/adapters/repo/<name>.py,
-which an extension places, with a dash in the name an underscore in the file. Another kind of adapter, such as one
+which an extension places, with a dash in the name an underscore in the file. cost/ holds what prices a session whose
+agent gave no dollars (SPEC-018): loop.json's "cost" names one, and there's none unless it does. Another kind of adapter, such as one
 that sends notifications, gets a folder of its own beside repo/ and a row in KINDS.
 
 load() builds the one a setting names, and refuses one that's missing, fails to import, or leaves a method of its
@@ -20,13 +21,15 @@ from pathlib import Path
 FOLDER = Path(__file__).resolve().parent
 NAME = re.compile(r"^[a-z][a-z0-9_-]{0,39}$")
 # Each setting: the folder its adapters live in, and the interface class one of them has.
-KINDS = {"tracker": ("repo", "Tracker"), "code_host": ("repo", "CodeHost")}
+KINDS = {"tracker": ("repo", "Tracker"), "code_host": ("repo", "CodeHost"), "cost": ("cost", "Cost")}
 
 
 class AdapterError(Exception):
-    """One line: which adapter couldn't do what, and why, with no item text in it."""
+    """One line: which adapter couldn't do what, and why, with no item text in it. fix says what to do about it,
+    where the adapter knows better than its caller."""
 
-    def __init__(self, action, adapter=None, why=None):
+    def __init__(self, action, adapter=None, why=None, fix=None):
+        self.fix = fix
         self.why = " ".join(str(why).split()) if why else ""
         text = action if adapter is None else "{} could not {}".format(adapter, action)
         if self.why:
@@ -40,6 +43,11 @@ class Adapter:
 
     def __init__(self, run, cfg):
         self.run, self.cfg = run, cfg
+
+    def signed_in(self):
+        """True, or one line saying why its sign-in doesn't work, for scripts/check_setup.py. None when this adapter
+        has no way to say, and then nothing is said."""
+        return None
 
 
 def load(kind, name, run, cfg):
@@ -56,8 +64,8 @@ def load(kind, name, run, cfg):
     path = FOLDER / folder / (module + ".py")
     where = "scripts/adapters/{}/{}.py".format(folder, module)
     if not path.is_file():
-        raise AdapterError("{}, and there's no {}: add the extension that supplies it, or set github".format(
-            said, where))
+        raise AdapterError("{}, and there's no {}: add the extension that supplies it, or {}".format(
+            said, where, "take it out" if kind == "cost" else "set github"))
     full = "adapters.{}.{}".format(folder, module)
     loaded = sys.modules.get(full)  # loaded once, so a test can stand in for what it calls
     try:
@@ -75,4 +83,9 @@ def load(kind, name, run, cfg):
     missing = [method for method in base.METHODS if getattr(cls, method) is getattr(base, method)]
     if missing:
         raise AdapterError("{}, and its {} has no {}".format(said, cls_name, ", ".join(missing)))
-    return cls(run, cfg)
+    try:
+        return cls(run, cfg)
+    except AdapterError:
+        raise
+    except Exception as err:
+        raise AdapterError("{}, and {} can't be set up".format(said, where), why=err)
