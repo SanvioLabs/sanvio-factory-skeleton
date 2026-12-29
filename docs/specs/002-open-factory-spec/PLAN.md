@@ -137,8 +137,7 @@ folder outside both repos (AC-006).
 ## Rollout
 
 Two draft pull requests in the extensions repo, export and then import on top of it,
-and one here for `known.json`. For `2027.02`, so none merges before the January 19
-cut. As with the others, the extensions release goes out first.
+and one here for `known.json`. For `2027.01`. As with the others, the extensions release goes out first.
 
 ## Rollback Plan
 
