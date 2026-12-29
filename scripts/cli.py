@@ -14,6 +14,7 @@ import difflib
 import importlib.machinery
 import importlib.util
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -27,6 +28,8 @@ CORE = {
     "update": ("extensions.py", True, "Update an extension, as a pull request"),
     "remove": ("extensions.py", True, "Take an extension out, as a pull request"),
     "list": ("extensions.py", True, "The extensions that are on"),
+    "hooks": ("extension_hooks.py", False, "The hooks your extensions offer: show, on or off"),
+    "mode": ("modes.py", False, "How much an extension may do without you: show or change it"),
     "new": ("make_extension.py", True, "Start an extension of your own: its starter files"),
     "try": ("make_extension.py", True, "Run your extension from a folder here, before you push it"),
     "sessions": ("sessions.py", False, "Log the sessions you hold with the agent yourself: on, off or show"),
@@ -111,6 +114,8 @@ def find(root, command):
 
 def main(argv=None, root=ROOT):
     args = list(sys.argv[1:] if argv is None else argv)
+    if os.name == "nt":  # start programs from PATH, never from the current folder: scripts/hooks.py has the rest
+        os.environ.setdefault("NoDefaultCurrentDirectoryInExePath", "sanvio-factory")
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")

@@ -76,7 +76,7 @@ def check_tools(which=shutil.which, tools=("gh",), sign_in="gh auth login"):
 
 def check_agents(root, which=shutil.which, cfg=None):
     """Whether the program each agent command starts with is installed here."""
-    cfg, missing, unnamed = cfg or {}, {}, []
+    cfg, missing, unnamed, codex = cfg or {}, {}, [], []
     for setting in ("agent", "reader_agent"):
         try:
             name = loop.split_command(cfg.get(setting, loop.DEFAULTS[setting]))[0]
@@ -84,6 +84,8 @@ def check_agents(root, which=shutil.which, cfg=None):
             unnamed.append(setting)
             continue
         found = which(name) or (name if "/" in name.replace("\\", "/") and (Path(root) / name).is_file() else None)
+        if re.fullmatch(r"codex(?:\.(?:cmd|bat|exe|ps1))?", name.replace("\\", "/").split("/")[-1].lower()):
+            codex.append(setting)
         if not found:
             missing.setdefault(name, []).append(setting)
         elif loop.on_windows() and not Path(name).suffix and Path(found).suffix.lower() in (".cmd", ".bat"):
@@ -97,6 +99,9 @@ def check_agents(root, which=shutil.which, cfg=None):
         return ("FAIL", "agents: " + "; ".join("{} isn't installed here, and loop.json's {} start{} with it".format(
             name, " and ".join(settings), "" if len(settings) > 1 else "s") for name, settings in missing.items()),
                 "Install it and sign in, or set another command (README.md, Using Codex)")
+    if codex and loop.cost_budget(cfg)[0] is not None:
+        return ("WARN", "agents: Codex (" + " and ".join(codex) + ") reports no cost, so max_issue_cost_usd "
+                        "cannot limit its spending", "Check usage in your OpenAI account")
     return ("PASS", "agents: the commands loop.json starts are installed", None)
 
 
@@ -247,6 +252,38 @@ def check_extensions(root):
     return ("PASS", "extensions: {} on, every file in place".format(len(manifest["extensions"])), None)
 
 
+def check_loop_hooks(root):
+    """loop.json's hooks can be used, each script is there, and an extension's is still what it offers (SPEC-012)."""
+    import extension_hooks
+    try:
+        failed, warned = extension_hooks.problems(root)
+    except extensions.Refused as why:
+        return ("FAIL", "loop hooks: {}".format(why), "Fix it, then run this again.")
+    if failed:
+        return ("FAIL", "loop hooks: {}".format("; ".join(failed)), "Put the file back, or take that hook out of loop.json.")
+    if warned:
+        return ("WARN", "loop hooks: {}".format("; ".join(warned)), None)
+    return ("PASS", "loop hooks: every one can run", None)
+
+
+def check_modes(root):
+    """loop.json's modes are ones the extensions have (SPEC-013). None when loop.json can't be read, said above."""
+    import extension_hooks
+    import modes
+    try:
+        extension_hooks.read_settings(root)
+        extensions.manifest_at(extensions.Disk(root))
+    except extensions.Refused:
+        return None
+    try:
+        wrong = modes.problems(root)
+    except extensions.Refused as why:
+        wrong = [str(why)]
+    if wrong:
+        return ("FAIL", "modes: {}".format("; ".join(wrong)), "Set it with ./factory mode, or take it out of loop.json.")
+    return ("PASS", "modes: nothing in loop.json an extension can't keep to", None)
+
+
 def gh_api(cmd, cwd=None):
     """(exit code, stdout) for a gh command. gh writes an API error's JSON to stdout, so the code decides."""
     try:
@@ -322,9 +359,12 @@ def check_repo(root, run=None, cfg=None):
         return ("WARN", "repo: couldn't ask gh which repo it works on, so it isn't known whether that's "
                         "{}".format(origin), "gh repo set-default " + origin)
     if found["nameWithOwner"].lower() != origin.lower():
-        return ("FAIL", "repo: gh works on {}, not {} (origin), so the loop would take that repo's issues and "
-                        "open its pull requests there".format(found["nameWithOwner"], origin),
+        return ("FAIL", "repo: gh works on {}, not {} (origin), so the loop would open its pull requests "
+                        "on the wrong repo".format(found["nameWithOwner"], origin),
                 "gh repo set-default " + origin)
+    tracker = (cfg or {}).get("tracker", "github")
+    if tracker != "github":
+        return ("PASS", "repo: gh works on {} for pull requests, with {} as the tracker".format(origin, tracker), None)
     if found.get("hasIssuesEnabled") is False:
         return ("FAIL", "repo: issues are off on {} (a fork starts with them off), so the loop has nothing to "
                         "take".format(origin), "gh repo edit {} --enable-issues".format(origin))
@@ -343,7 +383,8 @@ def run(root=ROOT, which=shutil.which, protection=None, repo=None, sign_in=None,
             marked = (labels or (lambda: check_labels(cfg, ask)))()
     results = [check_python(), check_adapters(cfg), tools, check_agents(root, which, cfg), signed,
                (origin or (lambda: check_origin(root, base)))(), repo(), marked, check_hooks(root),
-               check_entry(root), check_tests(root), check_sessions(root), check_extensions(root), protection(base)]
+               check_entry(root), check_tests(root), check_sessions(root), check_extensions(root),
+               check_loop_hooks(root), check_modes(root), protection(base)]
     results = [result for result in results if result]
     for status, line, fix in results:
         print("{:4}  {}".format(status, line))

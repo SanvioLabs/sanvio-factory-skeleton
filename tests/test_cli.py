@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import cli  # noqa: E402
 import extensions as ext  # noqa: E402
+import hooks  # noqa: E402
 
 WINDOWS = os.name == "nt"
 SHA = "a" * 40
@@ -189,7 +190,8 @@ class WindowsShells(Case):
         if run is None or not shutil.which(run[0]):
             self.skipTest("no " + shell)
         done = subprocess.run(run, input=line + "\n", cwd=str(self.root), capture_output=True, text=True, timeout=90,
-                              encoding="utf-8", errors="replace")
+                              encoding="utf-8", errors="replace",
+                              env=hooks.shell_env())  # a person's shell doesn't have what importing hooks sets here
         got = re.search(r'\{"args".*\}', done.stdout)
         return json.loads(got.group(0))["args"] if got else None, done.stdout + done.stderr
 
@@ -276,6 +278,29 @@ MACHINE = {
 
 
 class Guides(unittest.TestCase):
+    def test_install_uses_the_selected_source_before_creating_a_factory(self):
+        guide = (ROOT / "INSTALL.md").read_text(encoding="utf-8")
+        create = guide.split("## 3. ", 1)[1].split("## 4. ", 1)[0]
+        repo = "https://github.com/SanvioLabs/sanvio-factory-skeleton.git"
+        self.assertIn("git clone -b main " + repo, create)
+        self.assertIn("git clone -b staging " + repo + " <path>\ncd <path>\ngit switch -c main", create)
+        before_create = create.split("gh repo create", 1)[0]
+        self.assertIn("`INSTALL.md`", before_create)
+        self.assertIn("`factory`", before_create)
+        projects = guide.split("## 6. ", 1)[1].split("## 7. ", 1)[0]
+        commands = [line for line in projects.splitlines() if line.startswith("./factory add projects")]
+        self.assertCountEqual(commands, ["./factory add projects" + ref + dry
+                                         for ref in ("", " --ref staging") for dry in (" --dry-run", "")])
+
+    def test_install_and_start_here_offer_matching_archives_and_guides(self):
+        guide = (ROOT / "INSTALL.md").read_text(encoding="utf-8")
+        start = (ROOT / "docs/start-here.md").read_text(encoding="utf-8")
+        offline = guide.split("## Without GitHub", 1)[1]
+        for ref in ("main", "staging"):
+            self.assertIn("/refs/heads/" + ref + ".zip", offline)
+            self.assertIn("/" + ref + "/INSTALL.md", start)
+        self.assertIn("skills/orientation/SKILL.md", offline)
+
     def test_a_person_is_told_the_command_and_not_the_file(self):
         scripts = {script for script, _, _ in cli.CORE.values()}
         named = re.compile(r"(?:python3?|py -3) scripts[/\\]({})|`scripts/({}) [a-z]".format(

@@ -90,7 +90,7 @@ covers. The suite runs on Linux, macOS and Windows, on Python 3.9 and 3.13.
    fixes a wrong "running" after a power cut whether or not the page ships.
 2. The board, to look at only.
 3. The four actions.
-4. The history hooks, then the live and watched checks. Ships as `2027.02`.
+4. The history hooks, then the live and watched checks. Ships as `2027.01`.
 5. Trends, in `2027.03`.
 
 ## Rollback Plan

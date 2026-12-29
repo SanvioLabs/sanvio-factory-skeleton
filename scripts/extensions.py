@@ -40,13 +40,13 @@ MANIFEST = "factory.json"
 ALLOWED = ("agents", "docs", "examples", "gates", "scripts", "skills", "steering", "tests")
 # Core files inside those folders, which no extension may write: the loop, the checks, this script, the folder
 # READMEs an extension adds rows to, and core's own tests.
-CORE = {"scripts/loop.py", "scripts/cli.py", "tests/test_cli.py", "scripts/make_extension.py",
-        "tests/test_make_extension.py", "scripts/logs.py", "scripts/sessions.py", "scripts/hooks.py", "scripts/export.py", "scripts/check_setup.py",
+CORE = {"scripts/modes.py", "tests/test_modes.py", "scripts/extension_hooks.py", "tests/test_extension_hooks.py", "scripts/loop.py", "scripts/cli.py", "tests/test_cli.py", "scripts/make_extension.py",
+        "tests/test_make_extension.py", "scripts/logs.py", "scripts/processes.py", "scripts/sessions.py", "scripts/hooks.py", "scripts/export.py", "scripts/check_setup.py",
         "scripts/extensions.py", "scripts/gateway.py", "scripts/adapters/__init__.py", "scripts/adapters/repo/__init__.py",
         "scripts/adapters/repo/github.py",
         "tests/test_adapters.py", "tests/test_logs.py", "tests/test_sessions.py", "tests/test_loop.py", "tests/test_hooks.py", "tests/test_export.py",
         "tests/test_check_setup.py", "tests/test_extensions.py", "tests/test_gateway.py", "tests/quiet_git.py",
-        "tests/test_quiet_git.py"} | {
+        "tests/test_quiet_git.py", "tests/parallel.py", "tests/test_parallel.py"} | {
     "{}/README.md".format(folder) for folder in ALLOWED}
 NAME = re.compile(r"^[a-z][a-z0-9-]{0,39}$")
 COMMIT = re.compile(r"^[0-9a-f]{40}$")
@@ -60,6 +60,14 @@ Plan = namedtuple("Plan", "writes deletes rows_add rows_remove manifest kept lef
 
 class Refused(Exception):
     """Why a command changed nothing, in words for the person who ran it."""
+
+
+class Partly(Refused):
+    """Why a command stopped after it had changed something, which the message says."""
+
+
+class PullRequestFailed(Refused):
+    """The branch was pushed, but opening the pull request failed."""
 
 
 # -- the manifest ---------------------------------------------------------
@@ -91,6 +99,8 @@ def read_manifest(text):
                 check_source(pack.get("source"))
             check_commands(entry.get("commands", {}), entry["files"], taken)
             taken.update(dict.fromkeys(entry.get("commands", {}), name))
+            check_hooks(entry.get("hooks", {}), entry["files"])
+            check_modes(entry.get("modes", {}))
         except Refused as why:
             raise Refused("{}: extension {}: {}".format(MANIFEST, name, why))
     return manifest
@@ -135,13 +145,32 @@ def check_commands(commands, files, taken=()):
                 command, script))
 
 
+def check_hooks(offered, files):
+    """Refused unless each hook an extension offers is sound (SPEC-012)."""
+    if offered != {}:
+        import extension_hooks  # here, not above: it needs this file, and the loop, and most extensions offer none
+        extension_hooks.check_offered(offered, files)
+
+
+def check_modes(offered):
+    """Refused unless the modes an extension has are sound (SPEC-013)."""
+    if offered != {}:
+        import modes  # here, not above: it needs this file, and few extensions have any
+        modes.check_offered(offered)
+
+
 def others_commands(manifest, name):
     return {command: other for other, entry in manifest["extensions"].items() if other != name
             for command in entry.get("commands", {})}
 
 
 def with_commands(entry, extension):
-    """entry with extension's commands, or with no commands key when it has none, so factory.json stays as it was."""
+    """entry with extension's commands, the hooks it offers and its modes, or with no such key when it has none, so
+    factory.json stays as it was."""
+    for key in ("hooks", "modes"):
+        entry.pop(key, None)
+        if extension.get(key):
+            entry[key] = json.loads(json.dumps(extension[key]))
     entry.pop("commands", None)
     if extension.get("commands"):
         entry["commands"] = {c: {"script": w["script"], "help": w["help"]} for c, w in extension["commands"].items()}
@@ -211,9 +240,14 @@ def digest(data):
     return hashlib.sha256(data.replace(b"\r\n", b"\n")).hexdigest()
 
 
+def inspect_files(files, tree):
+    """Read each installed path once. Missing files may need restoring, edited ones must be kept."""
+    present = {path: digest(data) for path in files if (data := tree.get(path)) is not None}
+    return present, {path for path in present if present[path] != files[path]}
+
+
 def adapted(files, tree):
-    """The paths of files whose bytes in tree no longer match the hash recorded when they were placed."""
-    return sorted(path for path, want in files.items() if tree.get(path) is not None and digest(tree.get(path)) != want)
+    return sorted(inspect_files(files, tree)[1])
 
 
 # -- the factory's files ---------------------------------------------------
@@ -299,6 +333,18 @@ def expand(entries, listing):
     return out
 
 
+def load_files(source, folder, name, mismatch="the extension there is {}, not {}"):
+    """Select the same files for add, update and try. Each reader enforces its own source rules."""
+    path = posixpath.join(folder, "extension.json")
+    raw = source.read(path)
+    extension = read_extension(raw.decode("utf-8"))
+    if extension["name"] != name:
+        raise Refused(mismatch.format(extension["name"], name))
+    extension["files"] = expand(extension["files"], source.entries)
+    paths = dict.fromkeys(item["from"] for item in extension["files"])
+    return extension, {p: raw if p == path else source.read(p) for p in paths}
+
+
 def pack_folders(extension):
     spec = extension.get("packs") or {}
     return tuple(folder for folder in (spec.get("into"),) + tuple(spec.get("follow", {}).values()) if folder)
@@ -314,7 +360,7 @@ def place(extension, files, tree, mine=()):
             raise Refused("two files go to {}".format(to))
         if item["from"] not in files:
             raise Refused("{} isn't in the source".format(item["from"]))
-        if tree.get(to) is not None and to not in mine:
+        if to not in mine and tree.get(to) is not None:
             raise Refused("{} is already in the factory and isn't the extension's, so it was left as it is".format(to))
         writes[to] = files[item["from"]]
     return writes
@@ -339,6 +385,8 @@ def plan_add(manifest, extension, source, files, tree, packs=()):
     writes = place(extension, files, tree)
     check_rows(extension, tree, writes)
     check_commands(extension.get("commands", {}), writes, others_commands(manifest, name))
+    check_hooks(extension.get("hooks", {}), writes)
+    check_modes(extension.get("modes", {}))
     recorded_packs = []
     into = pack_folders(extension)
     for pack in packs:
@@ -389,25 +437,16 @@ def plan_update(manifest, extension, source, files, tree):
         raise Refused("{} isn't on; add it first".format(name))
     check_update_requirements(manifest["extensions"], extension)
     old = entry["files"]
-    changed_by_person = set(adapted(old, tree))
+    present, kept = inspect_files(old, tree)
     wanted = place(extension, files, tree, mine=old)
-    writes, kept, recorded = {}, [], {}
-    for to, data in wanted.items():
-        if to in changed_by_person:
-            kept.append(to)
-            recorded[to] = old[to]
-        else:
-            recorded[to] = digest(data)
-            if old.get(to) != digest(data) or tree.get(to) is None:
-                writes[to] = data
-    deletes = []
-    for to in sorted(set(old) - set(wanted)):
-        if to in changed_by_person:
-            kept.append(to)
-        elif tree.get(to) is not None:
-            deletes.append(to)
+    # Keep the original hash of a local edit so the next update still recognizes it.
+    recorded = {to: old[to] if to in kept else digest(data) for to, data in wanted.items()}
+    writes = {to: data for to, data in wanted.items() if to not in kept and recorded[to] != present.get(to)}
+    deletes = sorted(present.keys() - wanted.keys() - kept)
     check_rows(extension, tree, writes)
     check_commands(extension.get("commands", {}), wanted, others_commands(manifest, name))
+    check_hooks(extension.get("hooks", {}), wanted)
+    check_modes(extension.get("modes", {}))
     rows_remove = {t: [r for r in rows if r not in extension["rows"].get(t, [])] for t, rows in entry["rows"].items()}
     rows_add = {t: [r for r in rows if r not in entry["rows"].get(t, [])] for t, rows in extension["rows"].items()}
     after = json.loads(json.dumps(manifest))
@@ -471,11 +510,23 @@ def resolve(repo, ref, allow_file=None):
     check_source({"repo": repo, "commit": "0" * 40}, allow_file=allow_file)
     if COMMIT.match(ref or ""):
         return ref
-    code, out = git("ls-remote", "--", repo, ref or "HEAD")
-    shas = [line.split()[0] for line in out.splitlines() if line.strip()] if code == 0 else []
-    if not shas or not COMMIT.match(shas[0]):
-        raise Refused("couldn't find {} in {}: {}".format(ref or "HEAD", repo, out.strip()[:200]))
-    return shas[0]
+    ref = ref or "HEAD"
+    names = [ref] if ref == "HEAD" or ref.startswith("refs/") else ["refs/heads/" + ref, "refs/tags/" + ref]
+    # ls-remote also matches suffixes. Take only an exact name and its peeled target.
+    code, out = git("ls-remote", "--", repo, *names, *(name + "^{}" for name in names))
+    found = {}
+    if code == 0:
+        for line in out.splitlines():
+            sha, tab, name = line.partition("\t")
+            if tab:
+                found[name] = sha
+    matches = [name for name in names if name in found]
+    if len(matches) > 1:
+        raise Refused("{} names both a branch and a tag: use {} or {}".format(ref, *matches))
+    pin = found.get(matches[0] + "^{}", found[matches[0]]) if matches else None
+    if not pin or not COMMIT.match(pin):
+        raise Refused("couldn't find {} in {}: {}".format(ref, repo, out.strip()[:200]))
+    return pin
 
 
 def default_branch(repo, allow_file=None):
@@ -715,6 +766,14 @@ def branch_tip(root, branch):
     return tip
 
 
+def manual_pr(out, branch, base, title, body):
+    """Leave the same review instructions a person would get from the automatic pull request."""
+    out("Pushed {} to origin. Check for an existing pull request before opening one into {}.".format(branch, base))
+    out("Title: " + title)
+    out("Body:")
+    out(body)
+
+
 def land(root, op, name, make_plan, describe, dry_run=False, out=print):
     """Plan in a detached checkout of origin/<base>. Only publication needs a named branch, on origin."""
     base = base_branch(root)
@@ -751,22 +810,50 @@ def land(root, op, name, make_plan, describe, dry_run=False, out=print):
                     raise Refused("git {} failed: {}".format(args[0], said.strip()[:300]))
             azure = azure_repo(root)
             if azure:  # git can push there, but only a person or the loop's adapter can open a pull request
-                out("pushed {}. Open its pull request here:".format(branch))
+                manual_pr(out, branch, base, title, body)
+                out("Open the pull request here:")
                 out("{}/pullrequestcreate?sourceRef={}&targetRef={}".format(azure, quote(branch, safe=""),
                                                                             quote(base, safe="")))
                 return plan
-            done = subprocess.run(GH + ["pr", "create", "--base", base, "--head", branch, "--title", title,
-                                        "--body", body], cwd=str(where), capture_output=True)
+            try:
+                done = subprocess.run(GH + ["pr", "create", "--base", base, "--head", branch, "--title", title,
+                                            "--body", body], cwd=str(where), capture_output=True)
+            except OSError as err:
+                manual_pr(out, branch, base, title, body)
+                raise PullRequestFailed("{} is pushed, but gh could not start: {}".format(branch, err)) from err
             said = (done.stdout + done.stderr).decode("utf-8", "replace").strip()
             if done.returncode != 0:
-                raise Refused("{} is pushed, but the pull request couldn't be opened: {}".format(branch, said[:300]))
+                manual_pr(out, branch, base, title, body)
+                raise PullRequestFailed("{} is pushed, but gh could not confirm a pull request: {}".format(
+                    branch, said[:300]))
             out(said.splitlines()[-1] if said else branch)
             return plan
         finally:
             git("worktree", "remove", "--force", str(where), cwd=root)
 
 
-def pr_body(op, name, plan, source=None, moved_from=None):
+def hook_lines(writes):
+    """A line for each hook in the JSON files a plan writes. It's a command from someone else's repo, so it's shown
+    whole, as JSON on one line, in a code span longer than any run of backticks in it."""
+    lines = []
+    for path, data in sorted(writes.items()):
+        if not path.endswith(".json"):
+            continue
+        try:
+            found = json.loads(data.decode("utf-8") if isinstance(data, bytes) else data)
+        except ValueError:
+            continue
+        hooks = found.get("hooks") if isinstance(found, dict) else None
+        for hook in hooks if isinstance(hooks, list) else [hooks] if hooks else []:
+            shown = json.dumps(hook)
+            ticks = "`" * (1 + max([len(run) for run in re.findall("`+", shown)] or [0]))
+            lines.append("- `{}`: {}{}{}".format(path, ticks, shown, ticks))
+    return lines
+
+
+def pr_body(op, name, plan, source=None, moved_from=None, before=None):
+    """The pull request's text. before is the extension's factory.json entry until now, for an update."""
+    before = before or {}
     lines = []
     if source is not None:
         lines += ["From {} (`{}`) at `{}`.".format(source["repo"], source.get("path", ""), source["commit"]), ""]
@@ -780,10 +867,21 @@ def pr_body(op, name, plan, source=None, moved_from=None):
                          ("Leaves, since the extension didn't place it", plan.left)):
         if paths:
             lines += ["**{}:**".format(label)] + ["- `{}`".format(p) for p in paths] + [""]
+    hooks = hook_lines(plan.writes)
+    if hooks:
+        lines += ["**Hooks, commands that run here as you:**"] + hooks + [""]
     commands = plan.manifest["extensions"].get(name, {}).get("commands", {})
     if commands:
         lines += ["**Commands:**"] + ["- `./factory {}`: {} (`{}`)".format(c, w["help"], w["script"])
                                       for c, w in sorted(commands.items())] + [""]
+    offered = plan.manifest["extensions"].get(name, {}).get("hooks", {})
+    if op != "remove" and (offered or before.get("hooks")):
+        import extension_hooks
+        lines += extension_hooks.offers(name, offered, before.get("hooks"))
+    has = plan.manifest["extensions"].get(name, {}).get("modes", {})
+    if op != "remove" and has:
+        import modes
+        lines += modes.offers(name, has, before.get("modes"))
     if plan.setup:
         lines += ["**After merging:**"] + ["- " + step for step in plan.setup] + [""]
     return "\n".join(lines)
@@ -827,11 +925,7 @@ def add(root, name, repo=None, path=None, ref=None, pack=None, dry_run=False, al
     check_source(source, allow_file=allow_file)
     with tempfile.TemporaryDirectory(prefix="sanvio-source-") as tmp:
         fetched = Source(source, tmp, allow_file=allow_file)
-        extension = read_extension(fetched.read(posixpath.join(source["path"], "extension.json")).decode("utf-8"))
-        if extension["name"] != name:
-            raise Refused("the extension there is {}, not {}".format(extension["name"], name))
-        extension["files"] = expand(extension["files"], sorted(fetched.entries))
-        files = {item["from"]: fetched.read(item["from"]) for item in extension["files"]}
+        extension, files = load_files(fetched, source["path"], name)
         packs = []
         spec = extension.get("packs") or {}
         wanted = pack or spec.get("default")
@@ -873,27 +967,53 @@ def update(root, name, ref=None, dry_run=False, allow_file=None, out=print):
         fetched = Source(source, tmp, allow_file=allow_file)
         recorded, source["path"] = source.get("path", ""), folder_now(name, source, fetched.entries, root)
         moved_from = recorded if recorded != source["path"] else None
-        extension = read_extension(fetched.read(posixpath.join(source["path"], "extension.json")).decode("utf-8"))
-        extension["files"] = expand(extension["files"], sorted(fetched.entries))
-        files = {item["from"]: fetched.read(item["from"]) for item in extension["files"]}
+        extension, files = load_files(fetched, source["path"], name)
 
         def make(tree):
-            return plan_update(manifest_at(tree), extension, source, files, tree)
+            plan = plan_update(manifest_at(tree), extension, source, files, tree)
+            now = plan.manifest["extensions"][name]
+            import extension_hooks
+            import modes
+            extension_hooks.before_update(root, name, [to for to in entry["files"] if to not in now["files"]])
+            modes.before_update(root, name, now.get("modes", {}))
+            return plan
 
         def describe(plan):
-            return ("Update the {} extension".format(name), pr_body("update", name, plan, source, moved_from),
+            return ("Update the {} extension".format(name), pr_body("update", name, plan, source, moved_from, entry),
                     changelog_entry("update", name, plan, extension, source))
         return land(root, "update", name, make, describe, dry_run, out)
 
 
 def remove(root, name, drop_adapted=False, dry_run=False, out=print):
+    """Take an extension out, its hooks first (SPEC-012 REQ-010): once its pull request merges, one left on would fail.
+    Its mode goes too, so adding it again starts at ask."""
+    import extension_hooks
+    import modes
+    tree = Disk(root)
+    taken, mode = [], None
+    if name in manifest_at(tree)["extensions"]:
+        plan_remove(manifest_at(tree), name, tree, drop_adapted)  # so what it refuses, it refuses before any hook goes
+        taken = extension_hooks.before_removal(root, name, dry_run, out)
+        mode = modes.with_mode(root, name, None, dry_run)
+    undone = " and ".join((["its hooks are off"] if taken else []) + (["its mode, {}, isn't set".format(mode)] if mode else []))
+    back = " and ".join((["./factory hooks on " + name] if taken else []) + (
+        ["./factory mode {} {}".format(name, mode)] if mode else []))
+
     def make(tree):
         return plan_remove(manifest_at(tree), name, tree, drop_adapted)
 
     def describe(plan):
         return ("Turn off the {} extension".format(name), pr_body("remove", name, plan),
                 changelog_entry("remove", name, plan))
-    return land(root, "remove", name, make, describe, dry_run, out)
+    try:
+        plan = land(root, "remove", name, make, describe, dry_run, out)
+    except Refused as why:
+        if undone and not dry_run:
+            raise Partly("{}. {}. To have that back: {}".format(str(why).rstrip("."), undone[0].upper() + undone[1:], back))
+        raise
+    if undone and not dry_run:
+        out("{} already. If you don't merge that, put it back with {}".format(undone[0].upper() + undone[1:], back))
+    return plan
 
 
 def listing(root):
@@ -941,6 +1061,12 @@ def main(argv=None, root=ROOT):
             remove(root, args.name, args.drop_adapted, args.dry_run)
         else:
             print("\n".join(listing(root)))
+    except Partly as why:
+        print("STOPPED: {}".format(why), file=sys.stderr)
+        return 1
+    except PullRequestFailed as why:
+        print("ERROR: {}".format(why), file=sys.stderr)
+        return 1
     except Refused as why:
         print("REFUSED: {}. Nothing was changed.".format(why), file=sys.stderr)
         return 1
@@ -948,4 +1074,5 @@ def main(argv=None, root=ROOT):
 
 
 if __name__ == "__main__":
+    sys.modules["extensions"] = sys.modules["__main__"]  # extension_hooks.py imports this file: one copy, one Refused
     sys.exit(main())

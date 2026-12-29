@@ -222,6 +222,7 @@ None identified for this spec.
 - A loop on another machine, such as a small always-on computer. It needs a safe way to read that
   machine's files, so it gets a spec of its own once this one has been used.
 - Alerts when a card reaches *Needs you*.
+- A team's own panels beside the board. SPEC-024 has them.
 - Spend by step, model or agent. The `usage` extension (SPEC-018) reports that.
 
 ## Open Questions
@@ -233,5 +234,5 @@ All answered by Pat, 2026-12-25:
 - [x] The first version covers this machine only.
 - [x] Q1. The page can start the loop too, after asking.
 - [x] Q2. Board and Trends are two views of one extension.
-- [x] Q3. The board and its history ship in February, `2027.02`, and Trends in March,
-  `2027.03`.
+- [x] Q3. The board and its history ship in January, `2027.01` (first planned for
+  February), and Trends in March, `2027.03`.

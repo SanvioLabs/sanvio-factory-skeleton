@@ -1,4 +1,6 @@
 """scripts/adapters: the tracker and code host the loop talks to (SPEC-008)."""
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -284,6 +286,7 @@ class TheLoop(unittest.TestCase):
         self.assertNotIn("github.com", source)
         self.assertNotIn("def gh(", source)
 
+    @mock.patch.dict("os.environ", SANVIO_LOG_LEVEL="info")
     def test_an_unknown_adapter_stops_the_loop_before_it_starts_naming_the_setting(self):
         import loop
         with tempfile.TemporaryDirectory() as tmp:
@@ -291,9 +294,16 @@ class TheLoop(unittest.TestCase):
                 with self.subTest(kind=kind):
                     cfg = dict(loop.DEFAULTS, **{kind: "jira"})
                     runner = loop.Loop(Path(tmp), cfg)
-                    self.assertEqual(runner.run(once=True), 1)
-                    said = (Path(tmp) / ".loop" / "loop.log").read_text(encoding="utf-8").splitlines()[-1]
-                    self.assertIn("{} in loop.json is 'jira'".format(kind), said)
+                    console = io.StringIO()
+                    try:
+                        with contextlib.redirect_stdout(console):
+                            self.assertEqual(runner.run(once=True), 1)
+                        said = (Path(tmp) / ".loop" / "loop.log").read_text(encoding="utf-8").splitlines()[-1]
+                        self.assertEqual(console.getvalue().splitlines(), [said])
+                        self.assertIn("{} in loop.json is 'jira'".format(kind), said)
+                    except BaseException:
+                        print(console.getvalue(), end="", file=sys.stderr)
+                        raise
 
     def test_an_adapter_error_keeps_its_reason_apart(self):
         err = adapters.AdapterError("comment on #12", "github", "HTTP 403: comments are locked")
@@ -324,7 +334,7 @@ class Shapes(unittest.TestCase):
                     getattr(base(None, {}), name)(*[None] * (getattr(base, name).__code__.co_argcount - 1))
 
     def test_a_tracker_that_cant_read_one_item_still_loads_and_says_so_with_none(self):
-        """One an extension supplied before 2027.02 has no item(), and the loop never asks for it."""
+        """One an extension supplied before 2027.01 has no item(), and the loop never asks for it."""
         self.assertNotIn("item", repo.METHODS["tracker"])
         self.assertIsNone(repo.Tracker(None, {}).item(12))
 

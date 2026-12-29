@@ -50,3 +50,55 @@ The script is a `.py` file in `scripts/` that the extension places. It gets what
 the person typed after the name as its arguments, and its `--help` should say
 what it does. A name is lowercase letters, digits and dashes. It can't be one
 of the core's or another extension's, or `help`, `skill`, `status` or `version`.
+
+## Offering a hook
+
+An extension can also offer a hook for the loop (*Hooks* in the
+[README](../README.md)):
+
+```json
+"hooks": {
+  "check": {"at": "pre:scale", "script": "scripts/notes.py", "args": ["check"], "timeout": 300,
+            "on_fail": "block", "help": "Check the notes before each pull request opens"}
+}
+```
+
+It's off until a person runs `./factory hooks on <name>`, which shows them what
+you wrote here. Say in `help` what it does that they'd want to know, such as
+posting to GitHub. `every`, `timeout` and `on_fail` work as they do in
+`loop.json`. The script is one your extension places, and an argument can hold
+letters, digits and `. _ / = : -`.
+
+If it can't work without a setting, name that and say what goes there, and `on`
+refuses until `loop.json` has it:
+`"needs": {"notes.folder": "Name the folder your notes are in"}`.
+
+**An agent never turns a hook on by itself.** It shows the person what
+`./factory hooks on <name>` prints, waits for their yes, and only then adds
+`--yes`.
+
+## Having modes
+
+If yours pushes, posts or files anything without a person, give it modes, so they
+can say how much it does alone. Name those it has, `ask` among them, with a line
+on what it does in each. The [README](../README.md) (*How much an extension does
+alone*) says what the five mean:
+
+```json
+"modes": {"ask": "Drafts the note and waits for you to post it",
+          "warn": "Posts it, but leaves it for you when a link in it is dead"}
+```
+
+Your script then keeps to the one it's in. Read it once, as it starts:
+
+```python
+import loop, modes
+settings = loop.load_config(ROOT)
+mode, was_set = modes.current(settings, "notes", ROOT)   # raises modes.Refused: then do nothing
+touched = modes.guarded(changed_paths, settings)         # those a person should see first
+```
+
+Decide with what the script can see, such as a failed test. Telling the agent
+which mode it's in isn't keeping to it. **An agent never moves a mode toward
+`auto` by itself**: it shows the person what `./factory mode` prints first, as
+with a hook.

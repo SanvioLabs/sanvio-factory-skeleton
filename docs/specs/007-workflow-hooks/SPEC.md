@@ -1,8 +1,8 @@
 ---
 id: SPEC-007
-status: in-progress
+status: complete
 created: 2026-12-21
-updated: 2026-12-25
+updated: 2026-12-27
 owner: Pat
 ---
 

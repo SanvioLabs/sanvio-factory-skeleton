@@ -11,8 +11,10 @@ From Sanvio Factory Skeleton by Sanvio Labs, MIT: https://github.com/SanvioLabs/
 """
 import math
 import os
+import shlex
 import signal
 import subprocess
+import sys
 import threading
 import time
 from contextlib import contextmanager
@@ -20,11 +22,29 @@ from datetime import datetime
 
 TIMEOUT = 60  # seconds one hook may take, unless its entry says; a during hook without every has no limit
 OUTPUT_CAP = 100_000
+FOUND = 3  # how a hook with on_fail "fix" says it found something: a script that crashes exits 1
+PYTHON = "{python}"  # what a command starts with to be run by the Python that runs its caller (SPEC-012)
 
 
 def on_windows():
     """Whether this is Windows. Every Windows choice asks this, so a test can answer it."""
     return os.name == "nt"
+
+
+# Windows looks for a program in the current folder before PATH, unless this is set. Its value says who set it.
+PATH_ONLY, OURS = "NoDefaultCurrentDirectoryInExePath", "sanvio-factory"
+if on_windows():
+    os.environ.setdefault(PATH_ONLY, OURS)
+
+
+def shell_env(env=None):
+    """The environment for a command the factory's owner wrote, such as test_command: a script in its folder still
+    runs by its bare name."""
+    env = dict(os.environ if env is None else env)
+    if env.get(PATH_ONLY.upper(), env.get(PATH_ONLY)) == OURS:  # os.environ holds names in capitals on Windows
+        env.pop(PATH_ONLY.upper(), None)
+        env.pop(PATH_ONLY, None)
+    return env
 
 
 def own_group():
@@ -57,7 +77,30 @@ def end_group(pid):
         pass
 
 
-def entry_problem(hook, points, may_block):
+def command(run):
+    """An entry's command as the shell gets it. A settings file can be shared, and python3 isn't on every machine, so
+    {python} at its start stands for the Python running this."""
+    if not run.startswith(PYTHON + " "):
+        return run
+    return ('"{}"'.format(sys.executable) if on_windows() else shlex.quote(sys.executable)) + run[len(PYTHON):]
+
+
+def finish(proc, text=None, timeout=None):
+    """proc.communicate(), which a Ctrl-C can cut short. On Windows, Python can't answer one while it waits for
+    another program, so there it waits half a second at a time."""
+    if not on_windows():
+        return proc.communicate(text, timeout=timeout)
+    ends = None if timeout is None else time.monotonic() + timeout
+    while True:
+        try:
+            return proc.communicate(text, timeout=0.5 if ends is None else max(0, min(0.5, ends - time.monotonic())))
+        except subprocess.TimeoutExpired:
+            if ends is not None and time.monotonic() >= ends:
+                raise subprocess.TimeoutExpired(proc.args, timeout) from None
+            text = None  # it's been given
+
+
+def entry_problem(hook, points, may_block, may_fix=()):
     """Why one entry can't be used, or None."""
     if not isinstance(hook, dict):
         return "isn't an object"
@@ -75,22 +118,25 @@ def entry_problem(hook, points, may_block):
             return "{} isn't a number of seconds above 0".format(key)
     if "every" in hook and not hook["at"].startswith("during:"):
         return "every is for a during hook only"
-    if hook.get("on_fail", "warn") not in ("warn", "block"):
-        return "on_fail is neither warn nor block"
+    if hook.get("on_fail", "warn") not in ("warn", "block", "fix"):
+        return "on_fail isn't warn, block or fix"
+    if hook.get("on_fail") == "fix" and hook["at"] not in may_fix:
+        return "on_fail fix is only for {}".format(", ".join(may_fix) or "the loop's own hooks")
     if hook.get("on_fail") == "block" and hook["at"] not in may_block:
         return "on_fail block is only for {}".format(", ".join(may_block))
     return None
 
 
-def problem(hooks, points, may_block):
+def problem(hooks, points, may_block, may_fix=()):
     """Why a list of hooks can't be used, naming the entry by its place from 1, or None. points is every `at` the
-    caller has, such as "pre:build", and may_block those where a hook may stop the step."""
+    caller has, such as "pre:build", may_block those where a hook may stop the step, and may_fix those where it may
+    send the work back."""
     if hooks is None:
         return None
     if not isinstance(hooks, list):
         return "hooks isn't a list"
     for position, hook in enumerate(hooks, 1):
-        why = entry_problem(hook, points, may_block)
+        why = entry_problem(hook, points, may_block, may_fix)
         if why:
             return "hooks entry {} {}".format(position, why)
     return None
@@ -124,27 +170,31 @@ class Runner:
             hook["at"], how, hook["run"], self.output(subject)), subject)
         return "the {} hook failed ({})".format(hook["at"], how)
 
-    def run(self, at, subject=None, **told):
+    def run(self, at, subject=None, found=None, **told):
         """Run the hooks at one point, one at a time, in the list's order. None, or, when one that may block
-        failed, the reason."""
+        failed, the reason. One with on_fail "fix" that exits FOUND adds what it said to found, a list. Any other
+        way it fails, it couldn't check, and that blocks."""
         for hook in self.at(at):
-            code = self.one(hook, "hook", self.event(at, subject, **told), subject)
-            if code != 0:
+            code, said = self.one(hook, "hook", self.event(at, subject, **told), subject)
+            fixes = hook.get("on_fail") == "fix"
+            if fixes and code == FOUND and found is not None:
+                found.append(said.strip() or "The {} hook asked for a fix, and didn't say what.".format(at))
+            elif code != 0:
                 why = self.failed(hook, code, subject)
-                if hook.get("on_fail") == "block":
+                if fixes or hook.get("on_fail") == "block":
                     return why
         return None
 
     def one(self, hook, name, text, subject):
-        """Run one hook to its end or its timeout. Its exit code, or None when it timed out."""
+        """Run one hook to its end or its timeout. (its exit code, or None when it timed out; what it said)."""
         # nosec B602: a hook is a command the factory's owner wrote in loop.json, run through the shell on purpose
-        proc = subprocess.Popen(hook["run"], cwd=self.root, shell=True, stdin=subprocess.PIPE,  # nosec B602
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                                errors="replace", **own_group())
+        proc = subprocess.Popen(command(hook["run"]), cwd=self.root, shell=True, env=shell_env(),  # nosec B602
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                encoding="utf-8", errors="replace", **own_group())
         self.started(name, proc.pid, subject)
         code, said = None, ""
         try:
-            said = proc.communicate(text, timeout=hook.get("timeout", TIMEOUT))[0]
+            said = finish(proc, text, hook.get("timeout", TIMEOUT))[0]
             code = proc.returncode
         except subprocess.TimeoutExpired:
             end_group(proc.pid)
@@ -159,7 +209,7 @@ class Runner:
             handle.write("== {} {}: {}\n{}\n".format(
                 datetime.now().isoformat(timespec="seconds"), hook["at"],
                 "timed out" if code is None else "exit {}".format(code), (said or "")[-OUTPUT_CAP:]))
-        return code
+        return code, said or ""
 
     @contextmanager
     def during(self, point, subject=None):
@@ -184,7 +234,7 @@ class Runner:
         limit = hook.get("timeout", TIMEOUT if every else None)
         while not over.is_set():
             with open(self.output(subject), "a", encoding="utf-8") as out:
-                proc = subprocess.Popen(hook["run"], cwd=self.root, shell=True,  # nosec B602, as in one()
+                proc = subprocess.Popen(command(hook["run"]), cwd=self.root, shell=True, env=shell_env(),  # nosec B602
                                         stdin=subprocess.PIPE, stdout=out, stderr=out, text=True, encoding="utf-8",
                                         **own_group())
             self.started(name, proc.pid, subject)
