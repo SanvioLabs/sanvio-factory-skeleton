@@ -222,6 +222,7 @@ None identified for this spec.
 - A loop on another machine, such as a small always-on computer. It needs a safe way to read that
   machine's files, so it gets a spec of its own once this one has been used.
 - Alerts when a card reaches *Needs you*.
+- A team's own panels beside the board. SPEC-024 has them.
 - Spend by step, model or agent. The `usage` extension (SPEC-018) reports that.
 
 ## Open Questions

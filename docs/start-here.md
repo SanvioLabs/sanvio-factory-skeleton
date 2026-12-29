@@ -44,6 +44,11 @@ wrote. The guide says how to contain it before you leave it running.
 Set up Sanvio Factory for me. Download https://raw.githubusercontent.com/SanvioLabs/sanvio-factory-skeleton/main/INSTALL.md with curl, read the whole file, then follow it. Ask me before you create anything, push anything or spend money.
 ```
 
+For an **unreleased preview** in a new disposable factory, explicitly ask
+for the staging preview and replace the guide URL in the prompt with
+`https://raw.githubusercontent.com/SanvioLabs/sanvio-factory-skeleton/staging/INSTALL.md`.
+The agent must use staging for both the clone and the projects extension.
+
 It asks you six questions, checks your tools, and stops for your yes before it
 creates anything. You'll merge one pull request yourself along the way, the one
 that lets the factory work on your code.
@@ -91,8 +96,13 @@ Windows computer. You don't need a GitHub account, and you won't type commands.
 Open the app's **Code** tab, choose your home folder, and paste this:
 
 ```text
-Get Sanvio Factory onto this computer for me, without GitHub. I don't write code. Download https://raw.githubusercontent.com/SanvioLabs/sanvio-factory-skeleton/main/INSTALL.md with curl, read all of it, and follow the part called "Without GitHub".
+Get Sanvio Factory onto this computer for me, without GitHub. I don't write code. Download https://raw.githubusercontent.com/SanvioLabs/sanvio-factory-skeleton/main/INSTALL.md with curl, read all of it, and follow "Without GitHub" if present. If it is missing, stop and tell me. Do not switch versions on your own.
 ```
+
+If that section isn't available in the release, you can wait or choose a
+preview in a new folder. For the preview, explicitly ask for staging,
+use `https://raw.githubusercontent.com/SanvioLabs/sanvio-factory-skeleton/staging/INSTALL.md`
+in the prompt and ask for the matching `staging.zip`.
 
 When it's done, open the folder it made in the Code tab and say **get me started**.
 It asks about 25 short questions, starting with the six above, writes your rules down as you say them, and makes
