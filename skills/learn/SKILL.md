@@ -1,6 +1,6 @@
 ---
 name: learn
-description: Turn a mistake the agent just made into a written rule, in the file that governs it, so the next session doesn't repeat it. Use when someone says "learn from that", "don't do that again", "remember this", "write that down", "make that a rule", or corrects the agent and wants the correction to stick.
+description: Turn a mistake the agent just made, or a choice that worked, into a written rule, in the file that governs it, so the next session gets it right. Use when someone says "learn from that", "don't do that again", "do it this way next time", "remember this", "write that down", "make that a rule", or corrects the agent and wants the correction to stick.
 license: MIT. From Sanvio Factory Skeleton by Sanvio Labs, https://github.com/SanvioLabs/sanvio-factory-skeleton
 ---
 
@@ -23,10 +23,14 @@ If `.loop/lessons.md` exists, its entries are already in this shape (written by
 it. An entry that says "unknown" for what should have happened still needs the
 person's answer.
 
+**For a choice that worked,** ask only what to keep and where it applies, if the
+person hasn't said. Don't ask what went wrong, and leave `.loop/lessons.md`
+alone. Never make a rule from a pattern nobody asked you to keep.
+
 ## Steps
 
-1. **Say the mistake back** in one line: what the agent did, and what it
-   should have done.
+1. **Say it back** in one line: what the agent did, and what it should have
+   done, or what worked and should be kept.
 2. **Pick the one file that governs it.** Strongest first, and stop at the
    first that fits:
 
@@ -43,10 +47,11 @@ person's answer.
    rule isn't strong enough where it is. Say so, and move it one row up rather
    than writing it twice.
 3. **Look for a copy.** Search the repo for the same rule in other words. One
-   copy only. If you find one, edit that one instead of adding another.
+   copy only. If you find one, edit that one instead of adding another. When the
+   person changes an earlier decision, change only the part they changed.
 4. **Draft the smallest change.** One rule, stated as what to do. Add a dated
-   reason on the line below it: `Learned YYYY-MM-DD: <what went wrong>.` For a
-   gate, draft the check and a test that fails without it.
+   reason on the line below it: `Learned YYYY-MM-DD: <what went wrong, or why it
+   worked>.` For a gate, draft the check and a test that fails without it.
 5. **Show the draft** as a diff and ask "Write this?" Write only on a yes.
 6. **Prove it.** If you changed a gate or a skill, run
    `python3 -m unittest discover -s tests` and paste the result. If you changed
@@ -54,7 +59,7 @@ person's answer.
 
 ## Rules
 
-- One mistake, one rule. Don't tidy the rest of the file while you're there.
+- One mistake or choice, one rule. Don't tidy the rest of the file while you're there.
 - Never weaken or remove a check to make the mistake go away. The rule is about
   the behaviour, not about the check that caught it.
 - Never write a rule that names a customer, a person outside the company, or a
