@@ -12,7 +12,7 @@ task: the spec IDs it serves, what it depends on, who does it, and the command t
 proves it. Test first in every task.
 
 Nothing here starts before `monitor` is on the extensions repo's `staging`: this
-repo's #146 and the extensions repo's #45, after the January 19 cut.
+repo's #146 and the extensions repo's #45.
 
 ## Phase 1: Before the loop (extensions repo, by hand)
 

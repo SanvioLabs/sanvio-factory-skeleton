@@ -275,6 +275,38 @@ def check_extensions(root):
     return ("PASS", "extensions: {} on, every file in place".format(len(manifest["extensions"])), None)
 
 
+def check_loop_hooks(root):
+    """loop.json's hooks can be used, each script is there, and an extension's is still what it offers (SPEC-012)."""
+    import extension_hooks
+    try:
+        failed, warned = extension_hooks.problems(root)
+    except extensions.Refused as why:
+        return ("FAIL", "loop hooks: {}".format(why), "Fix it, then run this again.")
+    if failed:
+        return ("FAIL", "loop hooks: {}".format("; ".join(failed)), "Put the file back, or take that hook out of loop.json.")
+    if warned:
+        return ("WARN", "loop hooks: {}".format("; ".join(warned)), None)
+    return ("PASS", "loop hooks: every one can run", None)
+
+
+def check_modes(root):
+    """loop.json's modes are ones the extensions have (SPEC-013). None when loop.json can't be read, said above."""
+    import extension_hooks
+    import modes
+    try:
+        extension_hooks.read_settings(root)
+        extensions.manifest_at(extensions.Disk(root))
+    except extensions.Refused:
+        return None
+    try:
+        wrong = modes.problems(root)
+    except extensions.Refused as why:
+        wrong = [str(why)]
+    if wrong:
+        return ("FAIL", "modes: {}".format("; ".join(wrong)), "Set it with ./factory mode, or take it out of loop.json.")
+    return ("PASS", "modes: nothing in loop.json an extension can't keep to", None)
+
+
 def gh_api(cmd, cwd=None):
     """(exit code, stdout) for a gh command. gh writes an API error's JSON to stdout, so the code decides."""
     try:
@@ -374,7 +406,8 @@ def run(root=ROOT, which=shutil.which, protection=None, repo=None, sign_in=None,
             marked = (labels or (lambda: check_labels(cfg, ask)))()
     results = [check_python(), check_adapters(cfg), tools, check_agents(root, which, cfg), check_cost(cfg), signed,
                (origin or (lambda: check_origin(root, base)))(), repo(), marked, check_hooks(root),
-               check_entry(root), check_tests(root), check_sessions(root), check_extensions(root), protection(base)]
+               check_entry(root), check_tests(root), check_sessions(root), check_extensions(root),
+               check_loop_hooks(root), check_modes(root), protection(base)]
     results = [result for result in results if result]
     for status, line, fix in results:
         print("{:4}  {}".format(status, line))

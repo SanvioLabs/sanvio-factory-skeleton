@@ -160,7 +160,7 @@ The loop's issues are filed once `monitor` (this repo's #146, the extensions rep
 
 ## Rollout Plan
 
-1. After the January 19 cut, `monitor` merges.
+1. `monitor` merges, all but Trends.
 2. T001 by hand, then T013, T002 to T007 and T012 through the loop. T014 follows
    `monitor`'s Trends.
 3. Review, the desktop check and the headset check.

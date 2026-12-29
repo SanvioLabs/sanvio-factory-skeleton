@@ -438,6 +438,12 @@ entry in `hooks` says when, and what to run:
   `"on_fail": "block"`, on a `pre` hook or `post:validate`, the step doesn't
   happen: the issue is blocked, or, before `discover`, no issue is taken until
   it passes, or, before `loop`, the loop doesn't start.
+- **When it finds something to fix:** a `post:validate` hook with
+  `"on_fail": "fix"` can send the round back. It exits 3 and prints what's
+  wrong, the builder gets that in the next round, and the issue blocks after
+  `max_rounds`. Any other failure, or a timeout, means it couldn't look, and
+  blocks the issue right away. What it printed stays in `findings.txt` in the
+  issue's folder until a round passes, and is never posted or put in a lesson.
 - **How long it has:** `timeout` seconds, 60 unless you say, and no limit for a `during`
   hook without `every`. A `during` hook is
   ended when its step ends, and `every` starts it again that many seconds after
@@ -450,6 +456,59 @@ entry in `hooks` says when, and what to run:
 with your files and sign-ins. The loop reads `hooks` once, when it starts, from
 the clone it runs in, so an agent's change to them does nothing until you merge
 it and start the loop again. `run --dry-run` lists them and runs none.
+
+### Hooks from an extension
+
+An extension can offer a hook. Adding the extension leaves it off, and you turn
+it on when you want it:
+
+```bash
+./factory hooks                      # every hook that's on, whose it is, and those on offer
+./factory hooks on review-replies    # shows what would run, when, and what a failure does, then asks
+./factory hooks off review-replies
+```
+
+`on` adds the entry to `loop.json` on this machine, so do it on the one that runs
+the loop, then stop the loop and start it again. It applies to every repo the
+loop works. If an update changes a hook, the one you approved keeps running until
+you say yes to the new one. `./factory remove` turns an extension's hooks off
+right away, before its pull request is merged. Hooks you wrote yourself are
+listed and never changed.
+
+`{python}` at the start of `run` stands for the Python that runs the loop, so the
+same `loop.json` works on every machine. An entry that starts with it and runs an
+extension's script is one `./factory hooks` looks after, even if you've edited
+it: `off` and `remove` take it out, and print it as they do. To keep one of your
+own out of that, start it with `python3`.
+
+### How much an extension does alone
+
+An extension that acts by itself, such as `review-replies`, has a mode:
+
+| Mode | What it does |
+|---|---|
+| `report` | Reads, and tells you what it would work on |
+| `strict` | Waits for your yes, typed at a terminal, before each step. A second model has to pass the work too |
+| `ask` | Does the work here, then waits for your yes before anything is pushed or posted. The default |
+| `warn` | Goes on alone, and waits when one of its rules says you should look |
+| `auto` | Never waits. What it can't finish it drops, and logs why |
+
+```bash
+./factory mode                         # each extension that has modes, and the one it's in
+./factory mode review-replies          # what each does there
+./factory mode review-replies warn     # moving toward auto asks first
+```
+
+The extension's script keeps to the mode. None of the five merges. The mode is in
+`loop.json`, on this machine, and counts from the extension's next run.
+
+`auto` and `strict` never send a change to a **guarded file**, and `warn` leaves it
+for you: secrets, sign-in code, whatever builds or deploys, and the factory's own
+settings, all told by their path. Add yours in `loop.json`:
+`"guarded": ["billing/**"]`.
+
+**`strict` isolates nothing.** It adds your yes and a second review. An extension
+still runs as you.
 
 ### Metrics
 
@@ -512,6 +571,14 @@ codex-cli 0.177.4: plan, build, tests, review and pull request. An agent's
 reply is what it prints on stdout; Codex prints its whole session on stderr,
 and the loop keeps that in `.loop/issue-N/<agent>.stderr.txt`. Codex reports
 no cost, so a budget needs the `usage` extension to estimate it ([*Set a budget*](#set-a-budget)).
+
+### Using another tool
+
+The `agents` extension runs other coding agents, and models on your own machine, with
+their limits set. To write your own script for one, start the command with `{python}`:
+`"agent": "{python} scripts/my_agent.py"` runs this factory's own copy of the script, in
+the issue's checkout, on any machine. A copy inside the checkout never runs, since the
+agent could have changed it.
 
 ### Set a budget
 
@@ -696,6 +763,10 @@ and code hosts*](#trackers-and-code-hosts)). `discovery` shows a team where the 
 in a report with draft tickets. `evals` tests whether the loop's reviewer
 still catches bad work. `findings` turns a scanner's report into
 a few tickets, and scans again before a fix's pull request opens.
+`security-review` has a second reviewer look for ways to attack each change.
+`aws-code-review` has AWS's Security Agent scan each change, and
+`aws-well-architected-review` checks a system against AWS's Well-Architected questions.
+`agents` builds with other coding agents, or a model on your own machine.
 `review-replies` answers review comments on the
 loop's pull requests. `pqc` finds cryptography a quantum computer would break.
 `usage` adds up what your agents used and about what it cost.

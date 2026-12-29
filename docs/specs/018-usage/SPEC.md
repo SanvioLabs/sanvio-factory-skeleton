@@ -240,4 +240,4 @@ All answered by Pat, 2026-12-25:
   start.
 - [x] Q3. When a session's cost can't be known and a limit is set, the loop says so
   and carries on. `"stop_on_unknown_cost": true` stops the issue instead.
-- [x] Q4. It ships in February, `2027.02`, after `agents`.
+- [x] Q4. It ships in January, `2027.01`, with `agents` (first planned for February).

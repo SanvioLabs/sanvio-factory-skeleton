@@ -85,7 +85,7 @@ covers.
 3. The seam and the limit.
 4. A person's own sessions.
 5. The other agents, once SPEC-017 has merged.
-6. The paid check on Pat's yes, then `2027.02`.
+6. The paid check on Pat's yes, then `2027.01`.
 
 ## Rollback Plan
 
