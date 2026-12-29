@@ -11,6 +11,20 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-28 · Checking for a running loop has a file of its own
+
+The part of `scripts/loop.py` that tells whether a loop is running moved to
+`scripts/processes.py`, unchanged. That leaves about 150 lines of room under the
+1,500 line limit, for what's planned next. `loop.running(folder)` and the other
+names still work from `loop.py`.
+
+Files: `scripts/processes.py`, `scripts/loop.py`, `scripts/extensions.py`,
+`scripts/README.md`, `tests/test_loop.py`, `docs/specs/001-skeleton/SPEC.md`.
+
+**Do:** take `scripts/processes.py` with `scripts/loop.py`. The loop doesn't start
+without it. A test of yours that stands something in for `loop.pid_alive` or
+`loop.try_lock` inside `loop.running()` does it on `processes` instead.
+
 ## 2026-12-28 · Passing tests print a third as much
 
 The skeleton's tests set off errors on purpose, and their messages filled the
