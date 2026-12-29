@@ -744,6 +744,7 @@ a few tickets, and scans again before a fix's pull request opens.
 `security-review` has a second reviewer look for ways to attack each change.
 `aws-code-review` has AWS's Security Agent scan each change, and
 `aws-well-architected-review` checks a system against AWS's Well-Architected questions.
+`agents` builds with other coding agents, or a model on your own machine.
 `review-replies` answers review comments on the
 loop's pull requests. `pqc` finds cryptography a quantum computer would break.
 `voice` lets you ask the factory what it's doing, out loud.
