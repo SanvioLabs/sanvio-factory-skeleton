@@ -25,26 +25,24 @@ Everything a round produced is in .loop/issue-N/. Checkouts live outside the clo
 Standard library only; needs git and the gh CLI, signed in.
 """
 import argparse
-import errno
 import json
 import math
 import os
 import re
 import shlex
-import shutil
-import signal
 import subprocess
 import sys
 import time
-from contextlib import contextmanager
+from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import hooks as hook_runner  # noqa: E402 (beside this file, however this one was loaded)
-from hooks import end_group, on_windows, own_group  # noqa: E402
+from hooks import end_group, finish, on_windows, own_group, shell_env  # noqa: E402
 import logs  # noqa: E402 (the log's levels)
+from processes import guard_text, pid_alive, running, started_at, stop_on_signals, try_lock  # noqa: E402,F401
 import adapters  # noqa: E402 (the tracker and code host, SPEC-008; beside this file too)
 from adapters.repo import has_marker  # noqa: E402
 
@@ -96,6 +94,8 @@ HOOK_POINTS = [when + ":" + step for step in HOOK_STEPS for when in ("pre", "dur
 HOOKS_MAY_BLOCK = ["pre:" + step for step in HOOK_STEPS] + ["post:validate"]
 ENDED = ("pr", "blocked", "skipped")  # the states an issue ends in; a stopped or interrupted one is taken again
 STATUS_KEEP = 20  # issues kept in status.json, newest first
+OPEN_KEEP = 100  # and how far back one is kept while its pull request is open, so its merge is still seen
+UNFINISHED = ("stopped", "interrupted")  # the states of a run that ended part way
 
 
 def split_command(text):
@@ -107,44 +107,14 @@ def split_command(text):
     return [w[1:-1] if len(w) > 1 and w[0] == w[-1] and w[0] in "\"'" else w for w in words]
 
 
-def kernel32():
-    """Windows' kernel32, typed for pid_alive. Its own function, so a test can stand one in."""
-    import ctypes
-    from ctypes import wintypes
-    k32 = ctypes.windll.kernel32
-    k32.OpenProcess.restype = wintypes.HANDLE
-    k32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
-    k32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
-    k32.CloseHandle.argtypes = (wintypes.HANDLE,)
-    k32.GetProcessTimes.argtypes = (wintypes.HANDLE,) + (ctypes.POINTER(ctypes.c_ulonglong),) * 4
-    return k32
+def waits_on_its_pr(row):
+    """Whether an issue's pull request is open as far as the loop has seen. One whose checkout was kept stays `pr`."""
+    return row.get("state") == "pr" and bool(row.get("pr")) and (row.get("recorded") or [None])[0] != row["pr"]
 
 
-def pid_alive(pid):
-    """Whether a process with this pid is running. One we may not look at, another user's, counts as running.
-
-    On Windows it asks kernel32 and never calls os.kill, which there ends the process whatever the signal."""
-    if not on_windows():
-        try:
-            os.kill(pid, 0)
-        except PermissionError:
-            return True  # it exists and belongs to someone else
-        except OSError:  # ProcessLookupError among them
-            return False
-        return True
-    import ctypes
-    from ctypes import wintypes
-    k32 = kernel32()
-    handle = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-    if not handle:
-        return k32.GetLastError() == 5  # ERROR_ACCESS_DENIED: it exists and isn't ours
-    try:
-        code = wintypes.DWORD()
-        k32.GetExitCodeProcess(handle, ctypes.byref(code))
-        return code.value == 259  # STILL_ACTIVE
-    finally:
-        k32.CloseHandle(handle)
-
+def added(one, other):
+    """Two amounts together, either of them None when nobody said."""
+    return other if one is None else one if other is None else round(one + other, 2)
 
 
 def program_name(cmd, shell=False):
@@ -168,51 +138,6 @@ def command_name(cmd, shell=False):
         words.append(word)
     return " ".join(words)
 
-
-def started_at(pid):
-    """When process pid started, in seconds since the epoch, or None when that can't be read. POSIX reads it
-    from ps, to the second; Windows from kernel32's GetProcessTimes."""
-    if on_windows():
-        import ctypes
-        k32 = kernel32()
-        handle = k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
-        if not handle:
-            return None
-        try:
-            times = [ctypes.c_ulonglong() for _ in range(4)]
-            if not k32.GetProcessTimes(handle, *[ctypes.byref(x) for x in times]):
-                return None
-            return (times[0].value - 116444736000000000) / 1e7  # FILETIME counts 100ns from 1601
-        finally:
-            k32.CloseHandle(handle)
-    try:
-        out = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=10,
-                             env=dict(os.environ, LC_ALL="C")).stdout.strip()
-        return time.mktime(time.strptime(out, "%a %b %d %H:%M:%S %Y"))
-    except (OSError, ValueError, subprocess.TimeoutExpired):
-        return None
-
-
-@contextmanager
-def stop_on_signals():
-    """While the loop runs, SIGTERM and SIGHUP (a closed terminal) end it the way Ctrl-C does, so the command
-    it's waiting on is ended first. A SIGKILL can't be caught: recover() ends what it left on the next run."""
-    names = [n for n in ("SIGTERM", "SIGHUP") if hasattr(signal, n)]
-
-    def stop(signum, frame):
-        raise SystemExit(128 + signum)
-
-    before = {}
-    for name in names:
-        try:
-            before[name] = signal.signal(getattr(signal, name), stop)
-        except ValueError:  # not the main thread: leave signals as they are
-            pass
-    try:
-        yield
-    finally:
-        for name, handler in before.items():
-            signal.signal(getattr(signal, name), handler)
 
 def load_config(root):
     """The defaults, overlaid with loop.json at the repo root if there is one."""
@@ -270,7 +195,7 @@ def own_hooks(cfg):
 def with_json(cmd):
     """A claude command with --output-format json added, so it reports what it cost. Any other command,
     or a claude command that already names an output format, is left as it is."""
-    if Path(cmd[0].replace("\\", "/")).stem.lower() != "claude":
+    if program_name(cmd) != "claude":
         return cmd
     if any(word == "--output-format" or word.startswith("--output-format=") for word in cmd):
         return cmd
@@ -313,23 +238,10 @@ def ready(issues, me, cfg):
 
     Skips one already labelled blocked, and one assigned to someone who isn't you.
     """
-    out = []
-    for issue in sorted(issues, key=lambda i: i["number"]):
-        if has_marker(issue, cfg, "blocked_label") or not has_marker(issue, cfg, "ready_label"):
-            continue
-        who = issue["assignees"]
-        if who and me not in who:
-            continue
-        out.append(issue)
-    return out
-
-
-def pick(issues, me, cfg, only=None):
-    """The lowest-numbered issue the loop may take, or None. With only=N, that issue alone."""
-    for issue in ready(issues, me, cfg):
-        if only is None or issue["number"] == only:
-            return issue
-    return None
+    eligible = (issue for issue in issues
+                if has_marker(issue, cfg, "ready_label") and not has_marker(issue, cfg, "blocked_label")
+                and (not issue["assignees"] or me in issue["assignees"]))
+    return sorted(eligible, key=lambda issue: issue["number"])
 
 
 def fields_problem(cfg, tracker):
@@ -395,35 +307,29 @@ def build_prompt(number, plan, review="", tests=""):
 
 def review_prompt(plan, diff, tests, code):
     """The reviewer's prompt. code is the tests' exit code, or None when test_command is empty and none ran."""
+    given = "the plan, the diff, and the test output (the tests exited {}).".format(code)
     if code is None:
-        return (
-            "You are the reviewer, in a fresh context. Do not edit any file.\n"
-            "Below are the plan and the diff. No tests ran: this factory's test_command is empty, so you are "
-            "the only check. Say whether the change does what the plan asks, and list the problems that "
-            "matter, most important first, one line each.\n"
-            "Your last line must be exactly VERDICT: PASS or VERDICT: FIX. PASS only if the diff matches "
-            "the plan.\n\n"
-            "PLAN:\n{plan}\n\nDIFF:\n{diff}\n"
-        ).format(plan=plan.strip(), diff=tail(diff, 60_000))
+        given = "the plan and the diff. No tests ran: this factory's test_command is empty, so you are the only check."
     return (
         "You are the reviewer, in a fresh context. Do not edit any file.\n"
-        "Below are the plan, the diff, and the test output (the tests exited {code}). Say "
-        "whether the change does what the plan asks, and list the problems that matter, "
+        "Below are {given} Say whether the change does what the plan asks, and list the problems that matter, "
         "most important first, one line each.\n"
-        "Your last line must be exactly VERDICT: PASS or VERDICT: FIX. PASS only if the "
-        "tests exited 0 and the diff matches the plan.\n\n"
-        "PLAN:\n{plan}\n\nDIFF:\n{diff}\n\nTEST OUTPUT:\n{tests}\n"
-    ).format(code=code, plan=plan.strip(), diff=tail(diff, 60_000), tests=tail(tests))
+        "Your last line must be exactly VERDICT: PASS or VERDICT: FIX. PASS only if the {bar}diff matches "
+        "the plan.\n\n"
+        "PLAN:\n{plan}\n\nDIFF:\n{diff}\n{tests}"
+    ).format(given=given, bar="" if code is None else "tests exited 0 and the ", plan=plan.strip(),
+             diff=diff, tests="" if code is None else "\nTEST OUTPUT:\n{}\n".format(tail(tests)))
 
 
 UNTESTED = "Untested: test_command is empty, so no tests ran and only the reviewer checked this change."
 
 
-def pr_body(number, tested=True, where=".loop"):
-    """Closes the issue when the pull request merges into the default branch."""
-    return ("Closes #{n}.\n\n{untested}Opened by the loop. Plan, test output and review are in "
+def pr_body(number, tested=True, where=".loop", external=None):
+    """Only ask the code host to close a local issue."""
+    lead = external or "Closes #{}".format(number)
+    return ("{lead}.\n\n{untested}Opened by the loop. Plan, test output and review are in "
             "{where}/issue-{n}/ on the machine that ran it.\n").format(
-        n=number, where=where, untested="" if tested else "**" + UNTESTED + "**\n\n")
+        lead=lead, n=number, where=where, untested="" if tested else "**" + UNTESTED + "**\n\n")
 
 
 def pr_comment(url, rounds, tested=True):
@@ -436,6 +342,7 @@ def pr_comment(url, rounds, tested=True):
 # the budget, for one that spent it; the machine, for anything that stopped before the work could be judged.
 FIX_TICKET = "fix the ticket (usually the Done means)"
 FIX_BUDGET = "raise max_issue_cost_usd in loop.json, or split the issue so one run spends less"
+FIX_SIZE = "split the issue, or keep generated files out of the change, so the reviewer can read all of it"
 FIX_MACHINE = "fix what stopped it on the machine that ran it (its log is {where}/loop.log)"
 FIX_TRACKER = "restore tracker access and confirm the issue is still open"
 
@@ -446,7 +353,7 @@ def block_comment(number, why, rounds, cfg, fix=FIX_TICKET, where=".loop", advic
     if advice is None:
         advice = "To try again, {}, then take {} off and put {} back".format(
             fix.format(where=where), cfg["blocked_label"], cfg["ready_label"])
-    return ("The loop stopped on this issue{took}: {why}. The plan, test output and review are in "
+    return ("The loop stopped on this issue{took}: {why}. The files from this run are in "
             "{where}/issue-{n}/ on the machine that ran it. {advice}.").format(
         took=took, why=why, n=number, where=where, advice=advice)
 
@@ -474,7 +381,6 @@ class Loop:
         self.current = None  # the issue whose agents are running, so their cost is charged to it
         self.spent = {}  # dollars each issue's agents reported this run
         self.costless = set()  # issues already told that an agent reported no cost
-        self.kept = set()  # (issue, why) tidy() has already said it kept, so it says each once a run
         self.said = set()  # (issue, text) once() has logged this run
         self.repo = None  # owner/repo, read once a hook needs it
         runner = hook_runner.Runner(
@@ -522,7 +428,8 @@ class Loop:
         """Rewrite .loop/status.json whole, so a reader never sees half a file."""
         self.status.update(fields)
         self.status["updated"] = datetime.now().isoformat(timespec="seconds")
-        self.status["issues"] = self.status["issues"][:STATUS_KEEP]
+        self.status["issues"] = [row for place, row in enumerate(self.status["issues"][:OPEN_KEEP])
+                                 if place < STATUS_KEEP or waits_on_its_pr(row)]
         part = self.dir / "status.json.part"
         part.write_text(json.dumps(self.status, indent=2) + "\n", encoding="utf-8")
         for attempt in range(10):
@@ -539,6 +446,8 @@ class Loop:
         """Update one issue's entry and move it to the top: it's the one the loop is on."""
         row = self.row(number) or {"number": number, "title": "", "step": "", "state": "", "round": 0, "tests": None,
                                    "review": None, "pr": None, "note": "", "cost_usd": None}
+        # A crash is noticed only when the loop next starts, so that run ended when it last wrote.
+        ended = row.get("updated") if fields.get("state") == "interrupted" else None
         row.update(fields)
         row["updated"] = datetime.now().isoformat(timespec="seconds")
         # A new list, not the old one changed: a during hook's thread may be reading it.
@@ -546,8 +455,8 @@ class Loop:
         if row["state"] in ENDED:
             # Off the queue the moment it ends, as its marker is: the next look at the tracker agrees.
             self.status["queue"] = [q for q in self.status["queue"] if q["number"] != number]
-        if fields.get("state") in ENDED and row.get("started"):
-            took = datetime.now() - datetime.fromisoformat(row["started"])
+        if fields.get("state") in ENDED + UNFINISHED and row.get("started"):
+            took = (datetime.fromisoformat(ended) if ended else datetime.now()) - datetime.fromisoformat(row["started"])
             row["minutes"] = round(took.total_seconds() / 60, 1)
         self.save_status()
 
@@ -564,14 +473,16 @@ class Loop:
         ended, minutes = row.get("state") not in ("working", "stopped", None), row.get("minutes")
         if not ended and row.get("started"):
             minutes = round((datetime.now() - datetime.fromisoformat(row["started"])).total_seconds() / 60, 1)
+        before = row.get("before") or {}  # what runs of it that ended part way took, which this one goes on from
         checkout = self.worktrees() / "issue-{}".format(number)
         if self.repo is None:
             self.repo = self.repo_name()
         return json.dumps({
             "v": 1, "at": at, "time": datetime.now().isoformat(timespec="seconds"), "repo": self.repo,
             "issue": number, "round": row.get("round"), "outcome": outcome or (row["state"] if ended else None),
-            "tests": row.get("tests"), "review": row.get("review"), "cost_usd": row.get("cost_usd"),
-            "minutes": minutes, "pr": row.get("pr"), "pr_closed_at": closed_at,
+            "tests": row.get("tests"), "review": row.get("review"),
+            "cost_usd": added(row.get("cost_usd"), before.get("cost_usd")),
+            "minutes": added(minutes, before.get("minutes")), "pr": row.get("pr"), "pr_closed_at": closed_at,
             "folder": None if number is None else str(self.dir / "issue-{}".format(number)),
             "checkout": str(checkout) if number is not None and checkout.exists() else None}, sort_keys=True) + "\n"
 
@@ -598,7 +509,7 @@ class Loop:
         """owner/repo from origin, or the folder's name: never a URL, which can carry a token."""
         out = self.git("remote", "get-url", "origin")[1].strip()
         found = re.search(r"[:/]([^/:]+/[^/]+?)(\.git)?$", out)
-        return found.group(1) if found else self.root.name
+        return found.group(1).split("@")[-1] if found else self.root.name  # one with no owner can have who signs in
 
     def sh(self, cmd, cwd=None, stdin=None, timeout=None, shell=False, which=None, apart=False):
         """(exit code, combined output), or with apart (exit code, stdout, stderr). A missing command or a
@@ -609,6 +520,8 @@ class Loop:
         records it, so a run killed outright leaves recover() what to end."""
         name, began = which or command_name(cmd, shell), time.monotonic()
         env = dict(os.environ, SANVIO_LOOP="1") if which else None  # so sessions.py leaves the loop's agents to this log
+        if shell:
+            env = shell_env(env)
         try:
             proc = subprocess.Popen(cmd, cwd=str(cwd or self.root), shell=shell, env=env,
                                     stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
@@ -622,16 +535,23 @@ class Loop:
         if which:
             self.record_child(child, proc.pid, which, cmd, cwd or self.root, shell, self.current)
         try:
-            out, err = proc.communicate(stdin, timeout=timeout)
+            out, err = finish(proc, stdin, timeout)
         except subprocess.TimeoutExpired:
             end_group(proc.pid)
-            proc.communicate()
+            out, err = proc.communicate()
             said = "timed out after {}s".format(timeout)
             self.debug("{} timed out after {}s".format(name, timeout), self.current)
+            if which == "test_command":  # what it printed says where it hung
+                said = "{}{}\n{}".format(out or "", err or "", said)
             return (124, "", said) if apart else (124, said)
         except BaseException:
             end_group(proc.pid)
             proc.wait()
+            if not on_windows():  # Windows has reader threads. On POSIX we still own interrupted pipes.
+                for pipe in (proc.stdout, proc.stderr, proc.stdin):
+                    if pipe is not None:
+                        with suppress(OSError):  # keep the original exception if the child closed its end
+                            pipe.close()
             raise
         finally:
             if which:
@@ -743,8 +663,7 @@ class Loop:
     def find(self, only):
         """discover() with its hooks around it. A pre:discover that blocks holds the loop: it takes no issue now,
         and asks again at the next look."""
-        why = self.hooks("pre:discover")
-        if why:
+        if why := self.hooks("pre:discover"):
             self.once("-", "WAIT", why + ", so no issue is taken until it passes")
             return None
         with self.during("discover"):
@@ -765,42 +684,34 @@ class Loop:
         issue."""
         number = issue["number"]
         subs = self.tracker.children(number)
-        if not subs:
-            # Publishing may have succeeded even if removing the ready label failed.
-            try:
-                pr = self.code_host.open_pr("loop/issue-{}".format(number))
-            except adapters.AdapterError as err:
-                self.once(number, "ERROR", str(err))
-                return None
-            if pr:
-                self.once(number, "WAIT", "pull request already open: " + pr)
-                return None
-            return issue
-        left = [s for s in subs if s["state"] == "open"]
-        if not left:
-            if dry_run:
-                return None
-            self.relabel(number, remove=[self.cfg["ready_label"]])
-            self.comment(number, "Every sub-issue is closed, so the loop is done with this epic and took {} "
-                                 "off.".format(self.cfg["ready_label"]))
-            self.log("EPIC", "every sub-issue is closed; took {} off".format(self.cfg["ready_label"]), number)
+        step = next((s for s in subs if s["state"] == "open"), None) if subs else issue
+        if step is None:
+            if not dry_run:
+                label = self.cfg["ready_label"]
+                self.relabel(number, remove=[label])
+                self.comment(number, f"Every sub-issue is closed, so the loop is done with this epic and took {label} off.")
+                self.log("EPIC", f"every sub-issue is closed; took {label} off", number)
             return None
-        step = left[0]
-        who = step["assignees"]
+        # A PR may have opened even if removing the ready label failed.
+        target = step["number"]
         try:
-            pr, failed = self.code_host.open_pr("loop/issue-{}".format(step["number"])), False
+            pr, failed = self.code_host.open_pr(f"loop/issue-{target}"), False
         except adapters.AdapterError as err:
             self.once(number, "ERROR", str(err))
             pr, failed = None, True
+        if not subs:
+            if pr:
+                self.once(number, "WAIT", "pull request already open: " + pr)
+            return None if pr or failed else issue
         if has_marker(step, self.cfg, "blocked_label"):
-            why = "#{} is blocked".format(step["number"])
-        elif who and self.me not in who:
-            why = "#{} is assigned to someone else".format(step["number"])
+            why = f"#{target} is blocked"
+        elif step["assignees"] and self.me not in step["assignees"]:
+            why = f"#{target} is assigned to someone else"
         elif failed or pr:
-            why = "#{}'s pull request is open; it goes on once that merges".format(step["number"])
+            why = f"#{target}'s pull request is open; it goes on once that merges"
         else:
             return step
-        self.once(number, "WAIT", "epic #{} waits: {}".format(number, why))
+        self.once(number, "WAIT", f"epic #{number} waits: {why}")
         return None
 
     def worktrees(self):
@@ -828,6 +739,27 @@ class Loop:
         except OSError:
             pass
         return None
+
+    def branch_problem(self, number):
+        """A fresh checkout from base cannot safely replace a remote issue branch."""
+        branch = "loop/issue-{}".format(number)
+        ref = "refs/heads/" + branch
+        code, _ = self.git("show-ref", "--verify", "--quiet", ref)
+        if code == 0:  # an existing local branch is resumed by worktree()
+            return None
+        if code != 1:
+            return "could not check the local branch " + branch + ", inspect it before retrying"
+        code, out = self.git("ls-remote", "--heads", "--exit-code", "origin", ref)
+        if code == 2:  # no matching remote ref
+            return None
+        tip = next((line.split("\t")[0] for line in out.splitlines() if line.endswith("\t" + ref)), None)
+        if code or not tip:
+            return "could not verify origin/" + branch + ", check origin and access before retrying"
+        closed = self.row(number).get("closed_head")
+        reason = "still exists"
+        if closed:
+            reason = "still points to the closed pull request" if tip == closed else "changed since the pull request closed"
+        return "origin/{} {}. Review its commits and restore the local branch or use a new issue".format(branch, reason)
 
     def worktree(self, number):
         path = self.worktrees() / "issue-{}".format(number)
@@ -869,16 +801,16 @@ class Loop:
             return False
         return True
 
-    def block(self, number, why, rounds=None, fix=FIX_TICKET, stop_if_unmarked=False):
+    def block(self, number, why, rounds=None, fix=FIX_TICKET):
         """Take the issue off the queue. Return true if polling must stop to avoid rebuilding it."""
         blocked, ready = self.cfg["blocked_label"], self.cfg["ready_label"]
-        marked = self.relabel(number, add=[blocked], remove=[ready])
+        stop = not self.relabel(number, add=[blocked], remove=[ready])
         self.log("BLOCKED", why, number)
-        stop = stop_if_unmarked and not marked
         advice = None
         if stop:
             advice = ("The tracker could not confirm the label changes, so polling stopped. To retry, {}, "
-                      "check that {} is off and {} is on, then restart the loop").format(fix, blocked, ready)
+                      "check that {} is off and {} is on, then restart the loop").format(
+                          fix.format(where=self.where()), blocked, ready)
             self.log("ERROR", advice, number)
         self.comment(number, block_comment(number, why, rounds, self.cfg, fix, self.where(), advice=advice))
         self.mark(number, state="blocked", note=why + ". " + advice if stop else why)
@@ -912,7 +844,10 @@ class Loop:
         self.log("DISCOVER", 'picked "{}"'.format(issue["title"]), number)
         self.current = number
         self.spent[number] = 0.0
-        self.mark(number, title=issue["title"], step="SHAPE", state="working", round=0,
+        last, before = self.row(number) or {}, None
+        if last.get("state") in UNFINISHED:
+            before = {key: added(last.get(key), (last.get("before") or {}).get(key)) for key in ("cost_usd", "minutes")}
+        self.mark(number, before=before, title=issue["title"], step="SHAPE", state="working", round=0,
                   tests=None, review=None, pr=None, note="", cost_usd=None, max_rounds=self.cfg["max_rounds"],
                   started=datetime.now().isoformat(timespec="seconds"), minutes=None)
         if self.cfg.get("fields"):
@@ -925,11 +860,12 @@ class Loop:
             (folder / "ticket.md").write_text("# #{}: {}\n\n{}\n".format(
                 number, issue["title"], issue["body"]), encoding="utf-8")
 
-        why = self.hooks("pre:issue", number) or self.hooks("pre:shape", number)
-        if why:
+        if why := (self.hooks("pre:issue", number) or self.hooks("pre:shape", number)):
             return self.block(number, why, fix=FIX_MACHINE)
         if self.halt(number, "before the plan"):
             return
+        if why := self.branch_problem(number):
+            return self.block(number, why, fix=FIX_MACHINE)
         self.log("SHAPE", "started", number, "debug")
         with self.during("shape", number):
             code, plan = self.agent("reader_agent", shape_prompt(issue), self.root)
@@ -951,12 +887,10 @@ class Loop:
             if self.halt(number, "before round {}".format(round_no)):
                 return
             self.mark(number, step="BUILD", round=round_no)
-            over = self.over_budget(number)
-            if over:
+            if over := self.over_budget(number):
                 return self.block(number, over, rounds=round_no - 1, fix=FIX_BUDGET)
 
-            why = self.hooks("pre:build", number)
-            if why:
+            if why := self.hooks("pre:build", number):
                 return self.block(number, why, rounds=round_no - 1, fix=FIX_MACHINE)
             if not self.checkout_head(tree, branch):
                 return self.block(number, changed_checkout, fix=FIX_MACHINE)
@@ -980,8 +914,7 @@ class Loop:
             if self.halt(number, "before round {}'s tests".format(round_no), tree):
                 return
             self.mark(number, step="VALIDATE")
-            why = self.hooks("pre:validate", number)
-            if why:
+            if why := self.hooks("pre:validate", number):
                 return self.block(number, why, rounds=round_no, fix=FIX_MACHINE)
 
             revision = self.checkout_head(tree, branch)
@@ -996,44 +929,68 @@ class Loop:
                 else:
                     tcode, tout = None, "No tests ran: test_command is empty.\n"
                 (folder / "test-output.txt").write_text(tout[-OUTPUT_CAP:], encoding="utf-8")
-                diff = self.git("diff", "origin/{}...{}".format(self.cfg["base"], revision), cwd=tree)[1]
+                # Whole and plain, whatever this machine's Git settings are: the reviewer judges only what's in it.
+                dcode, diff, err = self.sh(["git", "diff", "--no-color", "--no-ext-diff", "--no-textconv",
+                                            "origin/{}...{}".format(self.cfg["base"], revision)], cwd=tree, apart=True)
                 (folder / "diff.patch").write_text(diff[:OUTPUT_CAP], encoding="utf-8")
 
                 if self.halt(number, "before round {}'s review".format(round_no), tree):
                     return
-                over = self.over_budget(number)
-                if over:
-                    return self.block(number, over, rounds=round_no, fix=FIX_BUDGET)
+                why, fix = self.over_budget(number), FIX_BUDGET
+                if dcode != 0:
+                    self.log("ERROR", "git diff failed: " + err.strip()[-300:], number)  # here only: it can name paths
+                    why, fix = "could not read the change to review", FIX_MACHINE
+                elif len(diff) > OUTPUT_CAP:
+                    why, fix = "the change is {:,} characters, over the {:,} a review can hold".format(
+                        len(diff), OUTPUT_CAP), FIX_SIZE
+                if why:
+                    if self.checkout_head(tree, branch) != revision:
+                        return self.block(number, changed_checkout, fix=FIX_MACHINE)
+                    self.discard_edits(tree, number, "VALIDATE", "the tests")
+                    return self.block(number, why, rounds=round_no, fix=fix)
                 rcode, review = self.agent("reader_agent", review_prompt(plan, diff, tout or "(no output)", tcode), tree)
             if self.checkout_head(tree, branch) != revision:
                 return self.block(number, changed_checkout, fix=FIX_MACHINE)
             self.discard_edits(tree, number, "REVIEW", "reviewer")
-            (folder / "review.md").write_text(review, encoding="utf-8")
-            verdict = parse_verdict(review) if rcode == 0 else "FIX"
-
-            passed = tcode in (0, None) and verdict == "PASS"
             tests = "passed" if tcode == 0 else "skipped" if tcode is None else "failed ({})".format(tcode)
-            self.log("VALIDATE", "round {} tests {} review {}".format(
-                round_no, tests, verdict), number)
+            why = "reviewer failed (agent exit {})".format(rcode) if rcode != 0 else None
+            verdict = None if why else parse_verdict(review)
+            # A failed agent's output can contain its session. Never give it to the next builder as a review.
+            wrote, other = ("review-error.txt", "review.md") if why else ("review.md", "review-error.txt")
+            (folder / wrote).write_text(review, encoding="utf-8")
+            (folder / other).unlink(missing_ok=True)
+            self.log("VALIDATE", "round {} tests {} {}".format(round_no, tests, why or "review " + verdict), number)
             self.mark(number, tests=tests, review=verdict)
-            why = self.hooks("post:validate", number)
             if why:
+                if self.halt(number, "after round {}'s review".format(round_no)):
+                    return
+                problems.append("round {}: {}".format(round_no, why))
+                self.lesson(number, round_no, problems, passed=False)
                 return self.block(number, why, rounds=round_no, fix=FIX_MACHINE)
-            if passed:
+
+            if why := self.hooks("post:validate", number):
+                return self.block(number, why, rounds=round_no, fix=FIX_MACHINE)
+            if tcode in (0, None) and verdict == "PASS":
                 return self.scale(issue, branch, round_no, problems, revision)
             last_review, last_tests = review, tout
-            problems.append("round {}: {}".format(
-                round_no, findings(review) if rcode == 0 else "review did not run"))
+            problems.append("round {}: {}".format(round_no, findings(review)))
 
         self.lesson(number, self.cfg["max_rounds"], problems, passed=False)
-        self.block(number, "still failing after {} rounds, see {}/issue-{}/".format(
+        return self.block(number, "still failing after {} rounds, see {}/issue-{}/".format(
             self.cfg["max_rounds"], self.where(), number), rounds=self.cfg["max_rounds"])
 
     def discard_edits(self, tree, number, step, who):
-        if self.git("status", "--porcelain", cwd=tree)[1].strip():
-            self.git("checkout", "--", ".", cwd=tree)
-            self.git("clean", "-fdq", cwd=tree)
+        """Back to the last commit, staged changes too: the tests would pass on them, or the next round commit them."""
+        if self.reset_checkout(tree):
             self.log(step, "{} edited files; discarded".format(who), number)
+
+    def reset_checkout(self, tree):
+        """Drop what nobody committed in a checkout. Returns whether there was anything."""
+        if not self.git("status", "--porcelain", cwd=tree)[1].strip():
+            return False
+        self.git("reset", "-q", "--hard", cwd=tree)
+        self.git("clean", "-fdq", cwd=tree)
+        return True
 
     def scale(self, issue, branch, rounds, problems, revision):
         number = issue["number"]
@@ -1054,9 +1011,8 @@ class Loop:
             return self.log("SCALE", "skipped: issue is closed, no pull request opened", number)
         if state != "open":
             return self.block(number, "the final check could not confirm the issue was open, so nothing was pushed",
-                              rounds=rounds, fix=FIX_TRACKER, stop_if_unmarked=True)
-        why = self.hooks("pre:scale", number)
-        if why:
+                              rounds=rounds, fix=FIX_TRACKER)
+        if why := self.hooks("pre:scale", number):
             return self.block(number, why, rounds=rounds, fix=FIX_MACHINE)
         if self.halt(number, "before its pull request"):  # asked for while pre:scale ran
             return
@@ -1070,10 +1026,13 @@ class Loop:
             if code != 0:
                 return self.block(number, "push failed: " + out.strip()[:200], fix=FIX_MACHINE)
             self.git("branch", "--set-upstream-to=origin/" + branch, branch)
-            body = pr_body(number, self.tested(), self.where())
+            tracker = self.cfg.get("tracker", DEFAULTS["tracker"])
+            host = self.cfg.get("code_host", DEFAULTS["code_host"])
+            external = "{} item {}".format(tracker, number) if tracker != host else None
+            title = "{} ({})".format(issue["title"], external or "#{}".format(number))
+            body = pr_body(number, self.tested(), self.where(), external)
             try:
-                url, failed = self.code_host.create_pr(self.cfg["base"], branch, "{} (#{})".format(
-                    issue["title"], number), body, issue), None
+                url, failed = self.code_host.create_pr(self.cfg["base"], branch, title, body, issue), None
             except adapters.AdapterError as err:
                 url, failed = None, err
         if failed:
@@ -1102,6 +1061,8 @@ class Loop:
                 continue
             if row.get("recorded") != [row["pr"], state]:  # once, though a kept checkout brings the row back
                 row["recorded"] = [row["pr"], state]
+                # To the top: it no longer waits, so further down it would be dropped before the hooks are told of it.
+                self.status["issues"] = [row] + [r for r in self.status["issues"] if r is not row]
                 self.save_status()
                 self.hooks("post:pr", number, outcome=state, closed_at=closed_at)
             path, branch = self.worktrees() / "issue-{}".format(number), "loop/issue-{}".format(number)
@@ -1110,25 +1071,25 @@ class Loop:
             code, tip = self.git(*lookup)
             tip = tip.strip()
             if code or (not tip and path.exists()):
-                self.keep(number, "could not verify " + branch)
+                self.once(number, "KEPT", "could not verify " + branch)
                 continue
             if tip:
                 code = self.git("merge-base", "--is-ancestor", tip, head)[0] if head else 128
                 if code:
-                    self.keep(number, branch + " has commits its pull request doesn't" if code == 1 else
+                    self.once(number, "KEPT", branch + " has commits its pull request doesn't" if code == 1 else
                               "could not check the ancestry of " + branch)
                     continue
             if path.exists():
                 if not self.checkout_head(path, branch):
-                    self.keep(number, "the checkout no longer belongs to " + branch + " in this repo")
+                    self.once(number, "KEPT", "the checkout no longer belongs to " + branch + " in this repo")
                     continue
                 code, changes = self.git("status", "--porcelain", cwd=path)
                 if code or changes.strip():
-                    self.keep(number, "could not check its checkout" if code else
+                    self.once(number, "KEPT", "could not check its checkout" if code else
                               "its checkout has changes nobody committed")
                     continue
                 if self.git("symbolic-ref", "-q", "HEAD", cwd=path)[1].strip() != "refs/heads/" + branch:
-                    self.keep(number, "its checkout no longer holds " + branch)
+                    self.once(number, "KEPT", "its checkout no longer holds " + branch)
                     continue
                 code, out = self.git("worktree", "remove", str(path))
                 if code != 0:
@@ -1139,20 +1100,17 @@ class Loop:
             if tip:
                 code, current = self.git(*lookup)
                 if code or current.strip() != tip:
-                    self.keep(number, "could not confirm the same tip for " + branch)
+                    self.once(number, "KEPT", "could not confirm the same tip for " + branch)
                     continue
                 code, out = self.git("branch", "-D", branch)
                 if code:
-                    self.keep(number, "could not remove {}: {}".format(branch, out.strip()[:200]))
+                    self.once(number, "KEPT", "could not remove {}: {}".format(branch, out.strip()[:200]))
                     continue
             row["state"] = state
+            if state == "closed":
+                row["closed_head"] = head
             self.save_status()
             self.log("CLEANUP", "pull request {}, removed its checkout and {}".format(state, branch), number)
-
-    def keep(self, number, why):
-        if (number, why) not in self.kept:
-            self.kept.add((number, why))
-            self.log("KEPT", why, number)
 
     # -- running ----------------------------------------------------------
 
@@ -1175,13 +1133,8 @@ class Loop:
         edits nobody committed are from an agent nobody saw finish. Only here: a checkout an issue that ended
         cleanly left behind keeps what a person may have changed in it."""
         path = self.worktrees() / "issue-{}".format(number)
-        if not self.checkout_head(path, "loop/issue-{}".format(number)):
-            return
-        if not self.git("status", "--porcelain", cwd=path)[1].strip():
-            return
-        self.git("reset", "-q", "--hard", cwd=path)
-        self.git("clean", "-fdq", cwd=path)
-        self.log("ERROR", "discarded the edits nobody committed in issue-{}'s checkout".format(number), number)
+        if self.checkout_head(path, "loop/issue-{}".format(number)) and self.reset_checkout(path):
+            self.log("ERROR", "discarded the edits nobody committed in issue-{}'s checkout".format(number), number)
 
     def end_left_child(self, path):
         """End the agent, test command or hook .loop/child* says a killed run left running, and its process group.
@@ -1219,30 +1172,32 @@ class Loop:
     def take_lock(self):
         """Keep the OS lock until shutdown, including while checking an older loop's PID.
         Never unlink the guard: two open handles must always name the same file. If this
-        process dies, the OS drops its lock and the next run can replace the stale PID."""
+        process dies, the OS drops its lock and the next run can replace the stale PID.
+        The guard holds this process's PID too. After a power cut the PID in the lock file can be another
+        process's: the same PID in a guard nobody holds means its loop is gone, whoever has that PID now.
+        A guard somebody holds is tried for half a second, since running() holds it for an instant to look."""
         if self.guard is not None:
             return False
         guard = (self.dir / "lock.guard").open("a+b")
         try:
-            try:
-                if on_windows():
-                    import msvcrt
-                    guard.seek(0)
-                    msvcrt.locking(guard.fileno(), msvcrt.LK_NBLCK, 1)
-                else:
-                    import fcntl
-                    fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except OSError as err:
-                if err.errno in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
-                    return False
-                raise
+            for _ in range(10):
+                if try_lock(guard):
+                    break
+                time.sleep(0.05)
+            else:
+                return False
             lock = self.dir / "lock"
             try:
                 holder = int(lock.read_text())
             except (FileNotFoundError, ValueError):
                 holder = None
-            if holder is not None and holder > 0 and pid_alive(holder):
+            guard.seek(0)
+            if holder is not None and holder > 0 and guard.read().split(b" ")[0] != str(holder).encode() \
+                    and pid_alive(holder):
                 return False
+            guard.truncate(0)  # first: a PID the guard doesn't have is taken for an older loop's
+            guard.write(guard_text(os.getpid()))
+            guard.flush()
             lock.write_text(str(os.getpid()))
             self.guard = guard
             return True
@@ -1263,6 +1218,18 @@ class Loop:
             self.guard.close()
             self.guard = None
 
+    def config_problem(self):
+        """The first thing in loop.json the loop can't start with, or None."""
+        why = cost_budget(self.cfg)[1]
+        if why:
+            return "max_issue_cost_usd {}. Fix it in loop.json, or set 0 for no budget.".format(why)
+        if not isinstance(self.cfg.get("stop_on_block", False), bool):
+            return "stop_on_block must be true or false in loop.json"
+        why = hooks_problem(self.cfg)
+        if why:
+            return why + ". Fix it in loop.json."
+        return self.adapter_problem or fields_problem(self.cfg, self.tracker)
+
     def run(self, once=False, only=None, dry_run=False):
         if self.level_problem:
             self.log("ERROR", self.level_problem)
@@ -1271,18 +1238,7 @@ class Loop:
             self.level = "info"  # its answer is a log line, so it's said at any level
         self.debug("starting, with these set in loop.json: {}".format(", ".join(sorted(
             key for key in self.cfg if self.cfg[key] != DEFAULTS.get(key))) or "nothing"))
-        why = cost_budget(self.cfg)[1]
-        if why:
-            self.log("ERROR", "max_issue_cost_usd {}. Fix it in loop.json, or set 0 for no budget.".format(why))
-            return 1
-        if not isinstance(self.cfg.get("stop_on_block", False), bool):
-            self.log("ERROR", "stop_on_block must be true or false in loop.json")
-            return 1
-        why = hooks_problem(self.cfg)
-        if why:
-            self.log("ERROR", why + ". Fix it in loop.json.")
-            return 1
-        why = self.adapter_problem or fields_problem(self.cfg, self.tracker)
+        why = self.config_problem()
         if why:
             self.log("ERROR", why)
             return 1
@@ -1293,12 +1249,15 @@ class Loop:
             with stop_on_signals():
                 if dry_run:
                     return self.preview(only)
-                why = self.hooks("pre:loop")
-                if why:
+                if why := self.hooks("pre:loop"):
                     self.log("STOPPED", why + ", so the loop didn't start")
                     return 1
                 outcome = "interrupted"
                 try:
+                    (self.dir / "STOP").unlink(missing_ok=True)  # an old stop is stale with the lock held
+                    # Recover before this run's hooks can write their own child-loop-* records.
+                    self.recover()
+                    self.save_status(running=True, pid=os.getpid())
                     with self.during("loop"):
                         code = self.loop_until_done(once, only)
                     outcome = "ended"
@@ -1331,11 +1290,14 @@ class Loop:
             self.log("DISCOVER", 'would pick "{}"'.format(issue["title"]), issue["number"])
         return 0
 
+    def wait(self, seconds):
+        """Wait, but no longer than about a second once someone asks the loop to stop."""
+        until = time.monotonic() + seconds
+        while not self.stopped() and time.monotonic() < until:
+            time.sleep(max(0, min(1, until - time.monotonic())))
+
     def loop_until_done(self, once, only):
         """run()'s work, with the lock held and signals set to end the loop the way Ctrl-C does."""
-        (self.dir / "STOP").unlink(missing_ok=True)  # no other loop holds the lock, so an old stop is stale
-        self.recover()
-        self.save_status(running=True, pid=os.getpid())
         idle = False
         while not self.stopped():
             self.tidy()
@@ -1347,7 +1309,7 @@ class Loop:
                 if once:
                     break
                 self.debug("looking again in {}s".format(self.cfg["poll_seconds"]))
-                time.sleep(self.cfg["poll_seconds"])
+                self.wait(self.cfg["poll_seconds"])
                 continue
             idle = False
             if self.stopped():

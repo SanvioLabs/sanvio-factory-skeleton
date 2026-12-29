@@ -2,8 +2,18 @@
 
 This is the procedure a coding agent follows when a person asks it to set up a
 factory. Read the whole file before you run anything. If your tool gave you a
-summary of it, download it and read that:
-`https://raw.githubusercontent.com/SanvioLabs/sanvio-factory-skeleton/main/INSTALL.md`.
+summary, read the full guide for the requested version first.
+
+- **Release (default).** Use
+  `https://raw.githubusercontent.com/SanvioLabs/sanvio-factory-skeleton/main/INSTALL.md`.
+- **Preview.** Only when explicitly requested, use
+  `https://raw.githubusercontent.com/SanvioLabs/sanvio-factory-skeleton/staging/INSTALL.md`
+  and a separate, disposable folder and repo. Keep that choice for every
+  step, including extensions. Both routes name the private branch `main`.
+
+If the person already has a factory, read its local guide and resume at
+the first unfinished step. Preserve their settings and connections. If you
+don't know which version they chose, ask before adding an extension.
 
 Reading it yourself? [`docs/start-here.md`](docs/start-here.md) is the page for people.
 
@@ -41,7 +51,9 @@ type `factory` for `./factory`.
 4. What command runs that repo's tests, and which branch do pull requests go to?
    If you can read the repo, suggest an answer and let them confirm it.
 5. Should Claude Code or Codex do the work? Suggest the one you're running in.
-6. What's the most one issue may spend, in US dollars? Suggest 5.
+6. What budget in US dollars should the loop check for each issue? Suggest 5.
+   Explain first that this counts only reported costs. Codex reports none,
+   so this setting cannot limit its spending, even if another agent reports costs.
 
 ## 2. Check the tools
 
@@ -85,11 +97,31 @@ Then tell the person four things about cost, before anything is created:
 
 ## 3. Create the factory
 
-Show them these, and run them on a yes:
+Show the commands for **one** route. Run them only on a yes.
+
+For the release, use
 
 ```bash
-git clone https://github.com/SanvioLabs/sanvio-factory-skeleton.git <path>
+git clone -b main https://github.com/SanvioLabs/sanvio-factory-skeleton.git <path>
 cd <path>
+```
+
+For a separate preview only, use this instead
+
+```bash
+git clone -b staging https://github.com/SanvioLabs/sanvio-factory-skeleton.git <path>
+cd <path>
+git switch -c main
+```
+
+Before creating a remote, read the checkout's own `INSTALL.md`. Follow
+that version from the first unfinished step. If it lacks the `factory`
+launcher, skip this guide's launcher commands and use the local guide's
+commands. Don't clone again. Stop if the local guide is missing.
+
+For a checkout with the launcher, show these and ask before continuing.
+
+```bash
 gh repo create <owner>/<factory> --private
 git remote rename origin upstream
 git remote add origin https://github.com/<owner>/<factory>.git
@@ -115,9 +147,10 @@ Write `loop.json` in the factory's root, with the number from step 1:
 {"max_issue_cost_usd": 5}
 ```
 
-The limit is checked before each agent starts, so an issue can go over it by one
-agent's spend. For Codex, add these two keys. Codex reports no cost, so the limit
-can't see what it spends. Say so.
+The total resets each time the loop takes the issue. Going over budget
+blocks the next build or review in that run. A final review can go over
+budget and still lead to a pull request. For Codex, add these two keys.
+Codex reports no cost, so the limit can't see what it spends. Say so.
 
 ```json
 {
@@ -128,7 +161,7 @@ can't see what it spends. Say so.
 ```
 
 Commit it in the factory and push, on a yes, before you turn on branch
-protection. Left out, the next clone has no limit.
+protection. Without it the next clone loses the agent and budget settings.
 
 On Windows, if `claude` was installed with npm, name it with its extension:
 `"agent": "claude.cmd -p --permission-mode acceptEdits"` and
@@ -152,9 +185,20 @@ does: stop, and show the fix printed under it.
 Out of the box the loop works the factory's own issues. The `projects`
 extension lets it work another repo's.
 
+Choose exactly one pair. Preview the change and ask before installing.
+
+For a release with the launcher, use
+
 ```bash
 ./factory add projects --dry-run
 ./factory add projects
+```
+
+For the staging preview only, use this pair instead
+
+```bash
+./factory add projects --ref staging --dry-run
+./factory add projects --ref staging
 ```
 
 The first shows what it would write. The second opens a pull request in the
@@ -262,7 +306,8 @@ anything you skipped.
 ## Without GitHub
 
 For someone who wants help with a piece of work that isn't code. Nothing is
-published, and there's no loop. Use everyday words, and run every command yourself.
+published, and there's no loop. Use everyday words, and run every command yourself:
+here, say what each step does instead of showing its command.
 
 1. Ask what to call the folder. Suggest `my-factory` in their home folder. If it
    exists, ask for another name.
@@ -270,12 +315,19 @@ published, and there's no loop. Use everyday words, and run every command yourse
    doesn't, stop and help them install it from https://www.python.org/downloads/. On a Mac,
    a window may offer to install Apple's developer tools: that includes Python, and
    it's fine to accept.
-3. Say you'll download the factory from Sanvio Labs' public page, about 5 MB. On
-   a yes, download
-   `https://github.com/SanvioLabs/sanvio-factory-skeleton/archive/refs/heads/main.zip`, unpack it,
-   move what's inside into the folder from step 1, and delete the zip.
-4. Check that `AGENTS.md` and `skills/orientation/SKILL.md` are in the folder.
-5. Tell them how to open it: in the desktop app's **Code** tab, start a new session
+3. Confirm that the selected version's guide has *Without GitHub*. If it
+   doesn't, stop and explain that this version doesn't offer that route.
+   Never switch to a preview without permission. Ask before downloading
+   the public archive (about 5 MB) and unpacking it into a temporary folder.
+
+   - For a release: `https://github.com/SanvioLabs/sanvio-factory-skeleton/archive/refs/heads/main.zip`
+   - For an explicit preview only: `https://github.com/SanvioLabs/sanvio-factory-skeleton/archive/refs/heads/staging.zip`
+
+4. Check for both `AGENTS.md` and `skills/orientation/SKILL.md` in the
+   unpacked root. If either is missing, stop and report which version
+   was downloaded. Otherwise move the contents, including hidden files,
+   into the new folder from step 1. Remove only your temporary downloads.
+5. Tell them how to open it: in the Claude desktop app's **Code** tab, start a new session
    and choose that folder. When it asks whether they trust the folder, say yes. Then
    type **get me started**.
 
