@@ -379,7 +379,8 @@ class TestWithoutGit(LoopCase):
 
     def test_with_stop_on_block_a_blocked_issue_stops_the_loop_taking_another(self):
         self.cfg["stop_on_block"] = True
-        (self.state / "issues.json").write_text(json.dumps([issue(11, labels=("loop-blocked",)), issue(12)]))
+        (self.state / "issues.json").write_text(json.dumps([  # newest first, as gh gives them, and the oldest is named
+            issue(14, labels=("loop-blocked",)), issue(12), issue(11, labels=("loop-blocked",))]))
         self.assertEqual(self.go(), 0)
         steps = [step_of(l) for l in self.lines()]
         self.assertNotIn("SHAPE", steps)
@@ -1803,6 +1804,53 @@ if event["round"] == 1:
         self.assertFalse((self.work / ".loop" / "worktrees").exists())
         default = loop.Loop(self.work, dict(loop.DEFAULTS)).worktrees()
         self.assertEqual(default, Path.home() / ".sanvio-loop" / "work")
+
+    def test_a_dry_run_looks_beside_a_running_loop_and_never_passes_for_one(self):
+        running, one, two = [], loop.Loop(self.work, self.cfg), loop.Loop(self.work, self.cfg)
+        listed = one.tracker.ready
+        one.tracker.ready = lambda: running.append(loop.running(self.work / ".loop")) or listed()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(one.run(dry_run=True), 0)
+            self.assertEqual(running, [False])
+            self.assertTrue(two.take_lock())
+            try:
+                self.assertEqual(one.run(dry_run=True), 0)
+                self.assertTrue(loop.running(self.work / ".loop"))
+            finally:
+                two.release_lock()  # here, not in a cleanup: Windows won't delete an open file in tearDown
+        self.assertEqual(running, [False, True])
+
+    def test_the_status_says_when_the_queue_was_read_and_which_epic_a_step_is_of(self):
+        (self.state / "issues.json").write_text(json.dumps([issue(12)]))
+        (self.state / "sub-12.json").write_text(json.dumps([self.sub(20, "open")]))
+        self.go()
+        found = json.loads((self.work / ".loop" / "status.json").read_text())
+        self.assertEqual([(r["number"], r["epic"]) for r in found["issues"]], [(20, 12)])
+        self.assertRegex(found["queued"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$")
+
+    def test_a_dry_run_changes_nothing_through_a_tracker_that_changes_items_as_it_lists_them(self):
+        """Azure Boards' blocks an item that hides text while listing, and carries on when it can't."""
+        runner, changed = loop.Loop(self.work, self.cfg), []
+        listed = runner.tracker.ready
+
+        def ready():
+            for change in (lambda: runner.tracker.mark(12, add=["loop-blocked"]), lambda: runner.tracker.comment(12, "why")):
+                with contextlib.suppress(loop.adapters.AdapterError):
+                    change()
+            return listed()
+        was = lambda *args, **kwargs: changed.append(args)  # noqa: E731
+        runner.tracker.ready, runner.tracker.mark, runner.tracker.comment = ready, was, was
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(runner.run(dry_run=True), 0)
+        self.assertIn("would pick", self.lines()[-1])
+        self.assertEqual((changed, runner.tracker.mark), ([], was))
+
+    def test_a_stop_asked_for_while_the_loops_hooks_run_still_counts(self):
+        self.hook("pre:loop", "open({!r}, 'w').close()".format(str(self.work / ".loop" / "STOP")))
+        self.assertEqual(self.go(), 0)
+        self.assertIn("STOPPED stop file found", self.lines()[-1])
+        self.assertFalse(any("DISCOVER" in line for line in self.lines()))
+        self.assertFalse((self.work / ".loop" / "STOP").exists())
 
     def dirty_checkout(self):
         self.go()

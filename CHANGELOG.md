@@ -11,6 +11,28 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-29 · A tracker can read one issue whole, and lists every blocked one
+
+For a page that shows what the loop is doing (SPEC-019). `Tracker.item(number)` gives
+one issue with its comments and its link, and refuses a pull request's number.
+`Tracker.blocked()` lists every blocked issue with its title, where it stopped at one.
+An adapter without `item()` works as it did. With `stop_on_block` on, the log now names
+the oldest blocked issue rather than the newest.
+
+A dry run now changes nothing on any tracker. On Azure DevOps it could block a work
+item that hides text, and comment on it. And a stop asked for while a `pre:loop` hook
+runs now stops the loop, where it was lost before.
+
+A dry run also takes no lock, so you can ask what the loop would take while it runs.
+`status.json` says when the queue was read (`queued`), and which epic a sub-issue is
+worked for (`epic`).
+
+Files: `scripts/adapters/repo/__init__.py`, `scripts/adapters/repo/github.py`,
+`scripts/loop.py`, `tests/test_adapters.py`, `tests/test_loop.py`,
+`docs/specs/019-monitor/`.
+
+**Do:** nothing.
+
 ## 2026-12-29 · An agent can be a script of the factory's own
 
 An `agent` or `reader_agent` in `loop.json` can start with `{python}`, as a hook can.

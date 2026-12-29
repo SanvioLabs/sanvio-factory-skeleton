@@ -6,6 +6,7 @@ check_setup.py fails unless it's origin's. Its sign-in is gh's own.
 From Sanvio Factory Skeleton by Sanvio Labs, MIT: https://github.com/SanvioLabs/sanvio-factory-skeleton
 """
 import json
+import re
 
 from adapters import AdapterError, repo
 
@@ -89,7 +90,19 @@ class Tracker(GitHubSide, repo.Tracker):
         return self.listed("list ready issues", self.cfg["ready_label"], LIMIT, "number,title,body,labels,assignees")
 
     def blocked(self):
-        return self.listed("list blocked issues", self.cfg["blocked_label"], 1, "number")
+        return self.listed("list blocked issues", self.cfg["blocked_label"], LIMIT, "number,title")
+
+    def item(self, number):
+        action = "read #{}".format(number)
+        found = self.json(action, "issue", "view", str(number), "--json",
+                          "number,title,body,labels,assignees,state,url,comments")
+        if not isinstance(found, dict) or found.get("number") != number or not isinstance(found.get("comments"), list):
+            raise AdapterError(action, self.NAME, "gh's answer wasn't the issue")
+        if re.search(r"/pull/\d+\Z", str(found.get("url"))):  # gh issue view answers for one too
+            raise AdapterError(action, self.NAME, "it's a pull request, not an issue")
+        return dict(as_item(found), url=found.get("url") or "", comments=[
+            {"author": (said.get("author") or {}).get("login") or "", "at": said.get("createdAt") or "",
+             "body": said.get("body") or ""} for said in found["comments"]])
 
     def children(self, number):
         action = "read #{}'s sub-issues".format(number)

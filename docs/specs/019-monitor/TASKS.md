@@ -17,49 +17,49 @@ Test first in every task.
   - Requirements: REQ-004, REQ-012, AC-008
   - Depends on: None
   - Verification: `python3 -m unittest tests.test_loop -k running`
-- [ ] T002 `Tracker.item(number)` with comments and a link, and `blocked()` listing every blocked issue with its title
+- [x] T002 `Tracker.item(number)` with comments and a link, and `blocked()` listing every blocked issue with its title
   - Requirements: REQ-002, REQ-006
   - Depends on: None
   - Verification: `python3 -m unittest tests.test_adapters`
-- [ ] T003 `projects` and `voice` ask `loop.running()`, and still work with a core that lacks it
+- [x] T003 `projects` and `voice` ask `loop.running()`, and still work with a core that lacks it
   - Requirements: REQ-004
   - Depends on: T001
   - Verification: `python3 tests/in_skeleton.py skeleton projects voice`
-- [ ] T004 `azure-devops` gains `item()`, and titles in `blocked()`
+- [x] T004 `azure-devops` gains `item()`, and titles in `blocked()`
   - Requirements: REQ-002, REQ-006
   - Depends on: T002
   - Verification: `python3 tests/in_skeleton.py skeleton azure-devops`
 
 ## Phase 2: The board, to look at (extensions repo)
 
-- [ ] T005 One function puts each issue in one column: every state and step, a requeued issue, a dead loop, a merged pull request the loop hasn't seen
+- [x] T005 One function puts each issue in one column: every state and step, a requeued issue, a dead loop, a merged pull request the loop hasn't seen
   - Requirements: REQ-002, REQ-003, REQ-004, AC-001
   - Depends on: T001, T002
   - Verification: `python3 -m unittest tests.test_monitor -k column`
-- [ ] T006 `./factory monitor` serves the page on this machine only, with `voice`'s checks and their tests
+- [x] T006 `./factory monitor` serves the page on this machine only, with `voice`'s checks and their tests
   - Requirements: SEC-001, FS-003
   - Depends on: T005
   - Verification: `python3 -m unittest tests.test_monitor -k serve`
-- [ ] T007 The page: the board, a card's details from its folder, and everything shown as plain text
+- [x] T007 The page: the board, a card's details from its folder, and everything shown as plain text
   - Requirements: REQ-001, REQ-009, SEC-002, SEC-004
   - Depends on: T006
   - Verification: `python3 -m unittest tests.test_monitor -k page`
-- [ ] T008 A tracker, code host or status file that can't be read keeps the last cards and says so
+- [x] T008 A tracker, code host or status file that can't be read keeps the last cards and says so
   - Requirements: REQ-005, AC-002
   - Depends on: T007
   - Verification: `python3 -m unittest tests.test_monitor -k unread`
-- [ ] T009 Every project's loop on one page, with the repo filter
+- [x] T009 Every project's loop on one page, with the repo filter
   - Requirements: REQ-008, AC-004
   - Depends on: T007
   - Verification: `python3 -m unittest tests.test_monitor -k project`
 
 ## Phase 3: The buttons (extensions repo)
 
-- [ ] T010 Put an issue on the loop, and try a blocked one again: the whole text first, and no label if it changed since
+- [x] T010 Put an issue on the loop, and try a blocked one again: the whole text first, and no label if it changed since
   - Requirements: REQ-006, REQ-007, FS-001, SEC-003, AC-003
   - Depends on: T007
   - Verification: `python3 -m unittest tests.test_monitor -k label`
-- [ ] T011 Start and stop, with no Start where the page can't tell
+- [x] T011 Start and stop, with no Start where the page can't tell
   - Requirements: REQ-006, REQ-012, SEC-003
   - Depends on: T010
   - Verification: `python3 -m unittest tests.test_monitor -k loop`

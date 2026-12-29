@@ -648,7 +648,8 @@ class Loop:
             self.log("ERROR", str(err))
             return None
         if not dry_run:
-            self.save_status(queue=[{"number": i["number"], "title": i["title"]} for i in waiting])
+            self.save_status(queue=[{"number": i["number"], "title": i["title"]} for i in waiting],
+                             queued=datetime.now().isoformat(timespec="seconds"))
         if self.cfg.get("stop_on_block"):
             try:
                 held, failed = self.tracker.blocked(), False
@@ -723,7 +724,7 @@ class Loop:
         elif failed or pr:
             why = f"#{target}'s pull request is open; it goes on once that merges"
         else:
-            return step
+            return dict(step, epic=number)
         self.once(number, "WAIT", f"epic #{number} waits: {why}")
         return None
 
@@ -862,7 +863,7 @@ class Loop:
             before = {key: added(last.get(key), (last.get("before") or {}).get(key)) for key in ("cost_usd", "minutes")}
         self.mark(number, before=before, title=issue["title"], step="SHAPE", state="working", round=0,
                   tests=None, review=None, pr=None, note="", cost_usd=None, max_rounds=self.cfg["max_rounds"],
-                  started=datetime.now().isoformat(timespec="seconds"), minutes=None)
+                  started=datetime.now().isoformat(timespec="seconds"), minutes=None, epic=issue.get("epic"))
         if self.cfg.get("fields"):
             try:
                 found = self.tracker.fields(number)
@@ -1271,19 +1272,21 @@ class Loop:
         if why:
             self.log("ERROR", why)
             return 1
-        if not self.take_lock():
+        if not dry_run and not self.take_lock():  # a dry run changes nothing, so it can look beside a running loop
             print("The loop is already running here (see {}/lock).".format(self.where()), file=sys.stderr)
             return 1
         try:
             with stop_on_signals():
                 if dry_run:
                     return self.preview(only)
+                # No other loop holds the lock, so an old stop is stale. Before the hooks: one asked for while they
+                # run is for this loop.
+                (self.dir / "STOP").unlink(missing_ok=True)
                 if why := self.hooks("pre:loop"):
                     self.log("STOPPED", why + ", so the loop didn't start")
                     return 1
                 outcome = "interrupted"
                 try:
-                    (self.dir / "STOP").unlink(missing_ok=True)  # an old stop is stale with the lock held
                     # Recover before this run's hooks can write their own child-loop-* records.
                     self.recover()
                     self.save_status(running=True, pid=os.getpid())
@@ -1312,7 +1315,17 @@ class Loop:
         """Look once, leaving the tracker and any interrupted run for the next real run."""
         for hook in own_hooks(self.cfg):
             self.log("HOOK", "would run at {}: {}".format(hook["at"], hook["run"]))
-        issue = self.discover(only, dry_run=True)
+        def refuse(*_args, **_kwargs):
+            raise adapters.AdapterError("a dry run changes nothing")
+        # A tracker can change an item as it lists them: Azure Boards' blocks one that hides text.
+        kept = {name: getattr(self.tracker, name) for name in ("mark", "comment")}
+        try:
+            for name in kept:
+                setattr(self.tracker, name, refuse)
+            issue = self.discover(only, dry_run=True)
+        finally:
+            for name, was in kept.items():
+                setattr(self.tracker, name, was)
         if issue is None:
             self.log("IDLE", "nothing ready")
         else:
