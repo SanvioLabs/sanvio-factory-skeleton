@@ -123,10 +123,8 @@ def read_settings(root):
 
 
 def write_settings(root, settings):
-    """settings in loop.json, with no hooks key when there are none and no file when there's nothing."""
+    """settings in loop.json, or no file when there's nothing."""
     path = Path(root) / "loop.json"
-    if not settings.get("hooks"):
-        settings.pop("hooks", None)
     if settings:
         path.write_text(json.dumps(settings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     elif path.exists():
@@ -252,6 +250,10 @@ def turn_on(root, name, hook=None, yes=False, out=print):
     for position in theirs:
         out("  You already have one of your own that runs its script, and both would run: {}".format(
             json.dumps(settings["hooks"][position], ensure_ascii=False)))
+    if extension.get("modes"):
+        import modes
+        mode = modes.current(settings, name, root)[0]
+        out("It runs in the mode {} is in, {}: {}".format(name, mode, extension["modes"][mode]))
     out("It applies to every repo this factory's loop works, those in projects/ included.")
     if not yes and not said_yes("Turn {} on?".format("it" if len(todo) == 1 else "them")):
         out("Nothing was changed." + ("" if sys.stdin and sys.stdin.isatty() else
@@ -285,7 +287,10 @@ def turn_off(root, name, hook=None, dry_run=False, out=print):
     for one in taken:
         out("{}: {}".format("Would turn off" if dry_run else "Off", json.dumps(one, ensure_ascii=False)))
     if not dry_run:
-        write_settings(root, dict(settings, hooks=[one for p, one in enumerate(entries) if p not in gone]))
+        left = dict(settings, hooks=[one for p, one in enumerate(entries) if p not in gone])
+        if not left["hooks"]:
+            del left["hooks"]
+        write_settings(root, left)
         restart(root, out)
     return taken
 
