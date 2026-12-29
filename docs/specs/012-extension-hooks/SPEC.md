@@ -239,4 +239,4 @@ All answered by Pat, 2026-12-24:
   is there (REQ-014).
 - [x] Q4. An agent may turn a hook on with `--yes`, once the person has seen what
   `on` prints and said yes (SEC-003).
-- [x] Q5. Built for `2027.02`. Nothing merges before the January 19 cut.
+- [x] Q5. Built for `2027.02`, then merged early, so it ships in `2027.01` (Pat, 2026-12-29).
