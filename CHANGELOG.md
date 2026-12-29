@@ -7,6 +7,10 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+The few changes people would take a release for also say, in one plain sentence,
+what they get: **In short:**, on a line of its own above *Files*. The docs site's
+*Coming next* page puts those first.
+
 ## 2026-12-24 · Turn an extension's hooks on with one command
 
 `./factory hooks on <extension>` shows what the extension would run in your loop,
@@ -22,9 +26,6 @@ Files: `scripts/extension_hooks.py`, `scripts/extensions.py`, `scripts/hooks.py`
 `docs/specs/012-extension-hooks/SPEC.md`.
 
 **Do:** nothing. Hooks you already have go on working.
-The few changes people would take a release for also say, in one plain sentence,
-what they get: **In short:**, on a line of its own above *Files*. The docs site's
-*Coming next* page puts those first.
 
 ## 2026-12-29 · Keep a choice that worked
 
