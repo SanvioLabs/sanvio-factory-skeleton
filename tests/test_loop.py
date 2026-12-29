@@ -379,7 +379,8 @@ class TestWithoutGit(LoopCase):
 
     def test_with_stop_on_block_a_blocked_issue_stops_the_loop_taking_another(self):
         self.cfg["stop_on_block"] = True
-        (self.state / "issues.json").write_text(json.dumps([issue(11, labels=("loop-blocked",)), issue(12)]))
+        (self.state / "issues.json").write_text(json.dumps([  # newest first, as gh gives them, and the oldest is named
+            issue(14, labels=("loop-blocked",)), issue(12), issue(11, labels=("loop-blocked",))]))
         self.assertEqual(self.go(), 0)
         steps = [step_of(l) for l in self.lines()]
         self.assertNotIn("SHAPE", steps)
@@ -431,7 +432,7 @@ class TestWithoutGit(LoopCase):
         good = {"at": "pre:build", "run": "true"}
         for bad in ("true", {"at": "pre:build"}, {"run": "true"}, dict(good, at="pre:pr"), dict(good, at="around:build"),
                     dict(good, at="pre:lunch"), dict(good, run=" "), dict(good, command="true"), dict(good, timeout=0),
-                    dict(good, timeout=True), dict(good, every=5), dict(good, on_fail="stop"),
+                    dict(good, timeout=True), dict(good, every=5), dict(good, on_fail="stop"), dict(good, on_fail="fix"),
                     dict(good, at="post:build", on_fail="block"), dict(good, at="during:build", on_fail="block")):
             with self.subTest(hook=bad):
                 self.cfg["hooks"] = [good, bad]
@@ -891,7 +892,7 @@ class TestAPass(LoopCase):
         self.assertEqual([e["at"] for e in self.events()], [
             "pre:loop", "pre:discover", "post:discover", "pre:issue", "pre:shape", "post:shape", "pre:build",
             "post:build", "pre:validate", "post:validate", "pre:scale", "post:scale", "post:issue", "post:loop"])
-        keys = {"v", "at", "time", "repo", "issue", "round", "outcome", "tests", "review", "cost_usd", "minutes", "pr",
+        keys = {"v", "at", "time", "repo", "issue", "round", "outcome", "tests", "review", "cost_usd", "cost_estimated", "minutes", "pr",
                 "pr_closed_at", "folder", "checkout"}
         for event in self.events():
             self.assertEqual(set(event), keys, event["at"])
@@ -934,6 +935,41 @@ class TestAPass(LoopCase):
                 self.assertIn("the {} hook failed (exit 1)".format(at), self.comments()[-1])
                 self.assertNotIn("hook0.py", self.comments()[-1])  # the command stays on this machine
                 self.assertEqual(self.events("post:issue")[0]["outcome"], "blocked")
+
+    def test_a_hook_that_finds_something_sends_the_round_back_to_the_builder(self):
+        (self.state / "record-prompts").write_text("")
+        seen = self.state / "looked"
+        self.hook("post:validate", "seen = {!r}\nif not os.path.exists(seen):\n    open(seen, 'w').close()\n"
+                                   "    print('anyone can delete it')\n    sys.exit(3)".format(str(seen)), on_fail="fix")
+        self.assertEqual(self.go(), 0)
+        builds = [p for p in self.prompts() if "Make the change for issue" in p]
+        self.assertEqual(len(builds), 2)
+        self.assertNotIn("WHAT THE CHECK FOUND", builds[0])
+        self.assertIn("WHAT THE CHECK FOUND:\nanyone can delete it", builds[1])
+        self.assertTrue(any(c.startswith("pr create") for c in self.calls()))
+        self.assertFalse((self.work / ".loop" / "issue-12" / "findings.txt").exists())  # fixed, so not told again
+        # What was found stays in the issue's folder: not the log, a lesson, or anything posted.
+        for told in ("\n".join(self.lines()), (self.work / ".loop" / "lessons.md").read_text(), "\n".join(self.calls())):
+            self.assertNotIn("anyone can delete it", told)
+        self.assertIn("found something to fix", (self.work / ".loop" / "lessons.md").read_text())
+
+    def test_what_a_hook_found_is_told_again_until_it_looks_again(self):
+        (self.state / "record-prompts").write_text("")
+        # Round 1 is sent back; round 2 fails its review, so the hook doesn't look; round 3 still needs to know.
+        self.hook("post:validate", "if event['round'] == 1:\n    open({!r}, 'w').write('FIX')\n    print('a hole')\n"
+                                   "    sys.exit(3)".format(str(self.state / "verdict")), on_fail="fix")
+        self.cfg["max_rounds"] = 3
+        self.go()
+        builds = [p for p in self.prompts() if "Make the change for issue" in p]
+        self.assertEqual(["a hole" in p for p in builds], [False, True, True])
+        self.assertIn("still failing after 3 rounds", self.comments()[-1])
+        self.assertNotIn("a hole", self.comments()[-1])
+
+    def test_a_hook_that_was_to_find_things_and_couldnt_look_blocks(self):
+        self.hook("post:validate", "print('no'); sys.exit(1)", on_fail="fix")
+        self.go()
+        self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
+        self.assertIn("the post:validate hook failed (exit 1)", self.comments()[-1])
 
     def test_a_blocking_hook_before_discover_or_the_loop_takes_no_issue(self):
         for at, code in (("pre:discover", 0), ("pre:loop", 1)):
@@ -1217,6 +1253,17 @@ if event["round"] == 1:
         for part in ("An earlier round failed", "Looks right.", "new output"):
             self.assertIn(part, retry)
 
+    def test_a_requeued_issue_isnt_told_what_a_hook_found_in_an_earlier_run(self):
+        (self.state / "record-prompts").write_text("")
+        self.hook("post:validate", "print('anyone can delete it')\nsys.exit(3)", on_fail="fix")
+        self.cfg.update(max_rounds=1)
+        self.go()
+        self.assertEqual(self.status()["issues"][0]["state"], "blocked")
+        self.assertIn("anyone can delete it", (self.work / ".loop" / "issue-12" / "findings.txt").read_text())
+        self.go()
+        builds = [p for p in self.prompts() if p.startswith("Make the change")]
+        self.assertEqual([("anyone can delete it" in p) for p in builds], [False, False])
+
     def test_a_good_change_opens_a_pull_request_in_five_steps(self):
         self.assertEqual(self.go(), 0)
         steps = [step_of(l) for l in self.lines()]
@@ -1307,11 +1354,12 @@ if event["round"] == 1:
                 (self.work / ".loop").mkdir(exist_ok=True)
                 (self.work / ".loop" / "status.json").write_text(json.dumps({"issues": [{
                     "number": 12, "title": "t", "step": "BUILD", "state": state, "round": 1, "cost_usd": 3.0, "minutes": minutes,
-                    "started": began.isoformat(timespec="seconds"), "before": {"cost_usd": 2.0, "minutes": 6.0},
+                    "started": began.isoformat(timespec="seconds"), "before": {"cost_usd": 2.0, "minutes": 6.0, "cost_estimated": True},
                     "updated": (began + timedelta(minutes=4)).isoformat(timespec="seconds")}]}))
                 self.go()
                 event = self.events("post:issue")[-1]
                 self.assertEqual(event["cost_usd"], None if state == "blocked" else 5.0)
+                self.assertIs(event["cost_estimated"], state != "blocked")  # an earlier run's estimate is still in it
                 self.assertLess(abs(event["minutes"] - (0 if state == "blocked" else 10)), 1)
                 self.assertIsNone(self.status()["issues"][0]["cost_usd"])
 
@@ -1758,6 +1806,53 @@ if event["round"] == 1:
         default = loop.Loop(self.work, dict(loop.DEFAULTS)).worktrees()
         self.assertEqual(default, Path.home() / ".sanvio-loop" / "work")
 
+    def test_a_dry_run_looks_beside_a_running_loop_and_never_passes_for_one(self):
+        running, one, two = [], loop.Loop(self.work, self.cfg), loop.Loop(self.work, self.cfg)
+        listed = one.tracker.ready
+        one.tracker.ready = lambda: running.append(loop.running(self.work / ".loop")) or listed()
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(one.run(dry_run=True), 0)
+            self.assertEqual(running, [False])
+            self.assertTrue(two.take_lock())
+            try:
+                self.assertEqual(one.run(dry_run=True), 0)
+                self.assertTrue(loop.running(self.work / ".loop"))
+            finally:
+                two.release_lock()  # here, not in a cleanup: Windows won't delete an open file in tearDown
+        self.assertEqual(running, [False, True])
+
+    def test_the_status_says_when_the_queue_was_read_and_which_epic_a_step_is_of(self):
+        (self.state / "issues.json").write_text(json.dumps([issue(12)]))
+        (self.state / "sub-12.json").write_text(json.dumps([self.sub(20, "open")]))
+        self.go()
+        found = json.loads((self.work / ".loop" / "status.json").read_text())
+        self.assertEqual([(r["number"], r["epic"]) for r in found["issues"]], [(20, 12)])
+        self.assertRegex(found["queued"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$")
+
+    def test_a_dry_run_changes_nothing_through_a_tracker_that_changes_items_as_it_lists_them(self):
+        """Azure Boards' blocks an item that hides text while listing, and carries on when it can't."""
+        runner, changed = loop.Loop(self.work, self.cfg), []
+        listed = runner.tracker.ready
+
+        def ready():
+            for change in (lambda: runner.tracker.mark(12, add=["loop-blocked"]), lambda: runner.tracker.comment(12, "why")):
+                with contextlib.suppress(loop.adapters.AdapterError):
+                    change()
+            return listed()
+        was = lambda *args, **kwargs: changed.append(args)  # noqa: E731
+        runner.tracker.ready, runner.tracker.mark, runner.tracker.comment = ready, was, was
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(runner.run(dry_run=True), 0)
+        self.assertIn("would pick", self.lines()[-1])
+        self.assertEqual((changed, runner.tracker.mark), ([], was))
+
+    def test_a_stop_asked_for_while_the_loops_hooks_run_still_counts(self):
+        self.hook("pre:loop", "open({!r}, 'w').close()".format(str(self.work / ".loop" / "STOP")))
+        self.assertEqual(self.go(), 0)
+        self.assertIn("STOPPED stop file found", self.lines()[-1])
+        self.assertFalse(any("DISCOVER" in line for line in self.lines()))
+        self.assertFalse((self.work / ".loop" / "STOP").exists())
+
     def dirty_checkout(self):
         self.go()
         runner = loop.Loop(self.work, self.cfg)
@@ -2063,6 +2158,84 @@ if event["round"] == 1:
         budget = [l for l in self.lines() if step_of(l) == "BUDGET"]
         self.assertEqual(len(budget), 1)
         self.assertIn("reported no cost, so max_issue_cost_usd can't see its spend", budget[0])
+        self.assertEqual(self.status()["issues"][0]["state"], "pr")  # said, and the issue goes on
+
+    def price(self, estimate):
+        """Set loop.json's cost to an adapter with this estimate(record). test_adapters.py loads one from its file."""
+        load = loop.adapters.load
+        patch = mock.patch.object(loop.adapters, "load", lambda kind, *rest: mock.Mock(estimate=estimate, checked="2026-12-25")
+                                  if kind == "cost" else load(kind, *rest))
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.cfg.update(cost="table", max_issue_cost_usd=1)
+
+    def test_a_budget_counts_an_estimate_where_no_cost_was_reported(self):
+        self.price(lambda record: 0.6 if record["issue"] == 12 else None)
+        self.go()
+        self.assertEqual([step_of(l) for l in self.lines()], ["DISCOVER", "SHAPE", "BUILD", "BLOCKED"])
+        self.assertIn("spent about $1.20 this run, over max_issue_cost_usd $1.00 (estimated, at prices checked "
+                      "2026-12-25)", self.lines()[-1])
+        row = self.status()["issues"][0]
+        self.assertEqual((row["cost_usd"], row["cost_estimated"]), (1.2, True))
+        self.assertIn("raise max_issue_cost_usd", self.comments()[-1])
+
+    def test_a_budget_takes_what_was_reported_over_an_estimate(self):
+        (self.state / "cost").write_text("0.10")
+        self.price(lambda record: 5)
+        self.go()
+        row = self.status()["issues"][0]
+        self.assertEqual((row["state"], row["cost_usd"], row["cost_estimated"]), ("pr", 0.3, False))
+
+    def test_a_budget_goes_on_when_an_estimate_isnt_a_price(self):
+        def broken(record):
+            raise ValueError("x")
+
+        for value in (None, -1, "free", float("nan"), float("inf"), 10 ** 400, True, broken):
+            with self.subTest(value=value):
+                self.price(broken if value is broken else lambda record, value=value: value)
+                runner = loop.Loop(self.work, self.cfg)
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(runner.estimate(12, [{}]), (None, False))
+
+    def test_a_budget_counts_the_part_of_a_session_it_can_price(self):
+        self.price(lambda record: {"big": 50}.get(record["model"]))
+        runner = loop.Loop(self.work, self.cfg)
+        with contextlib.redirect_stdout(io.StringIO()):
+            runner.charge(12, "agent", [{"model": "big"}, {"model": "new"}], None)
+        self.assertIn("spent about $50.00", runner.over_budget(12))
+        self.assertIn("only part of it can be estimated, so max_issue_cost_usd can't see all its spend", self.lines()[-1])
+
+    def test_a_cost_said_before_the_time_ran_out_counts(self):
+        self.cfg["max_issue_cost_usd"] = 1
+        runner = loop.Loop(self.work, self.cfg)
+        runner.current = 12
+        (runner.dir / "issue-12").mkdir(parents=True)
+
+        def late(*args, **kwargs):
+            runner.cut_short = (json.dumps({"type": "result", "result": "ok", "total_cost_usd": 3}), "")
+            return 124, "timed out after 1s", ""
+
+        with mock.patch.object(runner, "sh", late), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(runner.agent("agent", "x", self.work), (124, "timed out after 1s"))
+        self.assertIn("spent $3.00", runner.over_budget(12))
+
+    def test_an_unknown_cost_stops_the_issue_only_when_asked(self):
+        self.cfg.update(max_issue_cost_usd=1, stop_on_unknown_cost=True)
+        self.go()
+        self.assertEqual([step_of(l) for l in self.lines()], ["DISCOVER", "BUDGET", "SHAPE", "BLOCKED"])
+        self.assertIn("what reader_agent cost can't be known, and stop_on_unknown_cost is on", self.lines()[-1])
+        self.assertIn("set stop_on_unknown_cost to false", self.comments()[-1])
+        self.assertNotIn("raise max_issue_cost_usd", self.comments()[-1])
+
+    def test_an_unknown_cost_with_no_budget_stops_nothing(self):
+        self.cfg["stop_on_unknown_cost"] = True
+        self.go()
+        self.assertEqual(self.status()["issues"][0]["state"], "pr")
+
+    def test_a_cost_setting_with_no_extension_stops_the_loop_and_says_what_to_do(self):
+        self.cfg["cost"] = "nobodys-prices"  # a name no extension supplies, so it holds with any of them on
+        self.assertEqual(self.go(), 1)
+        self.assertIn("scripts/adapters/cost/nobodys_prices.py: add the extension that supplies it, or take it out", self.lines()[-1])
 
     def test_agent_output_that_isnt_ascii_is_kept_whole(self):
         # As gh prints it: UTF-8, not escaped.
@@ -2249,9 +2422,11 @@ class TestPlatform(unittest.TestCase):
             self.assertEqual(loop.split_command('"C:\\Program Files\\Claude\\claude.exe" -p --model x'),
                              ["C:\\Program Files\\Claude\\claude.exe", "-p", "--model", "x"])
             self.assertEqual(loop.split_command("C:\\tools\\agent.exe -p"), ["C:\\tools\\agent.exe", "-p"])
+            self.assertEqual(loop.split_command("{python} scripts/x.py a"), [sys.executable, str(loop.ROOT / "scripts/x.py"), "a"])
 
     def test_on_posix_a_command_splits_as_a_shell_would(self):
         with mock.patch.object(loop, "on_windows", return_value=False):
+            self.assertEqual(loop.split_command("{python} scripts/x.py a"), [sys.executable, str(loop.ROOT / "scripts/x.py"), "a"])
             self.assertEqual(loop.split_command("claude -p --allowedTools 'Bash(git diff:*)'"),
                              ["claude", "-p", "--allowedTools", "Bash(git diff:*)"])
 

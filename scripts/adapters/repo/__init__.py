@@ -43,8 +43,15 @@ class Tracker(Adapter):
         """Open items carrying the ready marker, as item()s, oldest first."""
         raise NotImplementedError
 
+    def item(self, number):
+        """One item as item() has it, with two keys more: url, its link, and comments, each with author, at and body,
+        oldest first. A third, refused, says why the loop won't take it, where its text alone decides that. For a page
+        or a person: the loop never asks. None where the adapter can't, as one from before
+        2027.01."""
+        return None
+
     def blocked(self):
-        """Open items carrying the blocked marker, as item()s."""
+        """Every open item carrying the blocked marker, as item()s with at least a number and a title."""
         raise NotImplementedError
 
     def children(self, number):
