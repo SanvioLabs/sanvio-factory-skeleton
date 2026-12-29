@@ -767,6 +767,8 @@ a few tickets, and scans again before a fix's pull request opens.
 `aws-code-review` has AWS's Security Agent scan each change, and
 `aws-well-architected-review` checks a system against AWS's Well-Architected questions.
 `agents` builds with other coding agents, or a model on your own machine.
+`open-factory` writes your factory out in the
+[Open Factory Spec](https://github.com/warpdotdev/open-factory-spec)'s format, or brings one in.
 `review-replies` answers review comments on the
 loop's pull requests. `pqc` finds cryptography a quantum computer would break.
 `usage` adds up what your agents used and about what it cost.

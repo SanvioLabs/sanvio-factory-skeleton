@@ -11,6 +11,16 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-29 · One more extension by name: open-factory
+
+`./factory add open-factory` brings two commands. One writes your factory out in
+the Open Factory Spec's format, so another tool can read it. The other brings in a
+factory written in it, or one from Warp Factories, on a branch of its own.
+
+Files: `extensions/known.json`, `README.md`, `tests/test_extensions.py`.
+
+**Do:** nothing, or add it if you want to move a factory in or out.
+
 ## 2026-12-29 · A budget can count agents that report no cost
 
 `max_issue_cost_usd` couldn't see what Codex spent. With the `usage` extension on
