@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import quiet_git  # noqa: E402,F401 (git does no upkeep behind a test that removes its repo)
 import loop  # noqa: E402
+import processes  # noqa: E402 (where the lock and a PID are asked about)
 from adapters.repo import github  # noqa: E402 (the default tracker and code host, where the stand-in gh is patched in)
 
 CFG = dict(loop.DEFAULTS)
@@ -677,9 +678,9 @@ class TestWithoutGit(LoopCase):
 
         self.assertEqual(self.try_lock_in_child(), "True")  # it ended with no cleanup, as in a power cut
         left = (lock.read_bytes(), guard.read_bytes())
-        with mock.patch.object(loop, "pid_alive", return_value=True):  # its PID is another program's now
+        with mock.patch.object(processes, "pid_alive", return_value=True):  # its PID is another program's now
             self.assertIs(loop.running(folder), False)
-            with mock.patch.object(loop.platform, "node", return_value="another-machine"):
+            with mock.patch.object(processes.platform, "node", return_value="another-machine"):
                 self.assertIs(loop.running(folder), None)  # in a container, say, whose lock can't be seen here
         self.assertEqual((lock.read_bytes(), guard.read_bytes()), left)
 
@@ -700,7 +701,7 @@ class TestWithoutGit(LoopCase):
     def test_running_cant_tell_where_the_lock_cant_be_asked_for(self):
         self.assertEqual(self.try_lock_in_child(), "True")
         for why in (OSError(errno.ENOLCK, "no locks here"), ImportError("fcntl")):
-            with self.subTest(why=why), mock.patch.object(loop, "try_lock", side_effect=why):
+            with self.subTest(why=why), mock.patch.object(processes, "try_lock", side_effect=why):
                 self.assertIs(loop.running(self.work / ".loop"), None)
 
     def test_a_look_doesnt_stop_a_loop_from_starting_and_two_looks_dont_say_running(self):
@@ -2278,30 +2279,30 @@ class TestPlatform(unittest.TestCase):
         def no_kill(*args):
             raise AssertionError("os.kill ends the process on Windows")
 
-        with mock.patch.object(loop, "on_windows", return_value=True), mock.patch.object(loop.os, "kill", no_kill):
+        with mock.patch.object(processes, "on_windows", return_value=True), mock.patch.object(processes.os, "kill", no_kill):
             running = Kernel32(handle=7, code=259)
-            with mock.patch.object(loop, "kernel32", return_value=running):
-                self.assertTrue(loop.pid_alive(42))
+            with mock.patch.object(processes, "kernel32", return_value=running):
+                self.assertTrue(processes.pid_alive(42))
             self.assertTrue(running.closed)
             exited = Kernel32(handle=7, code=0)
-            with mock.patch.object(loop, "kernel32", return_value=exited):
-                self.assertFalse(loop.pid_alive(42))
+            with mock.patch.object(processes, "kernel32", return_value=exited):
+                self.assertFalse(processes.pid_alive(42))
             self.assertTrue(exited.closed)
-            with mock.patch.object(loop, "kernel32", return_value=Kernel32(handle=0, code=0, error=87)):
-                self.assertFalse(loop.pid_alive(42))
-            with mock.patch.object(loop, "kernel32", return_value=Kernel32(handle=0, code=0, error=5)):
-                self.assertTrue(loop.pid_alive(42))
+            with mock.patch.object(processes, "kernel32", return_value=Kernel32(handle=0, code=0, error=87)):
+                self.assertFalse(processes.pid_alive(42))
+            with mock.patch.object(processes, "kernel32", return_value=Kernel32(handle=0, code=0, error=5)):
+                self.assertTrue(processes.pid_alive(42))
 
     def test_on_posix_pid_alive_asks_os_kill(self):
-        with mock.patch.object(loop, "on_windows", return_value=False):
+        with mock.patch.object(processes, "on_windows", return_value=False):
             # os.kill is answered for it: on Windows a real os.kill(pid, 0) is a Ctrl-C to the whole console,
             # which ends the PowerShell the tests run in.
-            with mock.patch.object(loop.os, "kill", return_value=None):
-                self.assertTrue(loop.pid_alive(42))
-            with mock.patch.object(loop.os, "kill", side_effect=ProcessLookupError):
-                self.assertFalse(loop.pid_alive(42))
-            with mock.patch.object(loop.os, "kill", side_effect=PermissionError):
-                self.assertTrue(loop.pid_alive(42))
+            with mock.patch.object(processes.os, "kill", return_value=None):
+                self.assertTrue(processes.pid_alive(42))
+            with mock.patch.object(processes.os, "kill", side_effect=ProcessLookupError):
+                self.assertFalse(processes.pid_alive(42))
+            with mock.patch.object(processes.os, "kill", side_effect=PermissionError):
+                self.assertTrue(processes.pid_alive(42))
 
     def test_a_status_file_held_open_by_a_reader_is_written_once_it_lets_go(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -192,7 +192,7 @@ full factory's does is an Open Question below.
 
 | ID | Requirement |
 |---|---|
-| NFR-001 | The loop is one Python file, standard library only, Python 3.9 or newer, needing only `git` and a signed-in `gh`. |
+| NFR-001 | The loop is one Python file under its line budget, with what isn't the loop itself in small files beside it (`hooks.py`, `logs.py`, `processes.py`, `adapters/`), standard library only, Python 3.9 or newer, needing only `git` and a signed-in `gh`. |
 | NFR-002 | Each agent call times out after `agent_timeout` seconds, and the tests after `test_timeout`. A timeout is a failed round, not a hang, and what the tests printed before one goes to the reviewer and the next build. |
 
 ## Constraints
