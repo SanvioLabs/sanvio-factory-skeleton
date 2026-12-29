@@ -7,6 +7,10 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+The few changes people would take a release for also say, in one plain sentence,
+what they get: **In short:**, on a line of its own above *Files*. The docs site's
+*Coming next* page puts those first.
+
 ## 2026-12-25 · A budget can count agents that report no cost
 
 `max_issue_cost_usd` couldn't see what Codex spent. With the `usage` extension on
@@ -37,9 +41,6 @@ Files: `scripts/usage_records.py`, `scripts/loop.py`, `scripts/extensions.py`,
 `tests/test_usage_records.py`.
 
 **Do:** nothing.
-The few changes people would take a release for also say, in one plain sentence,
-what they get: **In short:**, on a line of its own above *Files*. The docs site's
-*Coming next* page puts those first.
 
 ## 2026-12-29 · Keep a choice that worked
 
@@ -552,7 +553,6 @@ both sides. It works from the merge after the one that brings it.
 Files: `.gitattributes`, `README.md`, `tests/test_release.py`.
 
 **Do:** nothing. If this merge stops on `CHANGELOG.md`, keep both sides once more.
-
 ## 2026-12-25 · Preview the queue without losing unfinished work
 
 `./factory run --dry-run` now skips completed epics without changing labels
@@ -562,13 +562,11 @@ and uncommitted edits alone. The next real run still handles recovery.
 Files: `scripts/loop.py`, `tests/test_loop.py`.
 
 **Do:** nothing. Use `--dry-run` to see which issue the loop would take.
-
 ## 2026-12-25 · A requeued issue starts with a fresh build prompt
 
 The first build of each run now gets the new plan alone. The previous run's
 review and test output stay on disk until validation replaces them. Each retry
 gets feedback from the round that just failed.
-
 ## 2026-12-25 · Publish the exact commit that passed validation
 
 The loop checks that a saved checkout belongs to this repo and the issue's
@@ -681,7 +679,6 @@ Files: `scripts/extensions.py`, `tests/test_extensions.py`.
 
 **Do:** If a folder install missed files, run `./factory update <name>`
 and review the proposed files.
-
 ## 2026-12-25 · Skip an issue when its sub-issues can't be read
 
 If the lookup fails or GitHub returns an unreadable sub-issue, the loop logs
@@ -695,7 +692,6 @@ Files: `scripts/loop.py`, `scripts/adapters/repo/github.py`, `tests/test_loop.py
 
 **Do:** If a run with `--issue` exited after this error, rerun it once the
 tracker can list sub-issues again. A running loop retries on its next poll.
-
 ## 2026-12-25 · The loop checks that the issue is open before pushing
 
 The loop tries the final tracker check three times over about half a minute. If it
@@ -754,7 +750,6 @@ Files: `scripts/check_setup.py`, `scripts/loop.py`, `scripts/extensions.py`,
 
 **Do:** run `./factory check` once after you take this. It may name something it
 used to miss.
-
 ## 2026-12-25 · A session transcript can no longer approve a change
 
 When an agent finished with a blank reply, the loop read its diagnostics as the
@@ -996,7 +991,6 @@ call-log line come from.
 Files: `docs/gateway-hooks.png`, `README.md`, `docs/README.md`.
 
 **Do:** nothing.
-
 ## 2026-12-22 · A GitHub rate limit no longer stops the container
 
 At start the container checks that GitHub answers. It took GitHub's 403, sent to
@@ -1105,7 +1099,6 @@ Files: `scripts/adapters/__init__.py`, `scripts/adapters/repo/__init__.py`,
 **Do:** take `scripts/adapters/` with `loop.py`; the loop doesn't start without
 it. A test or extension that patched `loop.GH` patches `adapters.repo.github.GH`
 now.
-
 ## 2026-12-21 · The container starts when GitHub won't give its address list
 
 GitHub limits unsigned requests per address, so on a busy shared address,
@@ -1235,7 +1228,6 @@ Files: `.devcontainer/`, `.gitattributes`, `.github/workflows/ci.yml`,
 
 **Do:** nothing, unless you want it: the README's *In a container* has the
 two commands.
-
 ## 2026-12-21 · Epics in order, stop on a blocked issue, metrics, and the hook off by default
 
 From SPEC-005:
