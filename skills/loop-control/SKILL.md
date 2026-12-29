@@ -11,7 +11,8 @@ runs the tests, has a fresh agent review it and opens a pull request.
 `loop.json`'s `"tracker"` and `"code_host"` say where: GitHub by default, where
 the commands below use `gh`. On Azure Boards (`"azure-devops"`) an issue is a
 work item, its labels are tags, and the same steps happen on the work item's
-page; the extension's `docs/azure-devops.md` has the rest.
+page; the extension's `docs/azure-devops.md` has the rest. On Jira (`"jira"`)
+an issue is a ticket, and `docs/jira.md` has the rest.
 [`README.md`](../../README.md) (*The loop*) says how. This skill is the conversation
 around it: what goes on the loop, when it starts, what it did and how it
 stops. Four jobs. Do the one asked for.

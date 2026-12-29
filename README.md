@@ -546,7 +546,7 @@ comments) and a code host for pull requests, both through
 [`scripts/adapters/repo/`](scripts/adapters/repo/). `loop.json`'s `"tracker"` and `"code_host"` name
 them, `"github"` by default, so nothing changes on GitHub. Another name loads
 `scripts/adapters/repo/<name>.py`, which an extension places, such as
-`azure-devops` for Azure Boards and Azure Repos; the two can differ, so Azure
+`azure-devops` for Azure Boards and Azure Repos, or `jira` for Jira Cloud; the two can differ, so Azure
 Boards can drive code on GitHub. When the adapters differ, the pull request
 names the tracker and item (for example, `azure-devops item 12`). It leaves
 closing the item to your tracker workflow.
@@ -760,7 +760,8 @@ These extensions are listed so far. `workflows` runs and builds workflows, from
 code repos, cloned under [`projects/`](projects/), with your factory's rules in every
 prompt. `azure-devops` runs it on Azure Boards and Azure Repos, signed in
 through `az login` with your organisation's own Microsoft Entra ID ([*Trackers
-and code hosts*](#trackers-and-code-hosts)). `discovery` shows a team where the factory could help,
+and code hosts*](#trackers-and-code-hosts)). `jira` takes the loop's work from a
+Jira Cloud project, with your code on GitHub. `discovery` shows a team where the factory could help,
 in a report with draft tickets. `evals` tests whether the loop's reviewer
 still catches bad work. `findings` turns a scanner's report into
 a few tickets, and scans again before a fix's pull request opens.
