@@ -11,6 +11,20 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-29 · Keep a choice that worked
+
+Say "do it this way next time" and the `learn` skill drafts a rule from what
+worked, as it does from a mistake, and writes it once you say yes. Before
+`loop-control` labels an issue, it now checks the issue against the rules you've
+already written, and tells you if the issue is on the loop already.
+
+From Ori.
+
+Files: `skills/learn/SKILL.md`, `skills/loop-control/SKILL.md`,
+`skills/README.md`, `AGENTS.md`, `steering/operating.md`.
+
+**Do:** nothing.
+
 ## 2026-12-28 · Checking for a running loop has a file of its own
 
 The part of `scripts/loop.py` that tells whether a loop is running moved to
