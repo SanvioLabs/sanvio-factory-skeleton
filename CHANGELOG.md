@@ -7,6 +7,10 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+The few changes people would take a release for also say, in one plain sentence,
+what they get: **In short:**, on a line of its own above *Files*. The docs site's
+*Coming next* page puts those first.
+
 ## 2026-12-25 · An agent can be a script of the factory's own
 
 An `agent` or `reader_agent` in `loop.json` can start with `{python}`, as a hook can.
@@ -17,9 +21,6 @@ Files: `scripts/loop.py`, `tests/test_loop.py`, `tests/test_extensions.py`,
 `extensions/known.json`, `README.md`.
 
 **Do:** nothing.
-The few changes people would take a release for also say, in one plain sentence,
-what they get: **In short:**, on a line of its own above *Files*. The docs site's
-*Coming next* page puts those first.
 
 ## 2026-12-24 · A check can send work back to the builder
 
