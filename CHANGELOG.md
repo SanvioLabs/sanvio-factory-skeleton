@@ -7,6 +7,10 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+The few changes people would take a release for also say, in one plain sentence,
+what they get: **In short:**, on a line of its own above *Files*. The docs site's
+*Coming next* page puts those first.
+
 ## 2026-12-26 · A tracker can read one issue whole, and lists every blocked one
 
 For a page that shows what the loop is doing (SPEC-019). `Tracker.item(number)` gives
@@ -28,10 +32,6 @@ Files: `scripts/adapters/repo/__init__.py`, `scripts/adapters/repo/github.py`,
 `docs/specs/019-monitor/`.
 
 **Do:** nothing.
-
-The few changes people would take a release for also say, in one plain sentence,
-what they get: **In short:**, on a line of its own above *Files*. The docs site's
-*Coming next* page puts those first.
 
 ## 2026-12-29 · Keep a choice that worked
 
