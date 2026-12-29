@@ -51,7 +51,7 @@ def to_do(body):
     if not match:
         return ""
     asked = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", " ".join(match.group(1).split()))
-    return "" if re.match(r"nothing\b", asked, re.I) else asked
+    return "" if re.fullmatch(r"nothing\.?", asked, re.I) else asked
 
 
 def notes(old, new):

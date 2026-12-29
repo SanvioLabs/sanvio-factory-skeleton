@@ -192,7 +192,8 @@ Affected:
 - SanvioLabs/sanvio, SanvioLabs/homebrew-tap: new repos
 - microsoft/winget-pkgs: a pull request for each release
 - this repo: README.md (Set up), INSTALL.md (steps 1 to 5), docs/start-here.md
-- docs.sanviolabs.com: Set up comes from the README, so it follows
+- docs.sanviolabs.com: a *Quick install* page from `sanvio`'s README on the day of its
+  first release. Set up comes from this README, so it follows in 2027.02
 - sanviolabs.com: the commands on /factory
 ```
 
@@ -282,7 +283,7 @@ No script in this repo changes.
 
 | ID | Requirement |
 |---|---|
-| SEC-001 | `sanvio factory` runs code from a folder, so it runs only a factory it installed or one the person agreed to by its full path. A repo they cloned to read never runs because of a command typed inside it, and a folder that arrives with a progress file in it isn't one it installed. |
+| SEC-001 | `sanvio factory` runs code from a folder, so it runs only a factory it installed or one the person agreed to by its full path. A repo they cloned to read never runs because of a command typed inside it, and a folder that arrives with a progress file in it isn't one it installed. Another repo put where a listed factory was is asked about too: each has an ID in its git folder, which a clone can't bring. |
 | SEC-002 | It never reads, prints or stores a token. It learns the account and permissions from `gh` in a form that leaves the token out. |
 | SEC-003 | It starts every program as a list of arguments, never through a shell, and on Windows never through `factory.cmd` (SPEC-009 SEC-002). |
 | SEC-004 | Changing the person's sign-in or git settings, such as `gh auth refresh`, is printed for them to run, never run for them. |

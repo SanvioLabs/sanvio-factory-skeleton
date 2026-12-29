@@ -63,6 +63,19 @@ class TestRelease(unittest.TestCase):
         self.assertNotIn("Quiet one", asks)
         self.assertNotIn("What you need to do", release.notes(OLD, OLD))
 
+    def test_conditional_actions_survive_a_leading_nothing(self):
+        for text in ("nothing, unless you use a linked checkout.",
+                     "Nothing here. Run\n`./factory update projects`."):
+            with self.subTest(text=text):
+                fresh = NEW.replace("**Do:** nothing.", "**Do:** " + text, 1)
+                actions = release.notes(OLD, fresh).split("## What's new")[0]
+                self.assertIn(" ".join(text.split()), actions)
+
+    def test_a_standalone_nothing_still_means_no_action(self):
+        for text in ("nothing", "  NOTHING.  ", "Nothing."):
+            with self.subTest(text=text):
+                self.assertEqual(release.to_do("**Do:** " + text), "")
+
     def test_a_long_month_still_fits_a_pull_request(self):
         many = "".join("## 2026-12-20: Entry {}\n\n{}\n\n**Do:** {}\n\n".format(n, "word " * 90, "step " * 40)
                        for n in range(300))
