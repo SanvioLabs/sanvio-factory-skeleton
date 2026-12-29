@@ -29,7 +29,7 @@ the rule.
 **A decision agreed in conversation hasn't happened.** The next session reads
 the files, not this conversation. A decision exists once it's written, dated,
 into the file that governs what it changes. [`skills/learn/`](../skills/learn/) does that for
-mistakes.
+mistakes and for choices that worked.
 
 ## Words that matter
 
