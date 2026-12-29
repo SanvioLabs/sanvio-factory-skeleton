@@ -11,6 +11,16 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-29 · One more extension by name: monitor
+
+`./factory add monitor` brings a page on your own machine. It shows each issue the
+loop is on and what waits for you, and can put an issue on the loop, start it or
+stop it when you say yes.
+
+Files: `extensions/known.json`, `README.md`, `tests/test_extensions.py`.
+
+**Do:** nothing, or add it if you'd rather look at a page than the log.
+
 ## 2026-12-29 · One more extension by name: open-factory
 
 `./factory add open-factory` brings two commands. One writes your factory out in
