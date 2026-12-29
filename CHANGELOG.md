@@ -11,6 +11,17 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-29 · An agent can be a script of the factory's own
+
+An `agent` or `reader_agent` in `loop.json` can start with `{python}`, as a hook can.
+The script after it is always this factory's own copy, whatever checkout the agent
+works in. The `agents` extension needs it, and can now be added by name.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`, `tests/test_extensions.py`,
+`extensions/known.json`, `README.md`.
+
+**Do:** nothing.
+
 ## 2026-12-29 · A check can send work back to the builder
 
 A `post:validate` hook with `"on_fail": "fix"` that exits 3 fails the round, and
