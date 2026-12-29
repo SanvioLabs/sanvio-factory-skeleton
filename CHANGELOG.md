@@ -11,6 +11,37 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-29 · A budget can count agents that report no cost
+
+`max_issue_cost_usd` couldn't see what Codex spent. With the `usage` extension on
+and `"cost": "usage"` in `loop.json`, the loop estimates each such session from its
+tokens and counts that, and says the total is estimated. Where a cost can't be
+known, the log still says so and the issue goes on; `"stop_on_unknown_cost": true`
+blocks it instead. The setup check warns about a budget that can't see Codex. What
+hooks are told, and the records `scripts/export.py` sends, now have `cost_estimated`.
+
+Files: `scripts/loop.py`, `scripts/adapters/`, `scripts/usage_records.py`,
+`extensions/known.json`,
+`scripts/check_setup.py`, `scripts/extensions.py`, `README.md`, and their tests.
+
+**Do:** nothing. If you use Codex with a budget, add `usage` and set `cost`.
+
+## 2026-12-29 · The loop records the tokens each agent used
+
+Every plan, build and review now leaves a line in `.loop/usage.jsonl`: the model,
+its tokens in, cached and out, the dollars when the agent gives them, and the issue
+and step it was for. It works for Claude Code and Codex, whose tokens the loop
+couldn't see before. A session that fails or times out is counted too, as far as it
+can be read. It holds no prompt or reply, git ignores it, and lines are
+dropped after 90 days. The spending limit works as it did: turning Codex's tokens
+into an estimate comes with the `usage` extension.
+
+Files: `scripts/usage_records.py`, `scripts/loop.py`, `scripts/extensions.py`,
+`README.md`, `scripts/README.md`, `docs/specs/018-usage/`,
+`tests/test_usage_records.py`.
+
+**Do:** nothing.
+
 ## 2026-12-29 · A tracker can read one issue whole, and lists every blocked one
 
 For a page that shows what the loop is doing (SPEC-019). `Tracker.item(number)` gives
