@@ -9,3 +9,4 @@ Longer write-ups that don't belong in a rule or a skill.
 | `*.gif`, `*.png` | The pictures in the [README](../README.md), from Sanvio Factory. Each one shows only what this skeleton has. The README shows a still `.png` of each animation, its last complete frame, and links the `.gif`, since an animation that loops can't be paused |
 | `gateway-hooks.png` | Where hooks run around one call through `scripts/gateway.py`, for the README's *The gateway*, drawn for [SPEC-007](specs/007-workflow-hooks/SPEC.md) |
 | `extensions.png` | How `add`, `update` and `remove` reach your factory, drawn for [SPEC-003](specs/003-extensions/SPEC.md) |
+| [`review-replies.md`](review-replies.md) | How the loop's pull requests get their review comments answered, whose comments count, and how to run it unattended. From the `review-replies` extension |

@@ -8,6 +8,7 @@ Claude Code, Codex, Kiro and Gemini CLI all read the same format.
 |---|---|
 | [`loop-control/`](loop-control/) | Puts a read issue on the loop, starts and stops [`scripts/loop.py`](../scripts/loop.py), and says what it did |
 | [`learn/`](learn/) | Turns a mistake into a rule, in the one file that governs it |
+| [`review-replies/`](review-replies/) | Answers the review comments on the loop's pull requests, and sends only on a yes. From the `review-replies` extension |
 
 Add your own as `skills/<name>/SKILL.md`, and a row in [`AGENTS.md`](../AGENTS.md)'s skills
 table saying when to use it. A skill from somewhere else gets read before it's

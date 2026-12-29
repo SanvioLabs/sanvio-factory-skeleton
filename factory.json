@@ -1,3 +1,52 @@
 {
-  "extensions": {}
+  "extensions": {
+    "review-replies": {
+      "commands": {
+        "replies": {
+          "help": "Answer review comments on the loop's pull requests",
+          "script": "scripts/replies.py"
+        }
+      },
+      "files": {
+        "docs/review-replies.md": "102dd83ab8ace2147e0e5a9e85de262e28d01a6e0bc3f3b28ac0b958676c1f4e",
+        "scripts/replies.py": "7c2a83bb223d31dac22f212c0374cf49f44462c737b8e2440bb51062544421b9",
+        "skills/review-replies/SKILL.md": "6bd46dc3c4a09f9e181a10b6088ac44cd81e6e014b4f7bd7109f36f953d53564",
+        "tests/test_replies.py": "5839efec628fdcf009aefca3779c3327358ae8b489c19ebfecef8bffa2ea02f7"
+      },
+      "hooks": {
+        "answer": {
+          "args": [
+            "run",
+            "--send"
+          ],
+          "at": "pre:discover",
+          "help": "Answer new review comments with no person reading first. Pushes, and posts from your GitHub account",
+          "script": "scripts/replies.py",
+          "timeout": 3600
+        }
+      },
+      "packs": [],
+      "requires": [],
+      "rows": {
+        "AGENTS.md": [
+          "| [`skills/review-replies/SKILL.md`](skills/review-replies/SKILL.md) | Someone commented on a pull request the loop opened, or asked to answer the review on one |"
+        ],
+        "docs/README.md": [
+          "| [`review-replies.md`](review-replies.md) | How the loop's pull requests get their review comments answered, whose comments count, and how to run it unattended. From the `review-replies` extension |"
+        ],
+        "scripts/README.md": [
+          "| [`replies.py`](replies.py) | Prepares and sends answers to review comments on the loop's pull requests: `list`, `run`, `show`, `send`. From the `review-replies` extension; [`docs/review-replies.md`](../docs/review-replies.md) has how |"
+        ],
+        "skills/README.md": [
+          "| [`review-replies/`](review-replies/) | Answers the review comments on the loop's pull requests, and sends only on a yes. From the `review-replies` extension |"
+        ]
+      },
+      "source": {
+        "commit": "91c3f3645c8d938ce32bd189b8a586a054f6ac51",
+        "path": "extensions/review-replies",
+        "ref": "hooks-offered",
+        "repo": "https://github.com/SanvioLabs/sanvio-factory-extensions"
+      }
+    }
+  }
 }

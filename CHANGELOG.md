@@ -7,6 +7,14 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-29 · The review-replies extension is on
+
+Answer review comments on the loop's pull requests: an agent makes the change and drafts each reply, your tests and a second agent check them, and you send. From https://github.com/SanvioLabs/sanvio-factory-extensions at 91c3f3645c8d.
+
+Files: `docs/review-replies.md`, `scripts/replies.py`, `skills/review-replies/SKILL.md`, `tests/test_replies.py`.
+
+**Do:** Comment on a pull request the loop opened, then run ./factory replies run <its number> (python3 scripts/replies.py run in a factory from before 2027.01) If a review bot's comments should count, name it in loop.json: "replies": {"trust": ["its-login"]}
+
 ## 2026-12-25 · A session transcript can no longer approve a change
 
 When an agent finished with a blank reply, the loop read its diagnostics as the

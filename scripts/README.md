@@ -11,3 +11,4 @@ Standard library Python, 3.9 or newer. Each one runs on its own.
 | [`hooks.py`](hooks.py) | Runs the hooks: the format, the order, the timeouts and what a failure does. `loop.py` imports it. Not run by itself. [`README.md`](../README.md) (*Hooks*) has how |
 | [`gateway.py`](gateway.py) | One way in and one way out for a caller's jobs: `invoke` opens a request or refuses, `finish` closes it, one call-log line each. [`README.md`](../README.md) (*The gateway*) has how |
 | [`export.py`](export.py) | A hook that sends the loop's events to a file or an HTTP endpoint, such as one metrics record per finished issue. [`README.md`](../README.md) (*Metrics*) has how |
+| [`replies.py`](replies.py) | Prepares and sends answers to review comments on the loop's pull requests: `list`, `run`, `show`, `send`. From the `review-replies` extension; [`docs/review-replies.md`](../docs/review-replies.md) has how |

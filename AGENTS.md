@@ -54,6 +54,7 @@ steps in order.
 |---|---|
 | [`skills/loop-control/SKILL.md`](skills/loop-control/SKILL.md) | Putting an issue on the loop, starting or stopping [`scripts/loop.py`](scripts/loop.py), or asked what the loop did or why an issue is blocked |
 | [`skills/learn/SKILL.md`](skills/learn/SKILL.md) | The agent got something wrong and the person wants it to stick: "learn from that", "don't do that again", "make that a rule" |
+| [`skills/review-replies/SKILL.md`](skills/review-replies/SKILL.md) | Someone commented on a pull request the loop opened, or asked to answer the review on one |
 
 ## Done means the gate passes
 
