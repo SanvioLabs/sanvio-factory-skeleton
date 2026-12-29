@@ -76,7 +76,7 @@ def check_tools(which=shutil.which, tools=("gh",), sign_in="gh auth login"):
 
 def check_agents(root, which=shutil.which, cfg=None):
     """Whether the program each agent command starts with is installed here."""
-    cfg, missing, unnamed = cfg or {}, {}, []
+    cfg, missing, unnamed, codex = cfg or {}, {}, [], []
     for setting in ("agent", "reader_agent"):
         try:
             name = loop.split_command(cfg.get(setting, loop.DEFAULTS[setting]))[0]
@@ -84,6 +84,8 @@ def check_agents(root, which=shutil.which, cfg=None):
             unnamed.append(setting)
             continue
         found = which(name) or (name if "/" in name.replace("\\", "/") and (Path(root) / name).is_file() else None)
+        if re.fullmatch(r"codex(?:\.(?:cmd|bat|exe|ps1))?", name.replace("\\", "/").split("/")[-1].lower()):
+            codex.append(setting)
         if not found:
             missing.setdefault(name, []).append(setting)
         elif loop.on_windows() and not Path(name).suffix and Path(found).suffix.lower() in (".cmd", ".bat"):
@@ -97,6 +99,9 @@ def check_agents(root, which=shutil.which, cfg=None):
         return ("FAIL", "agents: " + "; ".join("{} isn't installed here, and loop.json's {} start{} with it".format(
             name, " and ".join(settings), "" if len(settings) > 1 else "s") for name, settings in missing.items()),
                 "Install it and sign in, or set another command (README.md, Using Codex)")
+    if codex and loop.cost_budget(cfg)[0] is not None:
+        return ("WARN", "agents: Codex (" + " and ".join(codex) + ") reports no cost, so max_issue_cost_usd "
+                        "cannot limit its spending", "Check usage in your OpenAI account")
     return ("PASS", "agents: the commands loop.json starts are installed", None)
 
 
@@ -336,9 +341,12 @@ def check_repo(root, run=None, cfg=None):
         return ("WARN", "repo: couldn't ask gh which repo it works on, so it isn't known whether that's "
                         "{}".format(origin), "gh repo set-default " + origin)
     if found["nameWithOwner"].lower() != origin.lower():
-        return ("FAIL", "repo: gh works on {}, not {} (origin), so the loop would take that repo's issues and "
-                        "open its pull requests there".format(found["nameWithOwner"], origin),
+        return ("FAIL", "repo: gh works on {}, not {} (origin), so the loop would open its pull requests "
+                        "on the wrong repo".format(found["nameWithOwner"], origin),
                 "gh repo set-default " + origin)
+    tracker = (cfg or {}).get("tracker", "github")
+    if tracker != "github":
+        return ("PASS", "repo: gh works on {} for pull requests, with {} as the tracker".format(origin, tracker), None)
     if found.get("hasIssuesEnabled") is False:
         return ("FAIL", "repo: issues are off on {} (a fork starts with them off), so the loop has nothing to "
                         "take".format(origin), "gh repo edit {} --enable-issues".format(origin))

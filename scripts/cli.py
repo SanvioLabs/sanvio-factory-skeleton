@@ -14,6 +14,7 @@ import difflib
 import importlib.machinery
 import importlib.util
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -112,6 +113,8 @@ def find(root, command):
 
 def main(argv=None, root=ROOT):
     args = list(sys.argv[1:] if argv is None else argv)
+    if os.name == "nt":  # start programs from PATH, never from the current folder: scripts/hooks.py has the rest
+        os.environ.setdefault("NoDefaultCurrentDirectoryInExePath", "sanvio-factory")
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
