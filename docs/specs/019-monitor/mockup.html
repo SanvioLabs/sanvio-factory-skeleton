@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Factory monitor mock-up</title>
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#fff,#0e1116);--ink:light-dark(#14171c,#f1f3f6);--soft:light-dark(#59616d,#a6afbb);
+--card:light-dark(#fff,#191e26);--line:light-dark(#ccd2da,#343c48);--lane:light-dark(#f2f4f7,#141820);
+--run:light-dark(#0a5cff,#5b93ff);--you:light-dark(#ffb400,#ffb400);--youlane:light-dark(#fff1cc,#33280b);
+--stop:light-dark(#c71f19,#ff8078);--ok:light-dark(#007a44,#4bc98a)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Figtree,"Segoe UI",system-ui,-apple-system,sans-serif}
+header,main,footer{padding-inline:max(2.5vw,16px)}
+header{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center;padding-block:20px 14px}
+h1{font-size:32px;line-height:1.05;margin:0;letter-spacing:-.02em}
+h2{font-size:17px;margin:0;display:flex;gap:8px;align-items:baseline}
+h2 span{color:var(--soft);font-weight:400;font-size:15px}
+p{margin:0}
+#tabs{display:flex}#tabs button{border-radius:0;margin-left:-1px}#tabs button:first-child{border-radius:8px 0 0 8px}#tabs button:last-child{border-radius:0 8px 8px 0}#tabs [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+[hidden]{display:none!important}
+#loops{display:flex;flex-wrap:wrap;gap:8px 22px;flex:1 1 340px}
+.loop{display:flex;gap:10px;align-items:center}
+#trends{display:grid;gap:28px 40px;grid-template-columns:repeat(2,minmax(0,1fr));padding-block:6px 10px}
+#trends section{border-top:8px solid var(--line);padding-top:12px}#trends section.wide{grid-column:1/-1;border-color:var(--you)}
+#trends h2{font-size:21px;line-height:1.25;display:block;margin-bottom:4px}
+.bars{display:flex;gap:4px;height:170px;align-items:flex-end;margin-top:14px}.bars div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;height:100%}
+.bars i{display:block;background:var(--run)}.bars i.bad{background:var(--stop);margin-bottom:2px}
+.ends{display:flex;justify-content:space-between;color:var(--soft);font-size:14px;padding-top:6px}
+.row{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) 5.5em;gap:12px;align-items:center;margin-top:10px}.row i{display:block;height:26px;background:var(--run);min-width:3px}.row i.you{background:var(--you)}.row b{font-size:19px}
+.dot{width:12px;height:12px;border-radius:50%;border:3px solid var(--soft);flex:none}
+.on .dot{border-color:var(--run);background:var(--run)}
+button,input,select{font:inherit;font-size:16px;color:inherit;min-height:44px;border-radius:8px;border:1px solid var(--line);background:var(--card);padding:8px 14px}
+button{cursor:pointer;font-weight:600}
+button:hover{border-color:var(--ink)}
+button.go{background:var(--run);border-color:var(--run);color:light-dark(#fff,#0e1116)}
+button.halt{color:var(--stop)}
+:focus-visible{outline:3px solid var(--run);outline-offset:2px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding-bottom:16px}
+.bar form{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.bar input{width:7em}
+#board{display:grid;gap:10px;grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,1.7fr) minmax(0,1fr);align-items:stretch}
+.lane{background:var(--lane);border-radius:12px;padding:0 10px 14px;min-height:430px}
+.lane h2{padding:12px 2px}
+.lane .rail{height:8px;margin:0 -10px;background:var(--line)}
+.lane:first-child .rail{border-radius:12px 0 0 0}.lane:last-child .rail{border-radius:0 12px 0 0}
+.lane.live .rail{background:var(--run)}
+.lane.you{background:var(--youlane)}.lane.you .rail{background:var(--you)}
+.lane.you h2{font-size:21px}
+.card{display:block;width:100%;text-align:left;font-weight:400;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:8px}
+.card b{display:block;line-height:1.3;overflow-wrap:anywhere}
+.card small,.meta{color:var(--soft);font-size:14px;display:block}
+.card .why{display:block;margin-top:6px;font-size:15px}
+.card.now{border:2px solid var(--run)}
+.tag{font-weight:700}.tag.blocked{color:var(--stop)}.tag.pr,.tag.ok{color:var(--ok)}
+.none{color:var(--soft);font-size:15px;padding:4px 2px}
+footer{color:var(--soft);font-size:14px;padding-block:16px 28px;display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center}
+footer label{display:flex;gap:8px;align-items:center;min-height:44px;color:var(--ink)}
+footer input{min-height:0;width:20px;height:20px}
+dialog{width:min(680px,calc(100vw - 24px));max-height:88vh;border:0;border-radius:14px;background:var(--bg);color:var(--ink);padding:22px;box-shadow:0 20px 60px #0007}
+dialog::backdrop{background:#0009}
+dialog h2{font-size:22px;line-height:1.2;margin-bottom:6px;display:block}
+dialog h3{font-size:16px;margin:16px 0 4px}
+dialog pre{margin:0;background:var(--lane);border-radius:8px;padding:12px;white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 ui-monospace,Menlo,Consolas,monospace;max-height:230px;overflow:auto}
+.acts{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+#said{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:10px;padding:12px 18px;max-width:calc(100vw - 32px)}
+#said:empty{display:none}
+@media(max-width:1000px){#trends{grid-template-columns:minmax(0,1fr)}#board{grid-template-columns:minmax(0,1fr)}.lane{min-height:0}.lane.you{order:-1}.lane .rail{border-radius:12px 12px 0 0!important}}
+</style>
+</head>
+<body>
+<header><h1>Factory monitor</h1><nav id="tabs"><button type="button" data-v="board" aria-pressed="true">Board</button><button type="button" data-v="trends" aria-pressed="false">Trends</button></nav><div id="loops"></div></header>
+<main>
+<div class="bar" id="tools">
+<form id="add"><label for="num">Put an issue on the loop</label><input id="num" inputmode="numeric" placeholder="#47" autocomplete="off"><button>Show it first</button></form>
+<label for="repo">Repo</label><select id="repo"><option value="">All</option><option>shop</option><option>shop-api</option></select>
+</div>
+<div id="board"></div><div id="trends" hidden></div>
+</main>
+<footer><span>Mock-up. Every issue and number here is made up, and nothing you press changes anything outside this page.</span><label><input type="checkbox" id="play" checked>Move the cards, one step every 5 seconds</label></footer>
+<dialog id="box" aria-labelledby="boxtitle"></dialog><div id="said" role="status"></div>
+<script>
+{
+const LANES=[['waiting','Waiting','Nothing is waiting.'],['plan','Planning',''],['build','Building',''],['check','Checking',''],['you','Needs you','Nothing needs you right now.'],['done','Done','Nothing finished yet.']];
+const WORK=['plan','build','check'];
+const loops={shop:{on:true},'shop-api':{on:false}};
+const T=(goal,...c)=>'## Objective\n\n'+goal+'\n\n## Acceptance Criteria\n\n'+c.map(x=>'- [ ] '+x).join('\n');
+let cards=[
+{n:43,repo:'shop',t:'Show the delivery date before checkout',at:'build',round:1,min:11,cost:1.42,slip:true,body:T('A shopper sees when an order will arrive before paying.','The checkout page shows a date for a UK postcode','An unknown postcode says "We\'ll email you a date"')},
+{n:44,repo:'shop',t:'Email a receipt after a refund',at:'waiting',body:T('A refunded customer gets a receipt.','A refund sends one email','A failed send is tried again once')},
+{n:46,repo:'shop',t:'Remember the last size a customer chose',at:'waiting',body:T('A returning customer sees their last size picked.','The size is set on the next visit','Signing out clears it')},
+{n:41,repo:'shop',t:'Let customers save a basket for later',at:'you',kind:'pr',pr:91,round:1,min:24,cost:2.10,age:'2 hours',tests:'passed',review:'PASS',body:T('A basket survives closing the browser.','Items are there after a restart')},
+{n:38,repo:'shop',t:'Speed up the search page',at:'you',kind:'blocked',round:3,min:52,cost:6.75,age:'1 day',tests:'failed',review:'FIX',why:'Still failing after 3 rounds. The ticket asks for results in 100 ms, and the test data can\'t show that.',body:T('Search feels instant.','Results appear in 100 ms')},
+{n:12,repo:'shop-api',t:'Refuse an order with no address',at:'you',kind:'pr',pr:30,round:2,min:31,cost:2.88,age:'20 minutes',tests:'passed',review:'PASS',body:T('An order with no address is refused.','The API answers 400 and names the field')},
+{n:40,repo:'shop',t:'Fix the total when a coupon is removed',at:'done',kind:'merged',pr:90,round:1,min:18,cost:1.31,tests:'passed',review:'PASS',body:T('The total is right after a coupon comes off.','Removing a coupon restores the full price')},
+{n:39,repo:'shop',t:'Add alt text to product photos',at:'done',kind:'merged',pr:88,round:1,min:14,cost:0.96,tests:'passed',review:'PASS',body:T('Every product photo has alt text.','A photo without alt text fails the build')}];
+const $=id=>document.getElementById(id);
+const el=(tag,cls,...kids)=>{const e=document.createElement(tag);if(cls)e.className=cls;e.append(...kids.filter(k=>k!==null&&k!==undefined));return e};
+const btn=(text,cls,fn)=>{const b=el('button',cls,text);b.type='button';b.onclick=fn;return b};
+const key=c=>c.repo+'#'+c.n,find=k=>cards.find(c=>key(c)===k);
+let timer;
+const say=text=>{$('said').textContent=text;clearTimeout(timer);timer=setTimeout(()=>$('said').textContent='',5000)};
+const open=(title,...kids)=>{const h=el('h2','',title);h.id='boxtitle';$('box').replaceChildren(h,...kids);if(!$('box').open)$('box').showModal()};
+const close=()=>$('box').close();
+const facts=c=>[c.round?'round '+c.round:'',c.min?c.min+' min':'',c.cost?'$'+c.cost.toFixed(2):''].filter(Boolean).join(', ');
+function card(c){
+  const now=WORK.includes(c.at),b=btn('', 'card'+(now?' now':''),()=>detail(c));b.dataset.k=key(c);
+  const tag=c.at==='you'?el('span','tag '+c.kind,c.kind==='pr'?'Review its pull request':'Blocked'):c.at==='done'?el('span','tag ok','Merged'):null;
+  b.append(el('small','','#'+c.n+' in '+c.repo),el('b','',c.t));
+  if(tag)b.append(tag);
+  if(c.why)b.append(el('span','why',c.why));
+  const f=[facts(c),c.at==='you'?'waiting '+c.age:'',c.note||''].filter(Boolean).join(', ');
+  if(f)b.append(el('small','',f));
+  return b}
+function draw(){
+  const had=document.activeElement&&document.activeElement.dataset.k,only=$('repo').value;
+  $('loops').replaceChildren(...Object.entries(loops).filter(([r])=>!only||r===only).map(([r,l])=>{
+    const c=cards.find(c=>c.repo===r&&WORK.includes(c.at));
+    const d=el('div','loop'+(l.on?' on':''),el('span','dot'),el('span','',l.stopping?r+': stopping at its next step':l.on?r+': '+(c?'working on #'+c.n:'looking for work'):r+': not running'));
+    if(l.on&&!l.stopping)d.append(btn('Stop','halt',()=>stop(r)));
+    if(!l.on)d.append(btn('Start','',()=>start(r)));
+    return d}));
+  $('board').replaceChildren(...LANES.map(([id,name,none])=>{
+    const mine=cards.filter(c=>c.at===id&&(!only||c.repo===only));
+    const s=el('section','lane'+(id==='you'?' you':'')+(WORK.includes(id)&&mine.length?' live':''),el('div','rail'),el('h2','',name,el('span','',String(mine.length))),...mine.map(card));
+    if(!mine.length&&none)s.append(el('p','none',none));
+    return s}));
+  if(had){const again=[...document.querySelectorAll('.card')].find(b=>b.dataset.k===had);if(again)again.focus()}}
+function detail(c){
+  const kids=[el('p','meta',c.repo+', '+(facts(c)||'not started'))];
+  if(c.why)kids.push(el('h3','','Why it stopped'),el('p','',c.why));
+  if(c.at!=='waiting')kids.push(el('h3','','Plan'),el('pre','','1. Add a failing test for the first criterion.\n2. Make the change.\n3. Cover the failure case.'));
+  if(c.tests)kids.push(el('h3','','Tests'),el('pre','',c.tests==='passed'?'Ran 212 tests in 41.8s\nOK':'FAIL: test_search_is_fast\nAssertionError: 340 ms is not under 100 ms'));
+  if(c.review)kids.push(el('h3','','Review'),el('pre','',c.review==='PASS'?'Each requirement has a test.\nVERDICT: PASS':'The speed target can\'t be met with this data.\nVERDICT: FIX'));
+  kids.push(el('h3','','Issue'),el('pre','',c.body));
+  const acts=el('div','acts');
+  if(c.kind==='pr'&&c.at==='you')acts.append(btn('Open pull request #'+c.pr,'go',()=>{close();say('In the real page, this opens the pull request on GitHub.')}));
+  if(c.kind==='blocked'&&c.at==='you')acts.append(btn('Try again','go',()=>retry(c)));
+  acts.append(btn('Close','',close));
+  open('#'+c.n+' '+c.t,...kids,acts)}
+const ask=(title,text,yes,fn,body)=>open(title,el('p','',text),...(body?[el('h3','','The issue, exactly as written'),el('pre','',body)]:[]),el('div','acts',btn(yes,'go',()=>{close();fn();draw()}),btn('Not now','',close)));
+const note=r=>loops[r].on?'':' The '+r+' loop isn\'t running, so it waits until you start it.';
+function retry(c){ask('Try #'+c.n+' again?','It stopped because: '+c.why+' If the issue still says the same, it will probably stop again. Edit it on GitHub first if it needs fixing.','Yes, try again',()=>{Object.assign(c,{at:'waiting',kind:null,why:null,round:0,min:0,cost:0,tests:null,review:null,slip:false});say('#'+c.n+' is back in the queue.'+note(c.repo))},c.body)}
+function stop(r){const c=cards.find(c=>c.repo===r&&WORK.includes(c.at));ask('Stop the '+r+' loop?',(c?'It\'s working on #'+c.n+'. ':'')+'It ends at its next step, and takes the same issue up again when you start it.','Yes, stop it',()=>{loops[r].stopping=true;say('The '+r+' loop will stop at its next step.')})}
+function start(r){ask('Start the '+r+' loop?','It takes the first issue that\'s waiting, and uses your model account.','Yes, start it',()=>{loops[r].on=true;say('The '+r+' loop is running.')})}
+$('add').onsubmit=e=>{e.preventDefault();const n=parseInt($('num').value.replace(/\D/g,''),10),r=$('repo').value||'shop';
+  if(!n)return say('Type an issue number first, such as 47.');
+  const has=find(r+'#'+n);if(has)return detail(has);
+  const c={n,repo:r,t:'Let shoppers filter by colour',at:'waiting',body:T('A shopper can narrow a list to one colour.','Choosing blue shows only blue items','A colour with no items says so')};
+  ask('Put #'+n+' on the '+r+' loop?','Read it first. An agent follows this text with nobody watching.','Yes, put it on the loop',()=>{cards.push(c);$('num').value='';say('#'+n+' is waiting for the loop.'+note(r))},c.body)};
+function tick(){
+  for(const [r,l] of Object.entries(loops)){
+    const c=cards.find(c=>c.repo===r&&WORK.includes(c.at));
+    if(l.stopping){if(c)Object.assign(c,{at:'waiting',note:'stopped part way'});l.on=l.stopping=false;continue}
+    if(!l.on)continue;
+    if(!c){const next=cards.filter(c=>c.repo===r&&c.at==='waiting').sort((a,b)=>a.n-b.n)[0];if(next)Object.assign(next,{at:'plan',round:0,min:1,cost:.2,note:''});continue}
+    c.min+=6;c.cost+=.55;
+    if(c.at==='plan')Object.assign(c,{at:'build',round:1});
+    else if(c.at==='build')c.at='check';
+    else if(c.slip)Object.assign(c,{at:'build',round:2,slip:false,note:'tests failed in round 1'});
+    else Object.assign(c,{at:'you',kind:'pr',pr:92+c.n%7,tests:'passed',review:'PASS',age:'less than a minute',note:''})}
+  draw()}
+// Made-up days, oldest first: merged, blocked, passed in round 1, dollars.
+const DAYS=[[1,1,0,4.1],[2,0,1,3.6],[0,0,0,0],[0,0,0,0],[3,1,2,7.9],[2,0,2,3.2],[3,0,2,4.8],[2,1,1,6.4],[4,0,3,6.1],[0,0,0,0],[1,0,1,1.2],[3,0,3,4.4],[4,1,3,7.3],[2,0,2,2.3]];
+const sum=i=>DAYS.reduce((t,d)=>t+d[i],0),day=back=>{const d=new Date();d.setDate(d.getDate()-back);return d.toLocaleDateString(undefined,{month:'short',day:'numeric'})};
+const bars=(parts,top,label)=>{const b=el('div','bars');b.setAttribute('role','img');b.setAttribute('aria-label',label);
+  DAYS.forEach((d,i)=>{const c=el('div','');c.title=day(13-i)+': '+parts.map(p=>p[2](d)).join(', ');for(const [cls,v] of parts){const h=el('i',cls);h.style.height=v(d)/top*100+'%';if(v(d))c.append(h)}b.append(c)});return b};
+const ends=()=>el('div','ends',el('span','',day(13)),el('span','','Today'));
+const merged=sum(0),blocked=sum(1),first=sum(2),spent=sum(3),done=merged+blocked;
+const long=(name,cls,pct,text)=>{const i=el('i',cls);i.style.width=pct+'%';return el('div','row',el('span','',name),i,el('b','',text))};
+$('trends').append(
+  el('section','wide',el('h2','','Work waits for you far longer than the loop works on it'),el('p','meta','The middle issue of the last '+merged+' merged'),long('The loop working','',22/330*100,'22 min'),long('Waiting for your review','you',100,'5.5 h')),
+  el('section','',el('h2','',merged+' issues merged and '+blocked+' blocked in two weeks'),el('p','meta',first+' of '+done+' passed in the first round. Blocked is on top, in red.'),bars([['bad',d=>d[1],d=>d[1]+' blocked'],['',d=>d[0],d=>d[0]+' merged']],5,merged+' merged and '+blocked+' blocked over 14 days'),ends()),
+  el('section','',el('h2','','$'+spent.toFixed(2)+' spent, about $'+(spent/merged).toFixed(2)+' for each merge'),el('p','meta','Blocked issues are in the cost. Every issue reported one.'),bars([['',d=>d[3],d=>'$'+d[3].toFixed(2)]],8,'Spend each day over 14 days'),ends()));
+$('tabs').onclick=e=>{const v=e.target.dataset.v;if(!v)return;for(const b of $('tabs').children)b.setAttribute('aria-pressed',b.dataset.v===v);for(const id of ['board','trends'])$(id).hidden=id!==v;$('tools').hidden=v!=='board'};
+if(location.hash==='#trends')$('tabs').children[1].click();
+$('repo').onchange=draw;draw();
+setInterval(()=>{if($('play').checked&&!$('box').open)tick()},5000);
+}
+</script>
+</body>
+</html>

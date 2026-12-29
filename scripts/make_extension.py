@@ -195,13 +195,9 @@ def placed(folder, root, to):
     """The extension in folder, put into the copy of the factory at to as add would, or as update would when it's
     already on. Refused says what add would."""
     source = Folder(folder)
-    extension = extensions.read_extension(source.read(source.where + "/extension.json" if source.where != "."
-                                                      else "extension.json").decode("utf-8"))
-    if extension["name"] != folder.name:
-        raise Refused("extension.json calls it {}, and its folder is {}: make them the same".format(
-            extension["name"], folder.name))
-    extension["files"] = extensions.expand(extension["files"], sorted(source.entries))
-    files = {item["from"]: source.read(item["from"]) for item in extension["files"]}
+    extension, files = extensions.load_files(
+        source, "" if source.where == "." else source.where, folder.name,
+        mismatch="extension.json calls it {}, and its folder is {}: make them the same")
     tree = extensions.Disk(root)
     manifest = extensions.manifest_at(tree)
     plan = extensions.plan_update if extension["name"] in manifest["extensions"] else extensions.plan_add

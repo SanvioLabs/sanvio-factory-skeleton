@@ -115,6 +115,27 @@ class CheckSetupTest(unittest.TestCase):
         self.assertEqual(status, "FAIL")
         self.assertIn("codex isn't installed here, and loop.json's agent starts with it", line)
 
+    def test_a_budget_warns_about_codex_in_either_role_without_printing_arguments(self):
+        command = '"/some folder/CODEX.cmd" exec --token private-value -'
+        for settings in (["agent"], ["reader_agent"], ["agent", "reader_agent"]):
+            with self.subTest(settings=settings):
+                cfg = dict.fromkeys(settings, command)
+                cfg["max_issue_cost_usd"] = 5
+                (self.root / "loop.json").write_text(json.dumps(cfg))
+                code, out = self.run_check()
+                self.assertEqual(code, 0, out)
+                self.assertIn("WARN  agents: Codex (" + " and ".join(settings) + ")", out)
+                self.assertIn("max_issue_cost_usd", out)
+                self.assertNotIn("private-value", out)
+
+    def test_the_budget_warning_needs_both_a_limit_and_a_codex_command(self):
+        for cfg in ({"agent": "codex exec -"}, {"reader_agent": "codex", "max_issue_cost_usd": 0},
+                    {"agent": "claude -p codex", "max_issue_cost_usd": 5}):
+            self.assertEqual(check_setup.check_agents(self.root, lambda tool: "/bin/x", cfg)[0], "PASS")
+        cfg = {"agent": "codex exec -", "max_issue_cost_usd": 5}
+        self.assertEqual(check_setup.check_agents(self.root, lambda tool: "/bin/x", cfg)[0], "WARN")
+        self.assertEqual(check_setup.check_agents(self.root, lambda tool: None, cfg)[0], "FAIL")
+
     def test_an_agent_by_a_path_in_the_clone_is_found_and_an_empty_one_fails(self):
         (self.root / "scripts").mkdir()
         (self.root / "scripts" / "mine").write_text("")
@@ -248,6 +269,20 @@ class RepoTest(unittest.TestCase):
         status, _, fix = check_setup.check_repo(self.root, self.gh("you/my-factory", issues=False))
         self.assertEqual((status, fix), ("FAIL", "gh repo edit you/my-factory --enable-issues"))
 
+    def test_a_github_host_with_an_external_tracker_doesnt_require_issues(self):
+        cfg = {"code_host": "github", "tracker": "azure-devops"}
+        for enabled in (False, True):
+            run = self.gh("you/my-factory", issues=enabled)
+            status, line, fix = check_setup.check_repo(self.root, run, cfg)
+            self.assertEqual((status, fix), ("PASS", None))
+            self.assertIn("azure-devops", line)
+            self.assertNotIn("with issues on", line)
+            wrong = self.gh("other/repo", issues=enabled)
+            status, _, fix = check_setup.check_repo(self.root, wrong, cfg)
+            self.assertEqual((status, fix), ("FAIL", "gh repo set-default you/my-factory"))
+        disabled = self.gh("you/my-factory", issues=False)
+        self.assertEqual(check_setup.check_repo(self.root, disabled, {"tracker": "github"})[0], "FAIL")
+
     def test_the_name_is_compared_without_case_and_an_ssh_origin_counts(self):
         subprocess.run(["git", "-C", str(self.root), "remote", "set-url", "origin",
                         "git@github.com:You/My-Factory.git"], check=True)
@@ -369,49 +404,29 @@ class ProtectionTest(unittest.TestCase):
     """check_protection() asks gh what the base branch requires, through a stand-in runner."""
 
     def runner(self, code, out):
-        calls = []
+        return mock.Mock(return_value=(code, out))
 
-        def run(cmd):
-            calls.append(cmd)
-            return code, out
-        run.calls = calls
-        return run
-
-    def test_a_branch_that_requires_a_pull_request_and_a_check_passes(self):
-        body = json.dumps({"required_pull_request_reviews": {"required_approving_review_count": 0},
-                           "required_status_checks": {"contexts": ["tests (3.9)"],
-                                                      "checks": [{"context": "tests (3.9)", "app_id": 15368}]}})
-        status, line, _ = check_setup.check_protection("main", self.runner(0, body))
-        self.assertEqual(status, "PASS")
-        self.assertIn("main requires a pull request and 1 check", line)
-
-    def test_no_required_check_fails_because_ci_cant_block_a_merge(self):
-        body = json.dumps({"required_pull_request_reviews": {"required_approving_review_count": 0},
-                           "required_status_checks": None})
-        status, line, fix = check_setup.check_protection("main", self.runner(0, body))
-        self.assertEqual(status, "FAIL")
-        self.assertIn("no required check", line)
-        self.assertIn("Require status checks", fix)
-
-    def test_no_pull_request_requirement_fails_because_a_push_skips_ci(self):
-        body = json.dumps({"required_status_checks": {"contexts": [], "checks": [{"context": "tests"}]}})
-        status, line, _ = check_setup.check_protection("main", self.runner(0, body))
-        self.assertEqual(status, "FAIL")
-        self.assertIn("doesn't require a pull request", line)
-
-    def test_an_unprotected_branch_fails(self):
-        out = json.dumps({"message": "Branch not protected", "status": "404"})
-        status, line, _ = check_setup.check_protection("main", self.runner(1, out))
-        self.assertEqual(status, "FAIL")
-        self.assertIn("main isn't protected", line)
-
-    def test_a_protection_that_cant_be_read_warns_and_never_passes(self):
-        out = json.dumps({"message": "Not Found", "status": "404"})
-        status, line, _ = check_setup.check_protection("main", self.runner(1, out))
-        self.assertEqual(status, "WARN")
-        self.assertIn("couldn't read", line)
-        status, _, _ = check_setup.check_protection("main", self.runner(0, "not json"))
-        self.assertEqual(status, "WARN")
+    def test_branch_protection(self):
+        reviews = {"required_pull_request_reviews": {"required_approving_review_count": 0}}
+        checks = {"contexts": ["tests (3.9)"], "checks": [{"context": "tests (3.9)", "app_id": 15368}]}
+        cases = [
+            (0, dict(reviews, required_status_checks=checks), "PASS", "main requires a pull request and 1 check", None),
+            (0, dict(reviews, required_status_checks=None), "FAIL", "no required check", "Require status checks"),
+            (0, {"required_status_checks": {"contexts": [], "checks": [{"context": "tests"}]}},
+             "FAIL", "doesn't require a pull request", None),
+            (1, {"message": "Branch not protected", "status": "404"}, "FAIL", "main isn't protected", None),
+            (1, {"message": "Not Found", "status": "404"}, "WARN", "couldn't read", None),
+            (0, "not json", "WARN", None, None),
+        ]
+        for code, data, expected, why, action in cases:
+            with self.subTest(response=data):
+                body = data if isinstance(data, str) else json.dumps(data)
+                status, line, fix = check_setup.check_protection("main", self.runner(code, body))
+                self.assertEqual(status, expected)
+                if why:
+                    self.assertIn(why, line)
+                if action:
+                    self.assertIn(action, fix)
 
     def test_a_plan_that_doesnt_offer_protection_is_told_apart_from_no_access(self):
         """GitHub's own words, read 2026-12-25 from a private repo on a free account."""
@@ -430,9 +445,10 @@ class ProtectionTest(unittest.TestCase):
     def test_it_asks_about_the_base_branch_of_this_repo(self):
         run = self.runner(1, "")
         check_setup.check_protection("staging", run)
-        self.assertEqual(run.calls[0][:2], ["gh", "api"])
-        self.assertIn("branches/staging/protection", run.calls[0][2])
-        self.assertIn("{owner}/{repo}", run.calls[0][2])
+        first = run.call_args_list[0].args[0]
+        self.assertEqual(first[:2], ["gh", "api"])
+        self.assertIn("branches/staging/protection", first[2])
+        self.assertIn("{owner}/{repo}", first[2])
 
 class AdapterTest(unittest.TestCase):
     """SPEC-008 REQ-008: the tools, the settings and the base's protection come from loop.json's adapters."""
