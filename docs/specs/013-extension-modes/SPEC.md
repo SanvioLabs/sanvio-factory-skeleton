@@ -263,7 +263,7 @@ in REQ-012 gives that over time.
 
 ## Dependencies
 
-- SPEC-012, built and not yet merged. The two ship together in `2027.02`, so the
+- SPEC-012, merged first. The two ship together in `2027.01`, so the
   `review-replies` hook never goes out as `run --send` and nobody approves it twice.
 
 ## Out of Scope
@@ -274,7 +274,7 @@ in REQ-012 gives that over time.
 ## Open Questions
 
 All answered by Pat, 2026-12-24, with the five modes, `ask` as the default, and
-shipping with SPEC-012 in `2027.02`:
+shipping with SPEC-012 (in `2027.01`, since both merged early):
 
 - [x] Q1. The first version gives modes to `review-replies` only. It's the only
   extension that pushes or posts by itself.

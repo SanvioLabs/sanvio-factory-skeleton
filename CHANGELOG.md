@@ -11,7 +11,7 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
-## 2026-12-24 · A check can send work back to the builder
+## 2026-12-29 · A check can send work back to the builder
 
 A `post:validate` hook with `"on_fail": "fix"` that exits 3 fails the round, and
 what it printed goes to the builder in the next one. Until now a check there
@@ -24,7 +24,7 @@ Files: `scripts/hooks.py`, `scripts/loop.py`, `scripts/extension_hooks.py`,
 
 **Do:** nothing. Hooks you already have go on working.
 
-## 2026-12-24 · Say how much an extension may do without you
+## 2026-12-29 · Say how much an extension may do without you
 
 `./factory mode <extension> <mode>` sets one of five: `report`, `strict`, `ask`,
 `warn` or `auto`. `ask` is the default: the work is done here, and nothing is
@@ -39,7 +39,7 @@ Files: `scripts/modes.py`, `scripts/extensions.py`, `scripts/extension_hooks.py`
 
 **Do:** nothing.
 
-## 2026-12-24 · Turn an extension's hooks on with one command
+## 2026-12-29 · Turn an extension's hooks on with one command
 
 `./factory hooks on <extension>` shows what the extension would run in your loop,
 when, and what a failure does, then adds it to `loop.json` once you say yes.
@@ -299,6 +299,7 @@ Files: `scripts/extensions.py`, `tests/test_extensions.py`.
 
 **Do:** If the names differ, check the source folder and its
 `extension.json` before retrying.
+
 ## 2026-12-27 · The gateway has a page of its own
 
 The README's section on `scripts/gateway.py` is now [`docs/gateway.md`](docs/gateway.md), and the
@@ -320,6 +321,7 @@ Files: `scripts/loop.py`, `tests/test_loop.py`, `README.md`.
 
 **Do:** nothing, unless you add up `cost_usd` yourself and also add stopped runs from
 the log. Then stop adding those.
+
 ## 2026-12-27 · A failed reviewer stops the issue
 
 When the reviewer timed out or exited nonzero, the loop treated that as FIX
@@ -372,6 +374,7 @@ news. README.md, *Support*, says where to ask, and how to hear about each versio
 by email or in your own Slack.
 
 Files: `README.md`.
+
 ## 2026-12-27 · Explain what the issue budget can count
 
 Setup warns when a positive budget includes a direct Codex command. Codex
@@ -418,6 +421,7 @@ Files: `.github/release.py`, `tests/test_release.py`.
 With nothing ready, the loop waits `poll_seconds`, 60 unless you set it, before it
 looks again. `./factory stop` went unnoticed until that wait was over. The loop now
 looks for it every second while it waits.
+
 ## 2026-12-27 · A power cut can't stop a job through its call log
 
 A power cut could leave half a line at the end of `.loop/calls/<job>.jsonl`. After
@@ -487,6 +491,7 @@ Files: `.devcontainer/init-firewall.sh`, `tests/test_container.py`,
 
 **Do:** rebuild the container's image to take it. If a host you allow by name moves
 to a new address while the container runs, restart the container.
+
 ## 2026-12-26 · A keep-days of 0 no longer lets a request run twice
 
 With `SANVIO_KEEP_DAYS` at 0 or below, the gateway forgot each finished request at
@@ -497,6 +502,7 @@ Files: `scripts/gateway.py`, `tests/test_gateway.py`.
 
 **Do:** nothing. Sanvio Factory's copy of `scripts/gateway.py` takes this when it's
 next updated.
+
 ## 2026-12-26 · The example workflows an extension installs can run
 
 `./factory add workflows` left each example workflow's source branch blank, and
@@ -566,6 +572,7 @@ both sides. It works from the merge after the one that brings it.
 Files: `.gitattributes`, `README.md`, `tests/test_release.py`.
 
 **Do:** nothing. If this merge stops on `CHANGELOG.md`, keep both sides once more.
+
 ## 2026-12-25 · Preview the queue without losing unfinished work
 
 `./factory run --dry-run` now skips completed epics without changing labels
@@ -575,11 +582,13 @@ and uncommitted edits alone. The next real run still handles recovery.
 Files: `scripts/loop.py`, `tests/test_loop.py`.
 
 **Do:** nothing. Use `--dry-run` to see which issue the loop would take.
+
 ## 2026-12-25 · A requeued issue starts with a fresh build prompt
 
 The first build of each run now gets the new plan alone. The previous run's
 review and test output stay on disk until validation replaces them. Each retry
 gets feedback from the round that just failed.
+
 ## 2026-12-25 · Publish the exact commit that passed validation
 
 The loop checks that a saved checkout belongs to this repo and the issue's
@@ -692,6 +701,7 @@ Files: `scripts/extensions.py`, `tests/test_extensions.py`.
 
 **Do:** If a folder install missed files, run `./factory update <name>`
 and review the proposed files.
+
 ## 2026-12-25 · Skip an issue when its sub-issues can't be read
 
 If the lookup fails or GitHub returns an unreadable sub-issue, the loop logs
@@ -705,6 +715,7 @@ Files: `scripts/loop.py`, `scripts/adapters/repo/github.py`, `tests/test_loop.py
 
 **Do:** If a run with `--issue` exited after this error, rerun it once the
 tracker can list sub-issues again. A running loop retries on its next poll.
+
 ## 2026-12-25 · The loop checks that the issue is open before pushing
 
 The loop tries the final tracker check three times over about half a minute. If it
@@ -763,6 +774,7 @@ Files: `scripts/check_setup.py`, `scripts/loop.py`, `scripts/extensions.py`,
 
 **Do:** run `./factory check` once after you take this. It may name something it
 used to miss.
+
 ## 2026-12-25 · A session transcript can no longer approve a change
 
 When an agent finished with a blank reply, the loop read its diagnostics as the
@@ -1004,6 +1016,7 @@ call-log line come from.
 Files: `docs/gateway-hooks.png`, `README.md`, `docs/README.md`.
 
 **Do:** nothing.
+
 ## 2026-12-22 · A GitHub rate limit no longer stops the container
 
 At start the container checks that GitHub answers. It took GitHub's 403, sent to
@@ -1112,6 +1125,7 @@ Files: `scripts/adapters/__init__.py`, `scripts/adapters/repo/__init__.py`,
 **Do:** take `scripts/adapters/` with `loop.py`; the loop doesn't start without
 it. A test or extension that patched `loop.GH` patches `adapters.repo.github.GH`
 now.
+
 ## 2026-12-21 · The container starts when GitHub won't give its address list
 
 GitHub limits unsigned requests per address, so on a busy shared address,
@@ -1241,6 +1255,7 @@ Files: `.devcontainer/`, `.gitattributes`, `.github/workflows/ci.yml`,
 
 **Do:** nothing, unless you want it: the README's *In a container* has the
 two commands.
+
 ## 2026-12-21 · Epics in order, stop on a blocked issue, metrics, and the hook off by default
 
 From SPEC-005:
