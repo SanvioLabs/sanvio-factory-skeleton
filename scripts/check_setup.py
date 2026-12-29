@@ -252,6 +252,20 @@ def check_extensions(root):
     return ("PASS", "extensions: {} on, every file in place".format(len(manifest["extensions"])), None)
 
 
+def check_loop_hooks(root):
+    """loop.json's hooks can be used, each script is there, and an extension's is still what it offers (SPEC-012)."""
+    import extension_hooks
+    try:
+        failed, warned = extension_hooks.problems(root)
+    except extensions.Refused as why:
+        return ("FAIL", "loop hooks: {}".format(why), "Fix it, then run this again.")
+    if failed:
+        return ("FAIL", "loop hooks: {}".format("; ".join(failed)), "Put the file back, or take that hook out of loop.json.")
+    if warned:
+        return ("WARN", "loop hooks: {}".format("; ".join(warned)), None)
+    return ("PASS", "loop hooks: every one can run", None)
+
+
 def gh_api(cmd, cwd=None):
     """(exit code, stdout) for a gh command. gh writes an API error's JSON to stdout, so the code decides."""
     try:
@@ -351,7 +365,8 @@ def run(root=ROOT, which=shutil.which, protection=None, repo=None, sign_in=None,
             marked = (labels or (lambda: check_labels(cfg, ask)))()
     results = [check_python(), check_adapters(cfg), tools, check_agents(root, which, cfg), signed,
                (origin or (lambda: check_origin(root, base)))(), repo(), marked, check_hooks(root),
-               check_entry(root), check_tests(root), check_sessions(root), check_extensions(root), protection(base)]
+               check_entry(root), check_tests(root), check_sessions(root), check_extensions(root),
+               check_loop_hooks(root), protection(base)]
     results = [result for result in results if result]
     for status, line, fix in results:
         print("{:4}  {}".format(status, line))
