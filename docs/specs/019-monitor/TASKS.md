@@ -64,9 +64,9 @@ Test first in every task.
   - Depends on: T010
   - Verification: `python3 -m unittest tests.test_monitor -k loop`
 
-## Phase 4: History, the guide and the checks, for `2027.02`
+## Phase 4: History, the guide and the checks, for `2027.01`
 
-- [ ] T012 `monitor.py record`, and the two hooks that run it: one line each, one file for the factory and its projects, pruned after 90 days unless held
+- [x] T012 `monitor.py record`, and the two hooks that run it: one line each, one file for the factory and its projects, pruned after 90 days unless held
   - Requirements: REQ-010, AC-007
   - Depends on: T005, SPEC-012 merged
   - Verification: `python3 -m unittest tests.test_monitor -k history`

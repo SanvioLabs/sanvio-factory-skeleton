@@ -116,7 +116,7 @@ to its views. T007 also waits for SPEC-022's T012, and nothing else here waits f
 
 ## Rollout Plan
 
-1. `monitor`'s board, buttons, history and Trends merge, after the January 19 cut.
+1. `monitor`'s board, buttons and history merge, then Trends after January's cut.
 2. T001 to T006 through the loop, then T007 once the room is there.
 3. Review, then the checks a person does.
 4. Ships as `2027.03`, beside Trends and `vr`. If `vr` is late, T007 and the headset
