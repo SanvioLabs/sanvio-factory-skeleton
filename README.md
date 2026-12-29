@@ -677,6 +677,8 @@ a few tickets, and scans again before a fix's pull request opens.
 `review-replies` answers review comments on the
 loop's pull requests. `pqc` finds cryptography a quantum computer would break.
 `voice` lets you ask the factory what it's doing, out loud.
+`decisions` checks what your agent recommends against your past choices and other
+models you pick.
 [`extensions/known.json`](extensions/known.json) lists the extensions `add`
 finds by name. For any other, name its repo and folder: `add <name> --from
 https://... --path <folder>`. [SPEC-003](docs/specs/003-extensions/SPEC.md)

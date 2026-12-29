@@ -4,6 +4,14 @@
     "ref": "main",
     "repo": "https://github.com/SanvioLabs/sanvio-factory-extensions"
   },
+  "decisions": {
+    "commands": [
+      "decisions"
+    ],
+    "path": "extensions/decisions",
+    "ref": "main",
+    "repo": "https://github.com/SanvioLabs/sanvio-factory-extensions"
+  },
   "discovery": {
     "commands": [
       "discovery"
