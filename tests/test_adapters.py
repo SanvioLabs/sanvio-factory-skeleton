@@ -334,7 +334,7 @@ class Shapes(unittest.TestCase):
                     getattr(base(None, {}), name)(*[None] * (getattr(base, name).__code__.co_argcount - 1))
 
     def test_a_tracker_that_cant_read_one_item_still_loads_and_says_so_with_none(self):
-        """One an extension supplied before 2027.02 has no item(), and the loop never asks for it."""
+        """One an extension supplied before 2027.01 has no item(), and the loop never asks for it."""
         self.assertNotIn("item", repo.METHODS["tracker"])
         self.assertIsNone(repo.Tracker(None, {}).item(12))
 
