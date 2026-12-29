@@ -92,6 +92,7 @@ STATE_WAITS = (5, 30)  # seconds before each new try at reading the issue's stat
 HOOK_STEPS = ("loop", "discover", "issue", "shape", "build", "validate", "scale")
 HOOK_POINTS = [when + ":" + step for step in HOOK_STEPS for when in ("pre", "during", "post")] + ["post:pr"]
 HOOKS_MAY_BLOCK = ["pre:" + step for step in HOOK_STEPS] + ["post:validate"]
+HOOKS_MAY_FIX = ["post:validate"]  # where one may send the round back to the builder
 ENDED = ("pr", "blocked", "skipped")  # the states an issue ends in; a stopped or interrupted one is taken again
 STATUS_KEEP = 20  # issues kept in status.json, newest first
 OPEN_KEEP = 100  # and how far back one is kept while its pull request is open, so its merge is still seen
@@ -175,9 +176,9 @@ def hooks_problem(cfg):
             json.dumps([{"at": at, "run": command} for at in ("post:issue", "post:pr")]))
     hooks = cfg.get("hooks")
     if not isinstance(hooks, list):
-        return hook_runner.problem(hooks, HOOK_POINTS, HOOKS_MAY_BLOCK)
+        return hook_runner.problem(hooks, HOOK_POINTS, HOOKS_MAY_BLOCK, HOOKS_MAY_FIX)
     for position, hook in enumerate(hooks, 1):  # numbered as loop.json has them, the gateway's included
-        why = None if gateways(hook) else hook_runner.entry_problem(hook, HOOK_POINTS, HOOKS_MAY_BLOCK)
+        why = None if gateways(hook) else hook_runner.entry_problem(hook, HOOK_POINTS, HOOKS_MAY_BLOCK, HOOKS_MAY_FIX)
         if why:
             return "hooks entry {} {}".format(position, why)
     return None
@@ -289,7 +290,7 @@ def tail(text, size=20_000):
     return text if len(text) <= size else "...\n" + text[-size:]
 
 
-def build_prompt(number, plan, review="", tests=""):
+def build_prompt(number, plan, review="", tests="", found=""):
     """Everything goes in the prompt: an agent in a worktree can't read the loop's own folder."""
     prompt = (
         "Make the change for issue #{n} in this git worktree.\n"
@@ -297,6 +298,12 @@ def build_prompt(number, plan, review="", tests=""):
         "Don't run the test suite: the loop runs it. When the change is in place, say in "
         "two lines what you changed.\n\nPLAN:\n{plan}\n"
     ).format(n=number, plan=plan)
+    if found:
+        prompt += (
+            "\nA check that runs after the tests and the review sent this change back. Fix what it found. The review "
+            "and the test output, further down, may have passed: that doesn't make it wrong.\n\n"
+            "WHAT THE CHECK FOUND:\n{}\n"
+        ).format(tail(found))
     if review or tests:
         prompt += (
             "\nAn earlier round failed. Fix exactly what it says.\n\n"
@@ -882,7 +889,10 @@ class Loop:
 
         changed_checkout = "checkout changed; save any edits, restore this repo's worktree on " + branch + " and retry"
         problems = []
-        last_review = last_tests = ""
+        # What a post:validate hook found is given to each round until it finds something else or a round passes: it may
+        # not look again in a round whose tests failed.
+        last_review = last_tests = last_found = ""
+        sent_back = folder / "findings.txt"
         for round_no in range(1, self.cfg["max_rounds"] + 1):
             if self.halt(number, "before round {}".format(round_no)):
                 return
@@ -896,7 +906,7 @@ class Loop:
                 return self.block(number, changed_checkout, fix=FIX_MACHINE)
             self.log("BUILD", "round {} started".format(round_no), number, "debug")
             with self.during("build", number):
-                code, said = self.agent("agent", build_prompt(number, plan, last_review, last_tests), tree)
+                code, said = self.agent("agent", build_prompt(number, plan, last_review, last_tests, last_found), tree)
             if code != 0:
                 return self.block(number, "build failed (agent exit {})".format(code), fix=FIX_MACHINE)
             if not self.checkout_head(tree, branch):
@@ -968,12 +978,25 @@ class Loop:
                 self.lesson(number, round_no, problems, passed=False)
                 return self.block(number, why, rounds=round_no, fix=FIX_MACHINE)
 
-            if why := self.hooks("post:validate", number):
+            found = []
+            why = self.hooks("post:validate", number, found=found)
+            if found:
+                last_found = "\n\n".join(found)[-OUTPUT_CAP:]
+                sent_back.write_text(last_found, encoding="utf-8")
+            if why:
                 return self.block(number, why, rounds=round_no, fix=FIX_MACHINE)
-            if tcode in (0, None) and verdict == "PASS":
+            passed = tcode in (0, None) and verdict == "PASS"
+            if passed and not found:
+                sent_back.unlink(missing_ok=True)
                 return self.scale(issue, branch, round_no, problems, revision)
             last_review, last_tests = review, tout
-            problems.append("round {}: {}".format(round_no, findings(review)))
+            if found:
+                # Never what was found: a lesson can end up in a pull request, and it may be a way in.
+                self.log("VALIDATE", "round {} sent back: the post:validate hook found something to fix, see "
+                                     "{}/issue-{}/findings.txt".format(round_no, self.where(), number), number)
+                problems.append("round {}: the post:validate hook found something to fix".format(round_no))
+            if not passed:
+                problems.append("round {}: {}".format(round_no, findings(review)))
 
         self.lesson(number, self.cfg["max_rounds"], problems, passed=False)
         return self.block(number, "still failing after {} rounds, see {}/issue-{}/".format(

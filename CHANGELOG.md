@@ -11,6 +11,19 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-29 · A check can send work back to the builder
+
+A `post:validate` hook with `"on_fail": "fix"` that exits 3 fails the round, and
+what it printed goes to the builder in the next one. Until now a check there
+could only block the issue. The `security-review` extension uses it. That one,
+`aws-well-architected-review` and `aws-code-review` can now be added by name.
+
+Files: `scripts/hooks.py`, `scripts/loop.py`, `scripts/extension_hooks.py`,
+`tests/test_hooks.py`, `tests/test_loop.py`, `tests/test_extension_hooks.py`,
+`extensions/known.json`, `README.md`.
+
+**Do:** nothing. Hooks you already have go on working.
+
 ## 2026-12-29 · Say how much an extension may do without you
 
 `./factory mode <extension> <mode>` sets one of five: `report`, `strict`, `ask`,

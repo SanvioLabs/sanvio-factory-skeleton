@@ -436,6 +436,12 @@ entry in `hooks` says when, and what to run:
   `"on_fail": "block"`, on a `pre` hook or `post:validate`, the step doesn't
   happen: the issue is blocked, or, before `discover`, no issue is taken until
   it passes, or, before `loop`, the loop doesn't start.
+- **When it finds something to fix:** a `post:validate` hook with
+  `"on_fail": "fix"` can send the round back. It exits 3 and prints what's
+  wrong, the builder gets that in the next round, and the issue blocks after
+  `max_rounds`. Any other failure, or a timeout, means it couldn't look, and
+  blocks the issue right away. What it printed stays in `findings.txt` in the
+  issue's folder until a round passes, and is never posted or put in a lesson.
 - **How long it has:** `timeout` seconds, 60 unless you say, and no limit for a `during`
   hook without `every`. A `during` hook is
   ended when its step ends, and `every` starts it again that many seconds after
@@ -727,6 +733,9 @@ and code hosts*](#trackers-and-code-hosts)). `discovery` shows a team where the 
 in a report with draft tickets. `evals` tests whether the loop's reviewer
 still catches bad work. `findings` turns a scanner's report into
 a few tickets, and scans again before a fix's pull request opens.
+`security-review` has a second reviewer look for ways to attack each change.
+`aws-code-review` has AWS's Security Agent scan each change, and
+`aws-well-architected-review` checks a system against AWS's Well-Architected questions.
 `review-replies` answers review comments on the
 loop's pull requests. `pqc` finds cryptography a quantum computer would break.
 `voice` lets you ask the factory what it's doing, out loud.

@@ -67,7 +67,7 @@ def check_offered(offered, files):
         if not isinstance(needs, dict) or not all(re.fullmatch(r"[a-z_]+(\.[a-z_]+)*", key) and isinstance(why, str)
                                                   and why.strip() and "\n" not in why for key, why in needs.items()):
             no("must give in needs each setting loop.json has to hold, and one line on what goes there")
-        why = hooks.entry_problem(entry(what), loop.HOOK_POINTS, loop.HOOKS_MAY_BLOCK)
+        why = hooks.entry_problem(entry(what), loop.HOOK_POINTS, loop.HOOKS_MAY_BLOCK, loop.HOOKS_MAY_FIX)
         if why:
             no(why)
 
@@ -97,6 +97,8 @@ def when(hook):
 
 
 def if_it_fails(hook):
+    if hook.get("on_fail") == "fix":
+        return "what it found goes back to the builder to fix. If it couldn't check at all, the issue is blocked"
     if hook.get("on_fail") != "block":
         return "the loop says so and goes on"
     return {"pre:loop": "the loop doesn't start", "pre:discover": "no issue is taken until it passes"}.get(
