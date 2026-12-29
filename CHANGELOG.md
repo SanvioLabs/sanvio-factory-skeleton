@@ -7,6 +7,10 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+The few changes people would take a release for also say, in one plain sentence,
+what they get: **In short:**, on a line of its own above *Files*. The docs site's
+*Coming next* page puts those first.
+
 ## 2026-12-24 · A check can send work back to the builder
 
 A `post:validate` hook with `"on_fail": "fix"` that exits 3 fails the round, and
@@ -19,9 +23,6 @@ Files: `scripts/hooks.py`, `scripts/loop.py`, `scripts/extension_hooks.py`,
 `extensions/known.json`, `README.md`.
 
 **Do:** nothing. Hooks you already have go on working.
-The few changes people would take a release for also say, in one plain sentence,
-what they get: **In short:**, on a line of its own above *Files*. The docs site's
-*Coming next* page puts those first.
 
 ## 2026-12-24 · Say how much an extension may do without you
 
