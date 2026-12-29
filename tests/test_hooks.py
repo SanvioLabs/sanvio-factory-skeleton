@@ -1,10 +1,12 @@
 """scripts/hooks.py, the one hook runner, used by a caller that isn't the loop. tests/test_loop.py has the loop's."""
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -106,6 +108,37 @@ class OneRunner(unittest.TestCase):
             done = subprocess.run([sys.executable, "-c", code], cwd=tmp, capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(Path(done.stdout.strip()).resolve(), (ROOT / "scripts" / "hooks.py").resolve())
+
+
+class ProgramsComeFromPath(unittest.TestCase):
+    def test_a_command_the_owner_wrote_loses_only_the_setting_this_file_made(self):
+        for name in (hooks.PATH_ONLY, hooks.PATH_ONLY.upper()):
+            self.assertEqual(hooks.shell_env({"PATH": "p", name: hooks.OURS}), {"PATH": "p"})
+            self.assertEqual(hooks.shell_env({"PATH": "p", name: "1"}), {"PATH": "p", name: "1"})  # the person's own
+        with mock.patch.dict(os.environ, {"SOME": "thing"}):
+            self.assertEqual(hooks.shell_env()["SOME"], "thing")
+            hooks.shell_env().pop("SOME")
+            self.assertIn("SOME", os.environ)
+
+    @unittest.skipUnless(os.name == "nt", "only Windows looks in the current folder")
+    def test_on_windows_a_program_in_the_folder_being_worked_on_is_never_the_one_that_runs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for folder in ("path", "work"):
+                (Path(tmp) / folder).mkdir()
+                (Path(tmp) / folder / "zzagent.cmd").write_text("@echo {}\n".format(folder))
+            (Path(tmp) / "work" / "only-here.cmd").write_text("@echo only-here\n")
+            script = Path(tmp) / "try.py"
+            script.write_text(
+                "import subprocess, sys\nsys.path.insert(0, {!r})\nimport hooks\n"
+                "say = lambda cmd, **more: print(subprocess.run(cmd, capture_output=True, text=True, **more).stdout.strip())\n"
+                "say(['zzagent.cmd'], cwd=sys.argv[1])\n"
+                "say('only-here', shell=True, env=hooks.shell_env(), cwd=sys.argv[1])\n".format(str(ROOT / "scripts")))
+            env = {k: v for k, v in os.environ.items() if k.upper() != hooks.PATH_ONLY.upper()}
+            env["PATH"] = str(Path(tmp) / "path") + os.pathsep + env["PATH"]
+            for start in ("work", "path"):  # Windows looks in the caller's folder, and cmd.exe in the program's
+                said = subprocess.run([sys.executable, str(script), str(Path(tmp) / "work")], cwd=str(Path(tmp) / start),
+                                      env=env, capture_output=True, text=True)
+                self.assertEqual(said.stdout.split(), ["path", "only-here"], said.stderr)
 
 
 if __name__ == "__main__":

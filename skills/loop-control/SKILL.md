@@ -55,9 +55,11 @@ it gets read before it's labelled.
 
 ## Say what it did
 
-1. Read `.loop/status.json` for where each issue ended, then that issue's
-   folder: `.loop/issue-<N>/plan.md`, `review.md`, and the end of
-   `test-output.txt`.
+1. Read the issue's state and note in `.loop/status.json`. In
+   `.loop/issue-<N>/`, check the plan, the end of `test-output.txt` and
+   `review.md` for the steps that finished. If the reviewer failed, there
+   is no verdict. Its output is in `review-error.txt` on that machine.
+   Keep this file private as it may contain the session transcript.
 2. Report, in this order:
    - how it ended: a pull request (with its link), blocked, stopped, skipped, or
      interrupted (a run that ended without finishing, found when the loop next
@@ -68,10 +70,13 @@ it gets read before it's labelled.
    - what the review found, most important first
    - what the review couldn't check: the default reviewer reads, it doesn't
      run commands, so name anything it took on trust
-3. **Blocked:** say why, from `review.md` and the last test output, and point
-   at the entry in `.loop/lessons.md`. If the cause is the ticket (no check,
-   too big), say what to change in it. The `learn` skill turns a repeated
-   lesson into a rule.
+3. For a **blocked** issue, explain the status note and any retry steps.
+   Use the test output and completed review where available. For a reviewer
+   failure, state that no verdict was issued. Give the exit code and the
+   local error file path without quoting it. Point to the entry in
+   `.loop/lessons.md` if present. If the cause is the ticket
+   (no check, too big), say what to change in it. The `learn` skill turns
+   a repeated lesson into a rule.
 4. **A pull request:** suggest reading its diff before merging. The loop never
    merges, and neither does this skill.
 

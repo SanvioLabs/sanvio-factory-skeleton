@@ -2,7 +2,7 @@
 id: SPEC-001
 status: in-progress
 created: 2026-12-17
-updated: 2026-12-21
+updated: 2026-12-27
 owner: Pat
 ---
 
@@ -98,10 +98,10 @@ are restated here so this spec stands alone.
 | REQ-001 | Event-Driven | When `run` starts and no other loop holds the lock, the loop shall take the lowest-numbered open issue labelled `ready_label` that does not carry `blocked_label` and is unassigned or assigned to the signed-in user. |
 | REQ-002 | Event-Driven | When an issue is taken, the loop shall write `ticket.md`, then a fresh reader agent's plan to `plan.md`, under `.loop/issue-N/`. |
 | REQ-003 | Event-Driven | When a plan exists, the loop shall build in a git worktree on `loop/issue-N`, started from `origin/<base>`, outside the clone, using a fresh agent session whose prompt carries the plan and, after a failed round, the last review and test output. |
-| REQ-004 | Event-Driven | When a round is built, the loop shall run `test_command` itself in the worktree and save its output, then run a fresh reader agent on the plan, the diff and that output. |
-| REQ-005 | Ubiquitous | The loop shall count a round as passed only when the tests exit 0 and the last `VERDICT:` line of the review is PASS. A review with no verdict counts as FIX. |
+| REQ-004 | Event-Driven | When a round is built, the loop shall run `test_command` itself in the worktree and save its output, then run a fresh reader agent on the plan, the whole diff and that output. If Git can't give the diff, or it is over 100,000 characters, the loop shall block the issue before the reviewer runs. |
+| REQ-005 | Ubiquitous | The loop shall count a round as passed only when any configured tests pass, the reviewer exits 0 and the last `VERDICT:` line of the review is PASS. A reviewer that exits 0 without a verdict counts as FIX. If the reviewer exits nonzero, the verdict stays unknown and REQ-007 applies. |
 | REQ-006 | Unwanted | If the reader agent leaves uncommitted changes in the worktree, then the loop shall discard them and log it. |
-| REQ-007 | Unwanted | If a round fails `max_rounds` times, or an agent exits non-zero, then the loop shall remove `ready_label`, add `blocked_label`, append a lesson, log BLOCKED, and go on to the next issue. |
+| REQ-007 | Unwanted | If a round fails `max_rounds` times, or an agent exits non-zero, then the loop shall remove `ready_label`, add `blocked_label`, append a lesson and log BLOCKED. Once the tracker confirms the label changes, the loop shall go on to the next issue if the queue policy allows it. |
 | REQ-008 | Event-Driven | When a round passes, the loop shall push the branch, open a pull request against `base` without merging it, remove `ready_label`, and append a lesson if it took more than one round. |
 | REQ-009 | Ubiquitous | The loop shall append one line per event to `.loop/loop.log` as `time LEVEL #issue STEP detail`, leaving out events below `log_level` (level added 2026-12-24), and shall write no agent output or credential to it at any level. |
 | REQ-010 | Ubiquitous | The loop shall write each lesson to `.loop/lessons.md` as a heading, **What went wrong** and **What should have happened**, the shape the `learn` skill reads. |
@@ -110,7 +110,7 @@ are restated here so this spec stands alone.
 | REQ-013 | Optional | Where `--dry-run`, `--once` or `--issue N` is given, the loop shall only name the issue it would take, take one issue, or take only that issue. |
 | REQ-014 | Ubiquitous | The loop shall read its settings from `loop.json` at the repo root, each key defaulting when absent. |
 | REQ-015 | Unwanted | If the issue is no longer open when a round passes, then the loop shall not push or open a pull request, and shall log that it skipped. |
-| REQ-016 | Event-Driven | When the loop opens a pull request, its body shall say `Closes #N`, and the loop shall comment the link and the round count on the issue. When it blocks an issue, it shall comment the reason and how to put it back. |
+| REQ-016 | Event-Driven | When the loop opens a pull request, its body shall say `Closes #N` for a local issue or name the tracker and item when the tracker and code host differ, and the loop shall comment the link and the round count on the issue. When it blocks an issue, it shall comment the reason and how to put it back. |
 
 ### Added to core
 
@@ -141,7 +141,7 @@ are restated here so this spec stands alone.
 | AC-005 | REQ-021 | A run in a sandbox with no network beyond the agent and `gh` completes with every part read from the repo | a live run, recorded |
 | AC-006 | REQ-022, REQ-023 | An update against a factory with one adapted file opens a pull request that names that file and leaves it unchanged | a test against a temporary repo |
 | AC-007 | REQ-024 | With every extension removed, the core's tests pass | the test suite run on the bare core |
-| AC-008 | Goal 2 | The loop file is under the line budget | a test that counts the lines |
+| AC-008 | Goal 2 | The loop file is under the line budget | `test_the_loop_file_stays_under_its_line_limit` |
 
 ## Forbidden Shortcuts
 
@@ -177,7 +177,7 @@ None identified for this spec.
 
 | ID | Requirement |
 |---|---|
-| OBS-001 | The log is the whole interface (REQ-009). The per-issue files are the second: `ticket.md`, `plan.md`, `test-output.txt`, `diff.patch`, `review.md`. |
+| OBS-001 | The log is the whole interface (REQ-009). The per-issue files are the second: `ticket.md`, `plan.md`, `test-output.txt`, `diff.patch`, and either `review.md` for a completed review or `review-error.txt` if the reviewer failed. |
 
 ## Database Requirements
 
@@ -192,8 +192,8 @@ full factory's does is an Open Question below.
 
 | ID | Requirement |
 |---|---|
-| NFR-001 | The loop is one Python file, standard library only, Python 3.9 or newer, needing only `git` and a signed-in `gh`. |
-| NFR-002 | Each agent call times out after `agent_timeout` seconds, and the tests after `test_timeout`. A timeout is a failed round, not a hang. |
+| NFR-001 | The loop is one Python file under its line budget, with what isn't the loop itself in small files beside it (`hooks.py`, `logs.py`, `processes.py`, `adapters/`), standard library only, Python 3.9 or newer, needing only `git` and a signed-in `gh`. |
+| NFR-002 | Each agent call times out after `agent_timeout` seconds, and the tests after `test_timeout`. A timeout is a failed round, not a hang, and what the tests printed before one goes to the reviewer and the next build. |
 
 ## Constraints
 

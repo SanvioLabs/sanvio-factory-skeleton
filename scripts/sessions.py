@@ -35,7 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import logs  # noqa: E402 (beside this file)
 
 SETTING = "log_sessions"
-SCRIPT = "scripts/sessions.py"
+RECORDER_ARGS = ["${CLAUDE_PROJECT_DIR}/scripts/sessions.py", "hook"]
 EVENTS = ("SessionStart", "UserPromptSubmit", "PostToolUse", "PostToolUseFailure", "PermissionDenied", "SubagentStart",
           "SubagentStop", "PreCompact", "Stop", "StopFailure", "SessionEnd")
 WAITED_FOR = ("SessionStart", "SessionEnd")  # the rest run beside the session, so no tool call waits on its log line
@@ -72,7 +72,9 @@ def settings_file(root):
 
 
 def is_ours(hook):
-    return isinstance(hook, dict) and any(isinstance(a, str) and a.endswith(SCRIPT) for a in hook.get("args") or [])
+    # The interpreter can change between installations.
+    return (isinstance(hook, dict) and hook.get("type") == "command"
+            and hook.get("args") == RECORDER_ARGS)
 
 
 def without_ours(settings):
@@ -102,8 +104,7 @@ def turn_on(root=ROOT):
     settings = without_ours(read_json(path))
     for event in EVENTS:
         # This Python by its full path, and no shell: on Windows, python3 can be the Store's stand-in.
-        hook = {"type": "command", "command": sys.executable, "args": ["${CLAUDE_PROJECT_DIR}/" + SCRIPT, "hook"],
-                "timeout": 5}
+        hook = {"type": "command", "command": sys.executable, "args": RECORDER_ARGS, "timeout": 5}
         if event not in WAITED_FOR:
             hook["async"] = True
         settings.setdefault("hooks", {}).setdefault(event, []).append({"hooks": [hook]})
@@ -136,7 +137,7 @@ def is_on(root=ROOT):
         wanted = False
     try:
         hooks = read_json(settings_file(root)).get("hooks", {})
-        ready = all(any(is_ours(h) and Path(h.get("command", "")).exists() for g in hooks.get(event, [])
+        ready = all(any(is_ours(h) and Path(h.get("command", "")).is_file() for g in hooks.get(event, [])
                         for h in g.get("hooks", [])) for event in EVENTS)
     except (Refused, AttributeError, TypeError):
         ready = False
@@ -216,6 +217,19 @@ def record(text, root=ROOT):
 
 # -- reading it back -------------------------------------------------------
 
+def end_interval(one, end):
+    """Count only time observed since a START, never a gap between runs of the same id."""
+    start = one.pop("start")
+    try:
+        seconds = (datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds()
+    except TypeError:  # mixed clock formats
+        seconds = -1
+    if seconds < 0:
+        one["incomplete"] = True
+    else:
+        one["seconds"] = one.get("seconds", 0) + seconds
+
+
 def summary(text, most=10):
     """The last sessions in a log, newest first, one line each."""
     found = {}
@@ -224,7 +238,20 @@ def summary(text, most=10):
         if len(parts) < 4:
             continue
         time, level, who, step = parts[:4]
+        try:
+            datetime.fromisoformat(time)
+        except ValueError:
+            continue
         one = found.setdefault(who, {"first": time, "asked": 0, "changed": set(), "warn": 0, "error": 0})
+        if step == "START":
+            if "start" in one:
+                end_interval(one, one["last"])
+                one["incomplete"] = True
+            one["start"] = time
+        elif "start" not in one:
+            one["incomplete"] = True
+        elif step == "END":
+            end_interval(one, time)
         one["last"] = time
         one["asked"] += step == "ASKED"
         if step == "CHANGED" and len(parts) == 5:
@@ -233,12 +260,14 @@ def summary(text, most=10):
             one[level.lower()] += 1
     out = []
     for who, one in sorted(found.items(), key=lambda s: s[1]["last"], reverse=True)[:most]:
-        try:
-            minutes = (datetime.fromisoformat(one["last"]) - datetime.fromisoformat(one["first"])).total_seconds() / 60
-        except ValueError:
-            continue
-        out.append("{} {}  {:.0f} min, messages {}, files changed {}, warnings {}, errors {}".format(
-            one["first"].replace("T", " ")[:16], who, minutes, one["asked"], len(one["changed"]), one["warn"], one["error"]))
+        if "start" in one:
+            end_interval(one, one["last"])
+            one["incomplete"] = True
+        duration = "{:.0f} min".format(one["seconds"] / 60) if "seconds" in one else "duration unknown"
+        if one.get("incomplete"):
+            duration += " (incomplete)"
+        out.append("{} {}  {}, messages {}, files changed {}, warnings {}, errors {}".format(
+            one["first"].replace("T", " ")[:16], who, duration, one["asked"], len(one["changed"]), one["warn"], one["error"]))
     return "\n".join(out)
 
 
