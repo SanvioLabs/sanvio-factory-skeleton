@@ -282,6 +282,11 @@ class GitHub(unittest.TestCase):
         with self.assertRaises(adapters.AdapterError):
             self.host().pr_state("https://example.test/pull/1")
 
+    def test_home_is_the_repos_own_page_and_none_where_an_adapter_cant_say(self):
+        self.answers["repo view"] = (0, "https://github.example.test/o/r\n")
+        self.assertEqual(self.host().home(), "https://github.example.test/o/r")
+        self.assertIsNone(adapters.repo.CodeHost(None, {}).home())
+
     def test_protection_reads_whether_base_needs_a_pull_request_and_a_check(self):
         protected = {"required_pull_request_reviews": {}, "required_status_checks": {
             "contexts": ["ci"], "checks": [{"context": "ci"}]}}

@@ -2,7 +2,7 @@
 id: SPEC-019
 status: in-progress
 created: 2026-12-25
-updated: 2026-12-27
+updated: 2026-12-30
 owner: Pat
 ---
 
@@ -71,8 +71,9 @@ extension is on. It uses no agent and no model tokens.
 | Needs you | Its pull request is open, or it's blocked, with the loop's reason. Also one the loop left part way that has neither label now and is still open, since nothing will take it |
 | Done | Its pull request was merged or closed, or the issue was closed before it finished |
 
-An issue back in the queue is Waiting, whatever its older row says. A loop works
-one issue at a time, so there's one moving card for each loop that's running.
+An issue back in the queue is Waiting, whatever its older row says. One whose pull
+request is known to be open stays in *Needs you*, since the loop leaves it until
+that's merged or closed. A loop works one issue at a time, so there's one moving card for each loop that's running.
 
 `status.json` keeps the last 20 issues, and its queue is from when the loop last
 looked. The page also asks the tracker for every ready and every blocked issue, and the code host whether each open pull request it shows has been
@@ -93,7 +94,7 @@ and links to the issue and the pull request.
 | Put an issue on the loop | Takes a number, then shows the issue's whole text and comments as written, and points out any hidden HTML comment | Adds the ready label |
 | Try again, on a blocked card | Shows why it stopped, and the issue's text as it is now | Takes the blocked label off and puts the ready label on |
 | Start the loop | Says which issue it would take, from the loop's own dry run, and that it uses your model account | Runs it as `./factory run` does, on its own, so closing the page doesn't end it |
-| Stop the loop | Says which issue it's on, and that it ends at its next step | What `./factory stop` does |
+| Stop the loop | Says which issue it's on, and that it ends at its next step. If it has moved to another by the yes, it says so and asks again | What `./factory stop` does |
 
 Showing the text first keeps the rule in [`skills/loop-control/SKILL.md`](../../../skills/loop-control/SKILL.md): an issue is an
 instruction to an agent that runs with nobody watching, so a person reads it before
@@ -103,8 +104,9 @@ it again instead of labelling.
 A label alone starts nothing, so when no loop is running, the page says so beside
 the Start button and again after a yes to the other two.
 
-**When it can't tell.** A loop in a container has a lock and a process number
-this machine can't check. `.loop/lock.guard` also names the machine, so a loop that
+**When it can't tell.** A loop in a container on a Mac or Windows has a lock and a
+process number this machine can't check. On Linux it can, while the container runs.
+`.loop/lock.guard` also names the machine, so a loop that
 died here reads as not running. If `.loop/lock` is there, nobody is seen holding it
 and it isn't from this machine, the page says it can't tell, and when the loop last
 wrote anything. It then shows the command instead of a Start button, since a second loop
@@ -142,6 +144,7 @@ content security policy that loads nothing from anywhere else.
   `projects` and `voice` each read the process number in `.loop/lock` today. After a
   power cut that number can belong to another program, which `take_lock()` now
   handles and they don't. All three should ask the core.
+- **Where the code host is**, as the address of the repo's own page.
 - **Reading one issue by number**, with its comments, in the tracker interface
   (SPEC-008). Before this it listed only issues that already carry a label.
 - **Every blocked issue**, with its title. Before this the GitHub side asked for one, since
@@ -196,9 +199,9 @@ extensions repo a new `extensions/monitor/` and changes to `projects`, `voice` a
 | ID | Requirement |
 |---|---|
 | SEC-001 | The server shall listen on `127.0.0.1` only and refuse a request without this start's key, or whose `Host` isn't its own. |
-| SEC-002 | Titles, issue text, plans, test output and reviews are other people's or an agent's words. The page shall show them as plain text, never as HTML, and a link only from the tracker or code host, and only `https`. |
+| SEC-002 | Titles, issue text, plans, test output and reviews are other people's or an agent's words. The page shall show them as plain text, never as HTML, and a link only from the tracker, or one on the code host's own host, and only `https`. `status.json` can be written from inside a container, so its word alone sends nobody, and no command, to another site. |
 | SEC-003 | The page shall offer the four actions above and no others. Nothing it reads can press a button. |
-| SEC-004 | The server shall open a file only under a loop's own `issue-<N>` folder, by a fixed list of names, and never through a link. Outside those it reads only `status.json` and the factory's `history.jsonl`, and writes only `monitor-run.txt`, none through a link. Only `record`, which the hooks run, writes `history.jsonl`, with its lock and its part file beside it. |
+| SEC-004 | The server shall open a file only under a loop's own `issue-<N>` folder, by a fixed list of names, and never through a link. It opens only ordinary files, and reads a set amount of each. Outside those it reads only `status.json` and the factory's `history.jsonl`, and writes only `monitor-run.txt`, none through a link. Only `record`, which the hooks run, writes `history.jsonl`, with its lock and its part file beside it. |
 
 ## Privacy and Compliance Requirements
 

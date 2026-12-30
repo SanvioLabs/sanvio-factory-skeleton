@@ -70,18 +70,24 @@ Test first in every task.
   - Requirements: REQ-010, AC-007
   - Depends on: T005, SPEC-012 merged
   - Verification: `python3 -m unittest tests.test_monitor -k history`
-- [ ] T013 What the page says about a loop in the container, checked on macOS, Linux and Windows
+- [x] T013 What the page says about a loop in the container, checked on macOS, Linux and Windows
   - Requirements: REQ-012, AC-008
   - Depends on: T011
   - Verification: the page beside a running container, on each system
-- [ ] T014 The guide, the README rows and `known.json`
+  - Note: done 2026-12-30 with the real loop, a made-up `gh` and agent. On a Mac and Windows it can't tell, says when
+    the loop last wrote, and offers no Start or Stop. On Linux it sees the loop, and Stop works where the container
+    runs as the same user. A killed container and a clean stop read right on all three
+- [x] T014 The guide, the README rows and `known.json`
   - Requirements: Goals 1 to 3
   - Depends on: T011, T012
   - Verification: `python3 -m unittest tests.test_cli tests.test_extensions`
-- [ ] T015 An independent review of the diff, its findings fixed
+- [x] T015 An independent review of the diff, its findings fixed
   - Requirements: SEC-001 to SEC-004
   - Depends on: T014
   - Verification: the review's report
+  - Note: two reviewers, security and correctness, 2026-12-30. Neither found a way to label or start without its yes.
+    Left as they are: a program already on this machine can tie the page up with connections, a hard link in an issue's
+    folder is read, and a clock set months ahead drops old history (`gh` fails on such a clock before anything ends)
 - [ ] T016 One sandbox issue followed on the page from label to merge, then the buttons by keyboard only, on Pat's yes to the cost
   - Requirements: REQ-001, REQ-009, AC-005
   - Depends on: T015
