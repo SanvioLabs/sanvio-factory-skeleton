@@ -775,6 +775,8 @@ loop's pull requests. `pqc` finds cryptography a quantum computer would break.
 `voice` lets you ask the factory what it's doing, out loud.
 `monitor` opens a page that shows what the loop is doing and what waits for you.
 It can start or stop the loop when you say yes.
+`decisions` checks what your agent recommends against your past choices and other
+models you pick.
 [`extensions/known.json`](extensions/known.json) lists the extensions `add`
 finds by name. For any other, name its repo and folder: `add <name> --from
 https://... --path <folder>`. [SPEC-003](docs/specs/003-extensions/SPEC.md)

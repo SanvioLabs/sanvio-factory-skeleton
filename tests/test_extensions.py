@@ -100,8 +100,8 @@ class Manifest(unittest.TestCase):
     def test_known_sources_name_only_public_sanvio_repos(self):
         known = json.loads((ROOT / "extensions" / "known.json").read_text(encoding="utf-8"))
         self.assertEqual(sorted(known), ["agents", "aws-code-review", "aws-well-architected-review", "azure-devops",
-                                         "discovery", "evals", "findings", "monitor", "open-factory", "pqc",
-                                         "projects", "review-replies", "security-review", "usage", "voice",
+                                         "decisions", "discovery", "evals", "findings", "monitor", "open-factory",
+                                         "pqc", "projects", "review-replies", "security-review", "usage", "voice",
                                          "workflows"])
         public = dict.fromkeys(known, "https://github.com/SanvioLabs/sanvio-factory-extensions")
         public["workflows"] = "https://github.com/SanvioLabs/sanvio-factory"

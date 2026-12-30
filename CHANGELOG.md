@@ -11,6 +11,16 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-29 · One more extension by name: decisions
+
+`./factory add decisions` checks what your agent recommends in two ways: against your
+own past choices, and against other models you pick. It records nothing and asks no
+model until you turn it on.
+
+Files: `extensions/known.json`, `README.md`, `tests/test_extensions.py`.
+
+**Do:** nothing, or add it if you want a second opinion on what your agent recommends.
+
 ## 2026-12-29 · evals can be added again, and extensions don't fail your factory's tests
 
 `./factory add evals` was refused in a factory made from `staging` since December 28,
