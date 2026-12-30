@@ -23,6 +23,16 @@ Files: `scripts/loop.py`, `tests/test_loop.py`.
 
 **Do:** nothing. Checkouts left behind this way go the next time the loop starts.
 
+## 2026-12-29 · A sign-in the loop can't read is logged once
+
+On a machine signed in as a GitHub App there's no user to read, so the loop wrote the
+same `ERROR` line at every poll, one a minute. It still asks each time, and now says so
+once a run.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** nothing.
+
 ## 2026-12-29 · `./factory hooks` names a project its hooks don't reach
 
 A project with `hooks` of its own in `loop.json` runs those instead of the factory's.

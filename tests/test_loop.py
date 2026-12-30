@@ -2168,6 +2168,16 @@ if event["round"] == 1:
         self.assertTrue(tree.exists())
         self.assertIn("#12 KEPT loop/issue-12 has commits its pull request doesn't", self.lines()[-1])
 
+    def test_a_sign_in_that_cant_be_read_is_said_once_and_asked_for_again(self):
+        """A GitHub App has no user to read, so on a machine signed in as one this fails on every poll."""
+        runner = loop.Loop(self.work, self.cfg)
+        failed = loop.adapters.AdapterError("read who is signed in", "github", "HTTP 403")
+        with mock.patch.object(runner.tracker, "me", side_effect=[failed, failed, "someone"]) as me, \
+                logged(self, runner, "ERROR"):
+            self.assertEqual([runner.whoami() or "", runner.whoami() or "", runner.whoami(), runner.whoami()],
+                             ["", "", "someone", "someone"])
+        self.assertEqual(me.call_count, 3)
+
     def test_a_run_tidies_before_it_takes_an_issue(self):
         with mock.patch.object(loop.Loop, "tidy") as tidy:
             self.go()

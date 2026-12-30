@@ -603,12 +603,13 @@ class Loop:
         return True
 
     def whoami(self):
-        """Discover asks once per poll. Keep a successful login for the rest of the run."""
+        """Discover asks once per poll. Keep a successful login for the rest of the run. A failure is said once: a
+        machine signed in as a GitHub App has no user to read, so there it fails on every poll."""
         if not self.me:
             try:
                 self.me = self.tracker.me()
             except adapters.AdapterError as err:
-                self.log("ERROR", str(err))
+                self.once("-", "ERROR", str(err))
         return self.me
 
     def agent(self, which, prompt, cwd):
