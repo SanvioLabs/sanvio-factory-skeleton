@@ -62,7 +62,10 @@ extension's.
 
 `.loop/history.jsonl`, in the factory's own `.loop/`: `export.py`'s record with
 `"v": 1` added, one line for each issue that ends and each pull request that closes. A
-reader skips a version it doesn't know and says how many.
+reader skips a version it doesn't know and says how many. `time` carries this machine's zone,
+which the loop's own record leaves out, since a loop in a container can be on another.
+Several loops can write at once, so each line is added under the system's lock on
+`history.lock`.
 
 ## Security Impact
 
@@ -87,7 +90,7 @@ covers. The suite runs on Linux, macOS and Windows, on Python 3.9 and 3.13.
    fixes a wrong "running" after a power cut whether or not the page ships.
 2. The board, to look at only.
 3. The four actions.
-4. The history hooks, then the live and watched checks. Ships as `2027.02`.
+4. The history hooks, then the live and watched checks. Ships as `2027.01`.
 5. Trends, in `2027.03`.
 
 ## Rollback Plan

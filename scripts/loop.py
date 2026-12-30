@@ -45,6 +45,7 @@ import logs  # noqa: E402 (the log's levels)
 from processes import guard_text, pid_alive, running, started_at, stop_on_signals, try_lock  # noqa: E402,F401
 import adapters  # noqa: E402 (the tracker and code host, SPEC-008; beside this file too)
 from adapters.repo import has_marker  # noqa: E402
+import usage_records  # noqa: E402 (what each agent session used, SPEC-018)
 
 DEFAULTS = {
     # The command that starts an agent session. The prompt arrives on stdin.
@@ -69,6 +70,8 @@ DEFAULTS = {
     # before each agent starts: once a run is over, the issue is blocked. It can go over by one agent's
     # spend. 0 means no budget. Only an agent that reports its cost is counted (claude does).
     "max_issue_cost_usd": 0,
+    # true: with a budget, an agent whose cost can't be known stops the issue. false: the log says so and it goes on.
+    "stop_on_unknown_cost": False,
     "agent_timeout": 1800,
     "test_timeout": 1800,
     "poll_seconds": 60,
@@ -86,12 +89,14 @@ DEFAULTS = {
 }
 
 VERDICT = re.compile(r"^\s*VERDICT:\s*(PASS|FIX)\s*$", re.I | re.M)
+AGENT_STEPS = {"SHAPE": "plan", "BUILD": "build", "VALIDATE": "review"}  # what the agent of each step does, in usage.jsonl
 OUTPUT_CAP = 100_000
 STATE_WAITS = (5, 30)  # seconds before each new try at reading the issue's state, once its work has passed
 # Where a hook can go: before, beside or after each of these, and post:pr, once a pull request is merged or closed.
 HOOK_STEPS = ("loop", "discover", "issue", "shape", "build", "validate", "scale")
 HOOK_POINTS = [when + ":" + step for step in HOOK_STEPS for when in ("pre", "during", "post")] + ["post:pr"]
 HOOKS_MAY_BLOCK = ["pre:" + step for step in HOOK_STEPS] + ["post:validate"]
+HOOKS_MAY_FIX = ["post:validate"]  # where one may send the round back to the builder
 ENDED = ("pr", "blocked", "skipped")  # the states an issue ends in; a stopped or interrupted one is taken again
 STATUS_KEEP = 20  # issues kept in status.json, newest first
 OPEN_KEEP = 100  # and how far back one is kept while its pull request is open, so its merge is still seen
@@ -100,11 +105,17 @@ UNFINISHED = ("stopped", "interrupted")  # the states of a run that ended part w
 
 def split_command(text):
     """A command line from loop.json as a list. On Windows a backslash is part of a path, not an escape, so
-    the line splits without POSIX rules and each word loses the quotes around it."""
+    the line splits without POSIX rules and each word loses the quotes around it.
+
+    One that starts with {python} runs with the Python running this, and the script after it is this factory's own:
+    an agent works in a checkout, whose copy it could have changed, or which is another repo and has none."""
     if not on_windows():
-        return shlex.split(text)
-    words = shlex.split(text, posix=False)
-    return [w[1:-1] if len(w) > 1 and w[0] == w[-1] and w[0] in "\"'" else w for w in words]
+        words = shlex.split(text)
+    else:
+        words = [w[1:-1] if len(w) > 1 and w[0] == w[-1] and w[0] in "\"'" else w for w in shlex.split(text, posix=False)]
+    if words[:1] == [hook_runner.PYTHON]:
+        words[:2] = [sys.executable] + [str(ROOT / script) for script in words[1:2]]
+    return words
 
 
 def waits_on_its_pr(row):
@@ -175,9 +186,9 @@ def hooks_problem(cfg):
             json.dumps([{"at": at, "run": command} for at in ("post:issue", "post:pr")]))
     hooks = cfg.get("hooks")
     if not isinstance(hooks, list):
-        return hook_runner.problem(hooks, HOOK_POINTS, HOOKS_MAY_BLOCK)
+        return hook_runner.problem(hooks, HOOK_POINTS, HOOKS_MAY_BLOCK, HOOKS_MAY_FIX)
     for position, hook in enumerate(hooks, 1):  # numbered as loop.json has them, the gateway's included
-        why = None if gateways(hook) else hook_runner.entry_problem(hook, HOOK_POINTS, HOOKS_MAY_BLOCK)
+        why = None if gateways(hook) else hook_runner.entry_problem(hook, HOOK_POINTS, HOOKS_MAY_BLOCK, HOOKS_MAY_FIX)
         if why:
             return "hooks entry {} {}".format(position, why)
     return None
@@ -210,14 +221,12 @@ def reply_and_cost(out):
             continue
         try:
             found = json.loads(line)
-        except ValueError:
+        except (ValueError, RecursionError):
             continue
         if not isinstance(found, dict) or found.get("type") != "result":
             continue
         text = found.get("result") if isinstance(found.get("result"), str) else ""
-        cost = found.get("total_cost_usd")
-        number = isinstance(cost, (int, float)) and not isinstance(cost, bool) and math.isfinite(cost)
-        return text, (cost if number else None)
+        return text, usage_records.number(found.get("total_cost_usd"), whole=False)
     return out, None
 
 
@@ -289,7 +298,7 @@ def tail(text, size=20_000):
     return text if len(text) <= size else "...\n" + text[-size:]
 
 
-def build_prompt(number, plan, review="", tests=""):
+def build_prompt(number, plan, review="", tests="", found=""):
     """Everything goes in the prompt: an agent in a worktree can't read the loop's own folder."""
     prompt = (
         "Make the change for issue #{n} in this git worktree.\n"
@@ -297,6 +306,12 @@ def build_prompt(number, plan, review="", tests=""):
         "Don't run the test suite: the loop runs it. When the change is in place, say in "
         "two lines what you changed.\n\nPLAN:\n{plan}\n"
     ).format(n=number, plan=plan)
+    if found:
+        prompt += (
+            "\nA check that runs after the tests and the review sent this change back. Fix what it found. The review "
+            "and the test output, further down, may have passed: that doesn't make it wrong.\n\n"
+            "WHAT THE CHECK FOUND:\n{}\n"
+        ).format(tail(found))
     if review or tests:
         prompt += (
             "\nAn earlier round failed. Fix exactly what it says.\n\n"
@@ -342,6 +357,8 @@ def pr_comment(url, rounds, tested=True):
 # the budget, for one that spent it; the machine, for anything that stopped before the work could be judged.
 FIX_TICKET = "fix the ticket (usually the Done means)"
 FIX_BUDGET = "raise max_issue_cost_usd in loop.json, or split the issue so one run spends less"
+FIX_UNKNOWN = ("use an agent that reports its cost, turn on the usage extension and set \"cost\" in loop.json, or set "
+               "stop_on_unknown_cost to false")
 FIX_SIZE = "split the issue, or keep generated files out of the change, so the reviewer can read all of it"
 FIX_MACHINE = "fix what stopped it on the machine that ran it (its log is {where}/loop.log)"
 FIX_TRACKER = "restore tracker access and confirm the issue is still open"
@@ -370,19 +387,24 @@ class Loop:
         self.guard = None
         self.preamble = preamble
         self.me = None
-        self.tracker = self.code_host = None
-        self.adapter_problem = None  # why loop.json's tracker or code_host can't be used; run() refuses to start
+        self.tracker = self.code_host = self.cost = None
+        self.adapter_problem = None  # why loop.json's tracker, code_host or cost can't be used; run() refuses to start
         try:
             self.tracker = adapters.load("tracker", self.cfg.get("tracker", "github"), self.sh, self.cfg)
             self.code_host = adapters.load("code_host", self.cfg.get("code_host", "github"), self.sh, self.cfg)
+            if self.cfg.get("cost"):  # there's no built-in one: without it, only what an agent reports is counted
+                self.cost = adapters.load("cost", self.cfg["cost"], self.sh, self.cfg)
         except adapters.AdapterError as err:
             self.adapter_problem = str(err)
         self.status = self.read_status()
         self.current = None  # the issue whose agents are running, so their cost is charged to it
-        self.spent = {}  # dollars each issue's agents reported this run
-        self.costless = set()  # issues already told that an agent reported no cost
+        self.spent = {}  # dollars each issue's agents cost this run, reported or estimated
+        self.guessed = set()  # issues with an estimate in what they spent
+        self.costless = {}  # each issue with an agent whose cost can't be known this run: which one
+        self.unread = set()  # (issue, warning) pairs already logged about usage.jsonl
+        self.cut_short = ("", "")  # what an agent that timed out had printed, for its usage record alone
+        self.repo = None  # owner/repo from repo_name(), read once an agent or a hook needs it
         self.said = set()  # (issue, text) once() has logged this run
-        self.repo = None  # owner/repo, read once a hook needs it
         runner = hook_runner.Runner(
             own_hooks(self.cfg), ROOT, self.event, self.hook_output,
             warn=lambda text, number: self.log("WARN", text, number),
@@ -482,6 +504,7 @@ class Loop:
             "issue": number, "round": row.get("round"), "outcome": outcome or (row["state"] if ended else None),
             "tests": row.get("tests"), "review": row.get("review"),
             "cost_usd": added(row.get("cost_usd"), before.get("cost_usd")),
+            "cost_estimated": bool(row.get("cost_estimated") or before.get("cost_estimated")),
             "minutes": added(minutes, before.get("minutes")), "pr": row.get("pr"), "pr_closed_at": closed_at,
             "folder": None if number is None else str(self.dir / "issue-{}".format(number)),
             "checkout": str(checkout) if number is not None and checkout.exists() else None}, sort_keys=True) + "\n"
@@ -538,7 +561,7 @@ class Loop:
             out, err = finish(proc, stdin, timeout)
         except subprocess.TimeoutExpired:
             end_group(proc.pid)
-            out, err = proc.communicate()
+            out, err = self.cut_short = proc.communicate()
             said = "timed out after {}s".format(timeout)
             self.debug("{} timed out after {}s".format(name, timeout), self.current)
             if which == "test_command":  # what it printed says where it hung
@@ -593,26 +616,71 @@ class Loop:
 
         Only stdout supplies a plan or verdict, even when blank. Stderr goes to .loop/issue-N/<which>.stderr.txt
         because codex exec prints its whole session there, including the prompt. Only a nonzero exit appends
-        stderr to the reply to explain the failure. Reported cost adds to the current issue's spend. Under a
-        budget, the first agent of an issue that reports no cost gets one BUDGET line, since the budget can't
-        see what it spent.
+        stderr to the reply to explain the failure. What it used goes to usage.jsonl, and what it cost adds to the
+        current issue's spend: as it reports it, or as loop.json's "cost" estimates it. Under a budget, the first
+        agent of an issue with neither gets one BUDGET line, since the budget can't see what it spent.
         """
         cmd = with_json(split_command(self.cfg[which]))
+        began, self.cut_short = time.monotonic(), ("", "")
         code, out, err = self.sh(cmd, cwd=cwd, stdin=self.preamble + prompt, timeout=self.cfg["agent_timeout"], which=which,
                                  apart=True)
-        number = self.current
+        number, records = self.current, []
+        if code != 127:  # the command wasn't found, so no session ran
+            records = self.record_usage(cmd, out, err, code, time.monotonic() - began)
         if number is not None and err.strip():
             (self.dir / "issue-{}".format(number) / "{}.stderr.txt".format(which)).write_text(err, encoding="utf-8")
         if code != 0:
             out += err
         said, cost = reply_and_cost(out)
-        if number is not None and cost is not None:
-            self.spent[number] = self.spent.get(number, 0.0) + cost
-            self.mark(number, cost_usd=round(self.spent[number], 2))
-        elif number is not None and cost_budget(self.cfg)[0] is not None and number not in self.costless:
-            self.costless.add(number)
-            self.log("BUDGET", "{} reported no cost, so max_issue_cost_usd can't see its spend".format(which), number)
+        if cost is None and code == 124:  # it can say what it cost and then run out of time
+            cost = reply_and_cost(self.cut_short[0] or "")[1]
+        if number is not None and records:
+            self.charge(number, which, records, cost)
         return code, said
+
+    def charge(self, number, which, records, cost):
+        """Add a session's cost to the issue's spend: what the agent reported, or else what the records come to. Where
+        only some of a session's models have a price, those count and the rest is unknown."""
+        known = cost is not None
+        if not known:
+            cost, known = self.estimate(number, records)
+            if cost is not None:
+                self.guessed.add(number)
+        if cost is not None:
+            self.spent[number] = self.spent.get(number, 0.0) + cost
+            self.mark(number, cost_usd=round(self.spent[number], 2), cost_estimated=number in self.guessed)
+        if not known and cost_budget(self.cfg)[0] is not None and number not in self.costless:
+            self.costless[number] = which
+            self.log("BUDGET", "{} reported no cost{}, so max_issue_cost_usd can't see {} spend".format(
+                which, "" if not self.cost else " and it can't be estimated" if cost is None else
+                " and only part of it can be estimated", "its" if cost is None else "all its"), number)
+
+    def estimate(self, number, records):
+        """(what loop.json's "cost" says the records come to, or None when it can price none; whether it priced all)."""
+        if self.cost is None:
+            return None, False
+        try:
+            found = [self.cost.estimate(record) for record in records]
+        except Exception as err:  # an extension's code: a wrong price is never a reason to stop the work
+            self.once(number, "WARN", "{} in loop.json's cost failed: {}".format(self.cfg["cost"], type(err).__name__))
+            return None, False
+        priced = [value for value in found if usage_records.number(value, whole=False) is not None]
+        return sum(priced) if priced else None, len(priced) == len(found)
+
+    def record_usage(self, cmd, out, err, code, seconds):
+        """One line for each model the session used, in usage.jsonl. Each warning is logged once an issue. Returns them."""
+        if self.repo is None:
+            self.repo = self.repo_name()
+        number = self.current
+        row = self.row(number) or {}
+        printed = self.cut_short if code == 124 and any(self.cut_short) else (out, err)
+        records, why = usage_records.keep(self.dir, cmd, printed[0] or "", printed[1] or "", repo=self.repo, issue=number,
+                                 round=row.get("round") or None, step=AGENT_STEPS.get(row.get("step")),
+                                 seconds=round(seconds, 1), ok=code == 0)
+        if why and (number, why) not in self.unread:
+            self.unread.add((number, why))
+            self.log("WARN", why, number)
+        return records
 
     def tested(self):
         """Whether the loop runs tests: test_command set to something other than blanks."""
@@ -622,9 +690,22 @@ class Loop:
         """Why the issue's next agent must not start, or None when it may."""
         limit = cost_budget(self.cfg)[0]
         spent = self.spent.get(number, 0.0)
-        if limit is None or spent <= limit:
+        if limit is None:
             return None
-        return "spent ${:,.2f} this run, over max_issue_cost_usd ${:,.2f}".format(spent, limit)
+        if spent > limit:
+            return "spent {}${:,.2f} this run, over max_issue_cost_usd ${:,.2f}{}".format(
+                "about " if number in self.guessed else "", spent, limit,
+                self.dated() if number in self.guessed else "")
+        if number in self.costless and self.cfg.get("stop_on_unknown_cost"):
+            return "what {} cost can't be known, and stop_on_unknown_cost is on".format(self.costless[number])
+        return None
+
+    def dated(self):
+        checked = getattr(self.cost, "checked", None)
+        return " (estimated, at prices checked {})".format(checked) if isinstance(checked, str) else " (estimated)"
+
+    def fix_budget(self, number):
+        return FIX_BUDGET if self.spent.get(number, 0.0) > (cost_budget(self.cfg)[0] or 0) else FIX_UNKNOWN
 
     # -- the flywheel -----------------------------------------------------
 
@@ -635,7 +716,8 @@ class Loop:
             self.log("ERROR", str(err))
             return None
         if not dry_run:
-            self.save_status(queue=[{"number": i["number"], "title": i["title"]} for i in waiting])
+            self.save_status(queue=[{"number": i["number"], "title": i["title"]} for i in waiting],
+                             queued=datetime.now().isoformat(timespec="seconds"))
         if self.cfg.get("stop_on_block"):
             try:
                 held, failed = self.tracker.blocked(), False
@@ -710,7 +792,7 @@ class Loop:
         elif failed or pr:
             why = f"#{target}'s pull request is open; it goes on once that merges"
         else:
-            return step
+            return dict(step, epic=number)
         self.once(number, "WAIT", f"epic #{number} waits: {why}")
         return None
 
@@ -844,12 +926,16 @@ class Loop:
         self.log("DISCOVER", 'picked "{}"'.format(issue["title"]), number)
         self.current = number
         self.spent[number] = 0.0
+        self.guessed.discard(number)
+        self.costless.pop(number, None)
         last, before = self.row(number) or {}, None
         if last.get("state") in UNFINISHED:
             before = {key: added(last.get(key), (last.get("before") or {}).get(key)) for key in ("cost_usd", "minutes")}
+            before["cost_estimated"] = any(row.get("cost_estimated") for row in (last, last.get("before") or {}))
         self.mark(number, before=before, title=issue["title"], step="SHAPE", state="working", round=0,
-                  tests=None, review=None, pr=None, note="", cost_usd=None, max_rounds=self.cfg["max_rounds"],
-                  started=datetime.now().isoformat(timespec="seconds"), minutes=None)
+                  tests=None, review=None, pr=None, note="", cost_usd=None, cost_estimated=False,
+                  max_rounds=self.cfg["max_rounds"],
+                  started=datetime.now().isoformat(timespec="seconds"), minutes=None, epic=issue.get("epic"))
         if self.cfg.get("fields"):
             try:
                 found = self.tracker.fields(number)
@@ -882,13 +968,16 @@ class Loop:
 
         changed_checkout = "checkout changed; save any edits, restore this repo's worktree on " + branch + " and retry"
         problems = []
-        last_review = last_tests = ""
+        # What a post:validate hook found is given to each round until it finds something else or a round passes: it may
+        # not look again in a round whose tests failed.
+        last_review = last_tests = last_found = ""
+        sent_back = folder / "findings.txt"
         for round_no in range(1, self.cfg["max_rounds"] + 1):
             if self.halt(number, "before round {}".format(round_no)):
                 return
             self.mark(number, step="BUILD", round=round_no)
             if over := self.over_budget(number):
-                return self.block(number, over, rounds=round_no - 1, fix=FIX_BUDGET)
+                return self.block(number, over, rounds=round_no - 1, fix=self.fix_budget(number))
 
             if why := self.hooks("pre:build", number):
                 return self.block(number, why, rounds=round_no - 1, fix=FIX_MACHINE)
@@ -896,7 +985,7 @@ class Loop:
                 return self.block(number, changed_checkout, fix=FIX_MACHINE)
             self.log("BUILD", "round {} started".format(round_no), number, "debug")
             with self.during("build", number):
-                code, said = self.agent("agent", build_prompt(number, plan, last_review, last_tests), tree)
+                code, said = self.agent("agent", build_prompt(number, plan, last_review, last_tests, last_found), tree)
             if code != 0:
                 return self.block(number, "build failed (agent exit {})".format(code), fix=FIX_MACHINE)
             if not self.checkout_head(tree, branch):
@@ -936,7 +1025,7 @@ class Loop:
 
                 if self.halt(number, "before round {}'s review".format(round_no), tree):
                     return
-                why, fix = self.over_budget(number), FIX_BUDGET
+                why, fix = self.over_budget(number), self.fix_budget(number)
                 if dcode != 0:
                     self.log("ERROR", "git diff failed: " + err.strip()[-300:], number)  # here only: it can name paths
                     why, fix = "could not read the change to review", FIX_MACHINE
@@ -968,12 +1057,25 @@ class Loop:
                 self.lesson(number, round_no, problems, passed=False)
                 return self.block(number, why, rounds=round_no, fix=FIX_MACHINE)
 
-            if why := self.hooks("post:validate", number):
+            found = []
+            why = self.hooks("post:validate", number, found=found)
+            if found:
+                last_found = "\n\n".join(found)[-OUTPUT_CAP:]
+                sent_back.write_text(last_found, encoding="utf-8")
+            if why:
                 return self.block(number, why, rounds=round_no, fix=FIX_MACHINE)
-            if tcode in (0, None) and verdict == "PASS":
+            passed = tcode in (0, None) and verdict == "PASS"
+            if passed and not found:
+                sent_back.unlink(missing_ok=True)
                 return self.scale(issue, branch, round_no, problems, revision)
             last_review, last_tests = review, tout
-            problems.append("round {}: {}".format(round_no, findings(review)))
+            if found:
+                # Never what was found: a lesson can end up in a pull request, and it may be a way in.
+                self.log("VALIDATE", "round {} sent back: the post:validate hook found something to fix, see "
+                                     "{}/issue-{}/findings.txt".format(round_no, self.where(), number), number)
+                problems.append("round {}: the post:validate hook found something to fix".format(round_no))
+            if not passed:
+                problems.append("round {}: {}".format(round_no, findings(review)))
 
         self.lesson(number, self.cfg["max_rounds"], problems, passed=False)
         return self.block(number, "still failing after {} rounds, see {}/issue-{}/".format(
@@ -1223,8 +1325,9 @@ class Loop:
         why = cost_budget(self.cfg)[1]
         if why:
             return "max_issue_cost_usd {}. Fix it in loop.json, or set 0 for no budget.".format(why)
-        if not isinstance(self.cfg.get("stop_on_block", False), bool):
-            return "stop_on_block must be true or false in loop.json"
+        for key in ("stop_on_block", "stop_on_unknown_cost"):
+            if not isinstance(self.cfg.get(key, False), bool):
+                return key + " must be true or false in loop.json"
         why = hooks_problem(self.cfg)
         if why:
             return why + ". Fix it in loop.json."
@@ -1242,21 +1345,25 @@ class Loop:
         if why:
             self.log("ERROR", why)
             return 1
-        if not self.take_lock():
+        if not dry_run and not self.take_lock():  # a dry run changes nothing, so it can look beside a running loop
             print("The loop is already running here (see {}/lock).".format(self.where()), file=sys.stderr)
             return 1
         try:
             with stop_on_signals():
                 if dry_run:
                     return self.preview(only)
+                # No other loop holds the lock, so an old stop is stale. Before the hooks: one asked for while they
+                # run is for this loop.
+                (self.dir / "STOP").unlink(missing_ok=True)
                 if why := self.hooks("pre:loop"):
                     self.log("STOPPED", why + ", so the loop didn't start")
                     return 1
                 outcome = "interrupted"
                 try:
-                    (self.dir / "STOP").unlink(missing_ok=True)  # an old stop is stale with the lock held
                     # Recover before this run's hooks can write their own child-loop-* records.
                     self.recover()
+                    if why := usage_records.prune(self.dir):
+                        self.log("WARN", why)
                     self.save_status(running=True, pid=os.getpid())
                     with self.during("loop"):
                         code = self.loop_until_done(once, only)
@@ -1283,7 +1390,17 @@ class Loop:
         """Look once, leaving the tracker and any interrupted run for the next real run."""
         for hook in own_hooks(self.cfg):
             self.log("HOOK", "would run at {}: {}".format(hook["at"], hook["run"]))
-        issue = self.discover(only, dry_run=True)
+        def refuse(*_args, **_kwargs):
+            raise adapters.AdapterError("a dry run changes nothing")
+        # A tracker can change an item as it lists them: Azure Boards' blocks one that hides text.
+        kept = {name: getattr(self.tracker, name) for name in ("mark", "comment")}
+        try:
+            for name in kept:
+                setattr(self.tracker, name, refuse)
+            issue = self.discover(only, dry_run=True)
+        finally:
+            for name, was in kept.items():
+                setattr(self.tracker, name, was)
         if issue is None:
             self.log("IDLE", "nothing ready")
         else:

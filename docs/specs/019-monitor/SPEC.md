@@ -1,8 +1,8 @@
 ---
 id: SPEC-019
-status: ready
+status: in-progress
 created: 2026-12-25
-updated: 2026-12-25
+updated: 2026-12-27
 owner: Pat
 ---
 
@@ -68,14 +68,14 @@ extension is on. It uses no agent and no model tokens.
 | Planning | Working, at `SHAPE` |
 | Building | Working, at `BUILD`, with its round |
 | Checking | Working, at `VALIDATE` or `SCALE` |
-| Needs you | Its pull request is open, or it's blocked, with the loop's reason |
+| Needs you | Its pull request is open, or it's blocked, with the loop's reason. Also one the loop left part way that has neither label now and is still open, since nothing will take it |
 | Done | Its pull request was merged or closed, or the issue was closed before it finished |
 
 An issue back in the queue is Waiting, whatever its older row says. A loop works
 one issue at a time, so there's one moving card for each loop that's running.
 
-`status.json` keeps the last 20 issues. The page also asks the tracker for every
-blocked issue, and the code host whether each open pull request it shows has been
+`status.json` keeps the last 20 issues, and its queue is from when the loop last
+looked. The page also asks the tracker for every ready and every blocked issue, and the code host whether each open pull request it shows has been
 merged, once a minute at most, so a card doesn't wait for the loop to run again.
 When either can't be read, the page says so and when it last could.
 
@@ -124,7 +124,7 @@ request closes. The extension brings two hooks, turned on with one yes (SPEC-012
 that append it to the factory's `.loop/history.jsonl`, each project's included.
 **History starts the day they're turned on, so they ship with the board, before
 Trends does.**
-Lines are kept 90 days, or `SANVIO_KEEP_DAYS`.
+Lines are kept 90 days, or `SANVIO_KEEP_DAYS`, and none are dropped while `SANVIO_HOLD` is on.
 
 Sanvio Factory has the same two ideas as panes inside Claude Code, the factory floor
 and the factory dashboard. This is one page for both, for any browser and whichever
@@ -143,8 +143,8 @@ content security policy that loads nothing from anywhere else.
   power cut that number can belong to another program, which `take_lock()` now
   handles and they don't. All three should ask the core.
 - **Reading one issue by number**, with its comments, in the tracker interface
-  (SPEC-008). Today it lists only issues that already carry a label.
-- **Every blocked issue**, with its title. Today the GitHub side asks for one, since
+  (SPEC-008). Before this it listed only issues that already carry a label.
+- **Every blocked issue**, with its title. Before this the GitHub side asked for one, since
   the loop only needs to know whether there is any.
 
 ## Affected Areas
@@ -198,7 +198,7 @@ extensions repo a new `extensions/monitor/` and changes to `projects`, `voice` a
 | SEC-001 | The server shall listen on `127.0.0.1` only and refuse a request without this start's key, or whose `Host` isn't its own. |
 | SEC-002 | Titles, issue text, plans, test output and reviews are other people's or an agent's words. The page shall show them as plain text, never as HTML, and a link only from the tracker or code host, and only `https`. |
 | SEC-003 | The page shall offer the four actions above and no others. Nothing it reads can press a button. |
-| SEC-004 | The server shall open a file only under a loop's own `issue-<N>` folder, by a fixed list of names, and never through a link. |
+| SEC-004 | The server shall open a file only under a loop's own `issue-<N>` folder, by a fixed list of names, and never through a link. Outside those it reads only `status.json` and the factory's `history.jsonl`, and writes only `monitor-run.txt`, none through a link. Only `record`, which the hooks run, writes `history.jsonl`, with its lock and its part file beside it. |
 
 ## Privacy and Compliance Requirements
 
@@ -234,5 +234,5 @@ All answered by Pat, 2026-12-25:
 - [x] The first version covers this machine only.
 - [x] Q1. The page can start the loop too, after asking.
 - [x] Q2. Board and Trends are two views of one extension.
-- [x] Q3. The board and its history ship in February, `2027.02`, and Trends in March,
-  `2027.03`.
+- [x] Q3. The board and its history ship in January, `2027.01` (first planned for
+  February), and Trends in March, `2027.03`.

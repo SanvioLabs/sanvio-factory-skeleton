@@ -91,13 +91,18 @@ class Manifest(unittest.TestCase):
 
     def test_the_readme_says_what_each_known_extension_does(self):
         known = json.loads((ROOT / "extensions" / "known.json").read_text(encoding="utf-8"))
-        listed = (ROOT / "README.md").read_text(encoding="utf-8").split("extensions are listed so far.")[1].split("known.json")[0]
+        said = (ROOT / "README.md").read_text(encoding="utf-8").split("extensions are listed so far.")
+        if len(said) == 1 and not said[0].startswith("# Sanvio Factory Skeleton\n"):
+            self.skipTest("this factory wrote a README of its own")
+        listed = said[1].split("known.json")[0]
         self.assertEqual([name for name in known if "`{}`".format(name) not in listed], [])
 
     def test_known_sources_name_only_public_sanvio_repos(self):
         known = json.loads((ROOT / "extensions" / "known.json").read_text(encoding="utf-8"))
-        self.assertEqual(sorted(known), ["azure-devops", "decisions", "discovery", "evals", "findings", "pqc",
-                                         "projects", "review-replies", "voice", "workflows"])
+        self.assertEqual(sorted(known), ["agents", "aws-code-review", "aws-well-architected-review", "azure-devops",
+                                         "decisions", "discovery", "evals", "findings", "monitor", "open-factory",
+                                         "pqc", "projects", "review-replies", "security-review", "usage", "voice",
+                                         "workflows"])
         public = dict.fromkeys(known, "https://github.com/SanvioLabs/sanvio-factory-extensions")
         public["workflows"] = "https://github.com/SanvioLabs/sanvio-factory"
         for name, source in known.items():

@@ -303,6 +303,8 @@ Settings go in a `loop.json` at the root. Every key is optional:
 | `worktree_dir` | `~/.sanvio-loop/<your factory's folder name>`. Where each issue's checkout goes |
 | `max_rounds` | `5` |
 | `max_issue_cost_usd` | `0` (no budget) |
+| `cost` | none. The extension that estimates what a session cost when its agent doesn't say, such as `usage` ([*Set a budget*](#set-a-budget)) |
+| `stop_on_unknown_cost` | `false`. `true`, with a budget, blocks an issue whose agent's cost can't be known |
 | `agent_timeout`, `test_timeout` | `1800` seconds each |
 | `egress_allow` | none. Hosts the container may reach besides GitHub and the agent's API ([*In a container*](#in-a-container)) |
 | `pre_commit` | `false`. `true` makes the setup check require the pre-commit hook |
@@ -428,14 +430,20 @@ entry in `hooks` says when, and what to run:
 
 - **What it's told:** one JSON object on stdin, with the same keys at every
   point: `v` (the format's version, `1`), `at`, `time`, `repo`, `issue`, `round`, `outcome`, `tests`, `review`,
-  `cost_usd`, `minutes`, `pr`, `pr_closed_at`, `folder` and `checkout`, the
-  last two being paths. `cost_usd` and `minutes` include runs of the issue that were
+  `cost_usd`, `cost_estimated` (whether any of that is an estimate), `minutes`, `pr`, `pr_closed_at`,
+  `folder` and `checkout`, the last two being paths. `cost_usd` and `minutes` include runs of the issue that were
   stopped or cut off before this one. Never the issue's text or anything an agent wrote.
 - **When it fails:** one `WARN` line, its output in `hooks.txt` in the issue's
   folder, or in `.loop/` outside an issue, and the loop goes on. With
   `"on_fail": "block"`, on a `pre` hook or `post:validate`, the step doesn't
   happen: the issue is blocked, or, before `discover`, no issue is taken until
   it passes, or, before `loop`, the loop doesn't start.
+- **When it finds something to fix:** a `post:validate` hook with
+  `"on_fail": "fix"` can send the round back. It exits 3 and prints what's
+  wrong, the builder gets that in the next round, and the issue blocks after
+  `max_rounds`. Any other failure, or a timeout, means it couldn't look, and
+  blocks the issue right away. What it printed stays in `findings.txt` in the
+  issue's folder until a round passes, and is never posted or put in a lesson.
 - **How long it has:** `timeout` seconds, 60 unless you say, and no limit for a `during`
   hook without `every`. A `during` hook is
   ended when its step ends, and `every` starts it again that many seconds after
@@ -449,6 +457,59 @@ with your files and sign-ins. The loop reads `hooks` once, when it starts, from
 the clone it runs in, so an agent's change to them does nothing until you merge
 it and start the loop again. `run --dry-run` lists them and runs none.
 
+### Hooks from an extension
+
+An extension can offer a hook. Adding the extension leaves it off, and you turn
+it on when you want it:
+
+```bash
+./factory hooks                      # every hook that's on, whose it is, and those on offer
+./factory hooks on review-replies    # shows what would run, when, and what a failure does, then asks
+./factory hooks off review-replies
+```
+
+`on` adds the entry to `loop.json` on this machine, so do it on the one that runs
+the loop, then stop the loop and start it again. It applies to every repo the
+loop works. If an update changes a hook, the one you approved keeps running until
+you say yes to the new one. `./factory remove` turns an extension's hooks off
+right away, before its pull request is merged. Hooks you wrote yourself are
+listed and never changed.
+
+`{python}` at the start of `run` stands for the Python that runs the loop, so the
+same `loop.json` works on every machine. An entry that starts with it and runs an
+extension's script is one `./factory hooks` looks after, even if you've edited
+it: `off` and `remove` take it out, and print it as they do. To keep one of your
+own out of that, start it with `python3`.
+
+### How much an extension does alone
+
+An extension that acts by itself, such as `review-replies`, has a mode:
+
+| Mode | What it does |
+|---|---|
+| `report` | Reads, and tells you what it would work on |
+| `strict` | Waits for your yes, typed at a terminal, before each step. A second model has to pass the work too |
+| `ask` | Does the work here, then waits for your yes before anything is pushed or posted. The default |
+| `warn` | Goes on alone, and waits when one of its rules says you should look |
+| `auto` | Never waits. What it can't finish it drops, and logs why |
+
+```bash
+./factory mode                         # each extension that has modes, and the one it's in
+./factory mode review-replies          # what each does there
+./factory mode review-replies warn     # moving toward auto asks first
+```
+
+The extension's script keeps to the mode. None of the five merges. The mode is in
+`loop.json`, on this machine, and counts from the extension's next run.
+
+`auto` and `strict` never send a change to a **guarded file**, and `warn` leaves it
+for you: secrets, sign-in code, whatever builds or deploys, and the factory's own
+settings, all told by their path. Add yours in `loop.json`:
+`"guarded": ["billing/**"]`.
+
+**`strict` isolates nothing.** It adds your yes and a second review. An extension
+still runs as you.
+
 ### Metrics
 
 [`scripts/export.py`](scripts/export.py) is a hook that sends the event on: `--file`
@@ -460,6 +521,21 @@ loop looks for merges before each issue it takes, and each `poll_seconds` while
 it waits, so one made while no loop runs is recorded at the next run. To count
 issues, count the `post:issue` records. A URL must be `https`, or `http` to
 `127.0.0.1` or `localhost`. A send that fails isn't tried again.
+
+### What each session used
+
+When an agent session ends, a failed or timed-out one included, the loop adds a
+line to `.loop/usage.jsonl` for each model it used: tokens in, read from the
+cache, written to it and out, the dollars when the agent gives them, and which
+issue, round and step it was for. `null` means the agent didn't say. No prompt,
+reply, path or command goes in, and nothing sends the file anywhere.
+
+Claude Code's numbers come from its own result, and Codex's from the session file
+it keeps on your machine, opened only for the session the loop just ran. Any other
+agent leaves a line of `null`s. `./factory add usage`, then `./factory usage`, adds the
+lines up and estimates the dollars where an agent gives none. Lines are dropped after 90 days, or
+`SANVIO_KEEP_DAYS`, and none while `SANVIO_HOLD` is `on`. A project's are in
+`.loop/projects/<name>/`.
 
 ### Trackers and code hosts
 
@@ -494,19 +570,32 @@ Codex, set `"agent": "codex exec --sandbox workspace-write -"` and
 codex-cli 0.177.4: plan, build, tests, review and pull request. An agent's
 reply is what it prints on stdout; Codex prints its whole session on stderr,
 and the loop keeps that in `.loop/issue-N/<agent>.stderr.txt`. Codex reports
-no cost, so `max_issue_cost_usd` can't see what it spends.
+no cost, so a budget needs the `usage` extension to estimate it ([*Set a budget*](#set-a-budget)).
+
+### Using another tool
+
+The `agents` extension runs other coding agents, and models on your own machine, with
+their limits set. To write your own script for one, start the command with `{python}`:
+`"agent": "{python} scripts/my_agent.py"` runs this factory's own copy of the script, in
+the issue's checkout, on any machine. A copy inside the checkout never runs, since the
+agent could have changed it.
 
 ### Set a budget
 
-`max_issue_cost_usd` sets a threshold for the costs agents report on one
-issue. It cannot cap Codex spending, even when another agent reports costs.
-Each time the loop takes the issue, the total starts at zero. If reported
-costs exceed the budget, the loop blocks the next build or review in that run.
-One session can take you over budget. If that's the final review, a passing
-change can still get a pull request.
+`max_issue_cost_usd` sets a threshold for what one issue's agents cost. Each
+time the loop takes the issue, the total starts at zero. If the total goes over
+the budget, the loop blocks the next build or review in that run. One session
+can take you over budget. If that's the final review, a passing change can
+still get a pull request.
 
-The loop reads Claude's cost from its JSON output. An agent that reports
-none counts as $0, and the log says so once per issue.
+The loop reads Claude's cost from its JSON output. Codex reports none. To have
+the budget count it, `./factory add usage` and set `"cost": "usage"` in
+`loop.json`: the loop then estimates each session from its tokens, at the
+provider's standard API prices, and says the total is estimated. On a
+subscription that isn't a bill, but it still limits the work.
+
+A session with no cost and no estimate isn't counted, and the log says so once
+per issue. Set `"stop_on_unknown_cost": true` to block the issue instead.
 
 Label only issues you wrote or have read. A ticket is an instruction to an
 agent that runs without anyone watching. The `loop-control` skill checks one
@@ -674,9 +763,18 @@ and code hosts*](#trackers-and-code-hosts)). `discovery` shows a team where the 
 in a report with draft tickets. `evals` tests whether the loop's reviewer
 still catches bad work. `findings` turns a scanner's report into
 a few tickets, and scans again before a fix's pull request opens.
+`security-review` has a second reviewer look for ways to attack each change.
+`aws-code-review` has AWS's Security Agent scan each change, and
+`aws-well-architected-review` checks a system against AWS's Well-Architected questions.
+`agents` builds with other coding agents, or a model on your own machine.
+`open-factory` writes your factory out in the
+[Open Factory Spec](https://github.com/warpdotdev/open-factory-spec)'s format, or brings one in.
 `review-replies` answers review comments on the
 loop's pull requests. `pqc` finds cryptography a quantum computer would break.
+`usage` adds up what your agents used and about what it cost.
 `voice` lets you ask the factory what it's doing, out loud.
+`monitor` opens a page that shows what the loop is doing and what waits for you.
+It can start or stop the loop when you say yes.
 `decisions` checks what your agent recommends against your past choices and other
 models you pick.
 [`extensions/known.json`](extensions/known.json) lists the extensions `add`
