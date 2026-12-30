@@ -88,10 +88,15 @@ Test first in every task.
   - Note: two reviewers, security and correctness, 2026-12-30. Neither found a way to label or start without its yes.
     Left as they are: a program already on this machine can tie the page up with connections, a hard link in an issue's
     folder is read, and a clock set months ahead drops old history (`gh` fails on such a clock before anything ends)
-- [ ] T016 One sandbox issue followed on the page from label to merge, then the buttons by keyboard only, on Pat's yes to the cost
+- [x] T016 One sandbox issue followed on the page from label to merge, then the buttons by keyboard only, on Pat's yes to the cost
   - Requirements: REQ-001, REQ-009, AC-005
   - Depends on: T015
   - Verification: the issue's log beside what the page showed
+  - Note: 2026-12-30, an agent at a real browser, with the keyboard only. One round, $0.94, and each step was in the
+    right column. A change took under 2 seconds to show while the page was in view; a page in the background waits until
+    it's looked at. Nothing ran past the edge at 400 pixels, in light and dark. It found that an issue just labelled was in no
+    column until GitHub's list caught up, that a new pull request's link came up to a minute late, and that Stop lost the
+    keyboard's place. All three are fixed in the extension, with tests
 - [ ] T017 Someone who doesn't write code says what the loop is on and what waits on them, within a minute
   - Requirements: Goal 1, AC-006
   - Depends on: T015
