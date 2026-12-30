@@ -470,7 +470,8 @@ it on when you want it:
 
 `on` adds the entry to `loop.json` on this machine, so do it on the one that runs
 the loop, then stop the loop and start it again. It applies to every repo the
-loop works. If an update changes a hook, the one you approved keeps running until
+loop works, except a project with `hooks` of its own under `projects` in
+`loop.json`: those replace the factory's, and `on` names it. If an update changes a hook, the one you approved keeps running until
 you say yes to the new one. `./factory remove` turns an extension's hooks off
 right away, before its pull request is merged. Hooks you wrote yourself are
 listed and never changed.
