@@ -306,8 +306,10 @@ class Guides(unittest.TestCase):
         named = re.compile(r"(?:python3?|py -3) scripts[/\\]({})|`scripts/({}) [a-z]".format(
             *["|".join(re.escape(s) for s in sorted(scripts))] * 2))
         tracked = subprocess.run(["git", "ls-files"], cwd=str(ROOT), capture_output=True, text=True).stdout.split("\n")
+        on = json.loads((ROOT / "factory.json").read_text(encoding="utf-8"))["extensions"].values()
+        theirs = {path for entry in on for path in entry["files"]}  # an extension's guide may name the script an older factory has
         for name in tracked:
-            if not name.endswith((".md", ".py")) or name.startswith(("docs/specs/", "tests/")) or name in (
+            if name in theirs or not name.endswith((".md", ".py")) or name.startswith(("docs/specs/", "tests/")) or name in (
                     "CHANGELOG.md", "scripts/loop.py"):  # its own usage line, which names it
                 continue
             excused = [p for where, found in MACHINE.items() if name.startswith(where) for p in found]
