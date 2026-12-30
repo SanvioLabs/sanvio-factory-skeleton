@@ -11,6 +11,28 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-29 · A pull request you added commits to is tidied up too
+
+Once a pull request is merged or closed, the loop removes its checkout. When someone
+had added a commit to it from another machine, the loop couldn't tell whether its own
+branch held anything more, so the checkout stayed for good, with a `KEPT` line at every
+start. Now it fetches that last commit first. If it can't, it still keeps the checkout,
+and the line says why in plainer words.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** nothing. Checkouts left behind this way go the next time the loop starts.
+
+## 2026-12-29 · A sign-in the loop can't read is logged once
+
+On a machine signed in as a GitHub App there's no user to read, so the loop wrote the
+same `ERROR` line at every poll, one a minute. It still asks each time, and now says so
+once a run.
+
+Files: `scripts/loop.py`, `tests/test_loop.py`.
+
+**Do:** nothing.
+
 ## 2026-12-29 · `./factory hooks` names a project its hooks don't reach
 
 A project with `hooks` of its own in `loop.json` runs those instead of the factory's.
