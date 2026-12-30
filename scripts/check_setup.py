@@ -29,7 +29,9 @@ import adapters.repo  # noqa: E402 (their interfaces)
 
 
 def git(root, *args):
-    result = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, encoding="utf-8", errors="replace")
+    """git's output, or "" when it failed. Given no stdin, as nothing here is: a tracker's token can be waiting there."""
+    result = subprocess.run(["git", "-C", str(root), *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
+                            stdin=subprocess.DEVNULL)
     return result.stdout.strip() if result.returncode == 0 else ""
 
 
@@ -311,7 +313,7 @@ def gh_api(cmd, cwd=None):
     """(exit code, stdout) for a gh command. gh writes an API error's JSON to stdout, so the code decides."""
     try:
         done = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30,
-                              cwd=cwd)
+                              cwd=cwd, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
         return 1, ""
     return done.returncode, done.stdout

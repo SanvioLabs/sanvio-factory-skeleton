@@ -61,6 +61,10 @@ it gets read before it's labelled.
 4. Start it in the background, so the conversation stays free. Then say how to
    watch it: `tail -f .loop/loop.log`.
 
+On Jira the person runs all three commands in their own terminal, since each
+needs an API token piped in: give them the lines from `docs/jira.md`, *Signing
+in*. Never ask for the token or fetch it yourself.
+
 ## Say what it did
 
 1. Read the issue's state and note in `.loop/status.json`. In

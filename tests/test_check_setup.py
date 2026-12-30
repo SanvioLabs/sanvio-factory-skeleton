@@ -534,5 +534,18 @@ class CodeHost(CodeHost):
         self.assertIn("couldn't read locked's protection: HTTP 401: sign in with az login", line)
 
 
+class Stdin(unittest.TestCase):
+    def test_nothing_it_starts_is_given_what_was_piped_to_it(self):
+        """A tracker's API token can be on stdin until the tracker takes it."""
+        done = subprocess.CompletedProcess([], 0, "", "")
+        with mock.patch.object(check_setup.subprocess, "run", return_value=done) as run:
+            check_setup.git(".", "remote")
+            check_setup.gh_api(["gh", "api", "user"])
+            check_setup.check_origin(".", "main")
+        self.assertGreaterEqual(run.call_count, 3)
+        for call in run.call_args_list:
+            self.assertEqual(call.kwargs.get("stdin"), subprocess.DEVNULL, call.args)
+
+
 if __name__ == "__main__":
     unittest.main()
