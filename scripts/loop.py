@@ -286,7 +286,8 @@ def shape_prompt(issue):
         "You are planning, not building. Do not edit any file.\n"
         "Read the ticket below and the rules in AGENTS.md. Write the smallest version of "
         "this change that would count as done, as plain markdown under 40 lines: what "
-        "changes, in which files, what check proves it, and what you are leaving out.\n\n"
+        "changes, in which files, what check proves it, and what you are leaving out. "
+        "If this checkout holds commits from an earlier try, still plan the whole change.\n\n"
         "TICKET #{number}: {title}\n{body}\n".format(
             number=issue["number"], title=issue["title"], body=issue.get("body") or "")
     )
@@ -847,19 +848,23 @@ class Loop:
     def worktree(self, number):
         path = self.worktrees() / "issue-{}".format(number)
         branch = "loop/issue-{}".format(number)
+        base = "origin/" + self.cfg["base"]
+        self.git("fetch", "-q", "origin", self.cfg["base"])
         if path.exists():
             if not self.checkout_head(path, branch):
                 raise RuntimeError("wrong checkout; save any edits and restore this repo's worktree on " + branch)
+            self.git("merge", "-q", "--ff-only", base, cwd=path)
             return path, branch
         self.forget(path)
-        self.git("fetch", "-q", "origin", self.cfg["base"])
         path.parent.mkdir(parents=True, exist_ok=True)
         known = self.git("rev-parse", "--verify", "-q", branch)[0] == 0
         args = ["worktree", "add", "-q", str(path), branch] if known else \
-            ["worktree", "add", "-q", "-b", branch, str(path), "origin/" + self.cfg["base"]]
+            ["worktree", "add", "-q", "-b", branch, str(path), base]
         code, out = self.git(*args)
         if code != 0:
             raise RuntimeError("could not make the worktree: " + out.strip()[:200])
+        # A branch with no commits of its own starts from the newest base. Git refuses for any other, which stays as it is.
+        self.git("merge", "-q", "--ff-only", base, cwd=path)
         return path, branch
 
     def forget(self, path):
@@ -953,19 +958,23 @@ class Loop:
             return
         if why := self.branch_problem(number):
             return self.block(number, why, fix=FIX_MACHINE)
+        try:
+            tree, branch = self.worktree(number)
+        except RuntimeError as err:
+            return self.block(number, str(err), fix=FIX_MACHINE)
+        # In the checkout, not here: this clone can be behind the base, and a project's sits inside the factory, whose
+        # rules tell an agent started below its root to stop.
+        unsaved = self.git("status", "--porcelain", cwd=tree)[1].strip()  # what a build that was cut short left
         self.log("SHAPE", "started", number, "debug")
         with self.during("shape", number):
-            code, plan = self.agent("reader_agent", shape_prompt(issue), self.root)
+            code, plan = self.agent("reader_agent", shape_prompt(issue), tree)
+        if not unsaved:
+            self.discard_edits(tree, number, "SHAPE", "the planner")
         if code != 0 or not plan.strip():
             return self.block(number, "shape failed (agent exit {})".format(code), fix=FIX_MACHINE)
         (folder / "plan.md").write_text(plan, encoding="utf-8")
         self.log("SHAPE", "done plan.md", number)
         self.hooks("post:shape", number)
-
-        try:
-            tree, branch = self.worktree(number)
-        except RuntimeError as err:
-            return self.block(number, str(err), fix=FIX_MACHINE)
 
         changed_checkout = "checkout changed; save any edits, restore this repo's worktree on " + branch + " and retry"
         problems = []
@@ -973,6 +982,7 @@ class Loop:
         # not look again in a round whose tests failed.
         last_review = last_tests = last_found = ""
         sent_back = folder / "findings.txt"
+        nothing = False  # whether the last round ended with no change on the branch at all
         for round_no in range(1, self.cfg["max_rounds"] + 1):
             if self.halt(number, "before round {}".format(round_no)):
                 return
@@ -1000,6 +1010,13 @@ class Loop:
                                       fix=FIX_MACHINE)
             self.log("BUILD", "round {} done {} file{}".format(
                 round_no, len(changed), "" if len(changed) == 1 else "s"), number)
+            (folder / "build.md").write_text(said[-OUTPUT_CAP:], encoding="utf-8")
+            before, nothing = nothing, self.git("diff", "--quiet", "origin/{}...HEAD".format(self.cfg["base"]), cwd=tree)[0] == 0
+            if before and nothing:
+                problems.append("round {}: the builder changed nothing again".format(round_no))
+                self.lesson(number, round_no, problems, passed=False)
+                return self.block(number, "the builder changed nothing, two rounds in a row. What it said is in "
+                                  "{}/issue-{}/build.md".format(self.where(), number), rounds=round_no)
             self.hooks("post:build", number)
             if self.halt(number, "before round {}'s tests".format(round_no), tree):
                 return
