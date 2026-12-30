@@ -11,6 +11,17 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-29 · `./factory hooks` names a project its hooks don't reach
+
+A project with `hooks` of its own in `loop.json` runs those instead of the factory's.
+`./factory hooks on` said it applied to every project all the same. Now it names the
+ones left out and says what to do, and `./factory hooks` lists them.
+
+Files: `scripts/extension_hooks.py`, `README.md`, `tests/test_extension_hooks.py`.
+
+**Do:** nothing. If a project has `hooks` of its own, copy in any of the factory's it
+should run too.
+
 ## 2026-12-29 · evals can be added again, and extensions don't fail your factory's tests
 
 `./factory add evals` was refused in a factory made from `staging` since December 28,

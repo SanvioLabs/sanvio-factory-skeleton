@@ -123,6 +123,21 @@ class Turning(Case):
             self.assertIn(words, self.text())
         self.assertNotIn("{python}", self.text())
 
+    def test_a_project_with_hooks_of_its_own_is_named_since_they_replace_the_factorys(self):
+        self.settings({"projects": {"app": {"hooks": [MINE]}, "quiet": {"hooks": []}, "site": {"base": "dev"}}})
+        self.on("answer")
+        self.assertIn("Not app, quiet: ", self.text())
+        self.assertNotIn("site", self.text())
+        self.said.clear()
+        eh.show(self.root, out=self.said.append)
+        self.assertIn("Not for app, quiet: ", self.text())
+        for projects in ({"site": {}}, {}, [], {"app": "x"}):
+            with self.subTest(projects):
+                self.settings({"projects": projects})
+                self.on("answer")
+                eh.show(self.root, out=self.said.append)
+                self.assertNotIn("Not ", self.text())
+
     def test_nothing_changes_without_a_yes(self):
         self.settings({"base": "main"})
         for tty, typed in ((False, "y\n"), (True, "\n"), (True, "no\n"), (True, "")):

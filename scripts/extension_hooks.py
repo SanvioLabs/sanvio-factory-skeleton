@@ -232,6 +232,13 @@ def restart(root, out):
         out("The loop is running with the hooks it started with. Stop it and start it again: ./factory stop")
 
 
+def apart(settings):
+    """The projects with "hooks" of their own in loop.json. Those replace the factory's, so its hooks never run there."""
+    projects = settings.get("projects")
+    return [name for name, own in sorted(projects.items()) if isinstance(own, dict) and "hooks" in own] \
+        if isinstance(projects, dict) else []
+
+
 def turn_on(root, name, hook=None, yes=False, out=print):
     extension, settings = extension_on(root, name), read_settings(root)
     offered = extension.get("hooks", {})
@@ -257,6 +264,9 @@ def turn_on(root, name, hook=None, yes=False, out=print):
         mode = modes.current(settings, name, root)[0]
         out("It runs in the mode {} is in, {}: {}".format(name, mode, extension["modes"][mode]))
     out("It applies to every repo this factory's loop works, those in projects/ included.")
+    if apart(settings):
+        out('Not {}: the "hooks" of its own under "projects" in loop.json replace these. To have them there too, copy '
+            "what this adds into that list.".format(", ".join(apart(settings))))
     if not yes and not said_yes("Turn {} on?".format("it" if len(todo) == 1 else "them")):
         out("Nothing was changed." + ("" if sys.stdin and sys.stdin.isatty() else
                                       " Once a person has said yes to that, add --yes"))
@@ -337,6 +347,8 @@ def show(root, out=print):
         out("  {:<16} {}  ({})".format(
             hook.get("at", ""), hook.get("run", ""),
             whose.get(position, "the gateway's, for {}".format(hook.get("for")) if loop.gateways(hook) else "yours")))
+    if entries and apart(settings):
+        out('Not for {}: the "hooks" of its own under "projects" in loop.json replace these.'.format(", ".join(apart(settings))))
     if off:
         out("On offer, and off:")
         for name, n, what in off:
