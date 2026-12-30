@@ -27,8 +27,9 @@ instead of using every round. What the builder last said is kept in
 
 Files: `scripts/loop.py`, `README.md`, `skills/loop-control/SKILL.md`.
 
-**Do:** if the planner needs a file Git doesn't track, name what matters from it in
-`AGENTS.md`: the planner no longer sees your clone's untracked files.
+**Do:** the planner now sees only what's in the repo it plans for: no files Git
+doesn't track, and for a project in `projects/`, not the factory's own `AGENTS.md`. Put
+what its plans need in that repo's `AGENTS.md`.
 
 ## 2026-12-30 · A page can tell where your pull requests live
 
