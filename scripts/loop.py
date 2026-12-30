@@ -1148,6 +1148,14 @@ class Loop:
             self.lesson(number, rounds, problems, passed=True)
         self.hooks("post:scale", number)
 
+    def holds(self, head, tip):
+        """git's answer to whether head has tip in its history: 0 for yes, 1 for no, anything else when it can't say.
+        A commit someone added to the pull request elsewhere was never in this clone, so it's fetched, once a run."""
+        if head not in self.said and self.git("cat-file", "-e", head + "^{commit}")[0]:
+            self.said.add(head)
+            self.git("fetch", "-q", "--no-tags", "--", "origin", head)
+        return self.git("merge-base", "--is-ancestor", tip, head)[0]
+
     def tidy(self):
         """Remove the checkout and local branch of each issue whose pull request was merged or closed, so
         checkouts don't pile up in worktree_dir. One is kept, with a KEPT line once a run, while it holds
@@ -1176,10 +1184,10 @@ class Loop:
                 self.once(number, "KEPT", "could not verify " + branch)
                 continue
             if tip:
-                code = self.git("merge-base", "--is-ancestor", tip, head)[0] if head else 128
+                code = self.holds(head, tip) if head else 128
                 if code:
                     self.once(number, "KEPT", branch + " has commits its pull request doesn't" if code == 1 else
-                              "could not check the ancestry of " + branch)
+                              "couldn't get its pull request's last commit, so {} may hold work it doesn't".format(branch))
                     continue
             if path.exists():
                 if not self.checkout_head(path, branch):

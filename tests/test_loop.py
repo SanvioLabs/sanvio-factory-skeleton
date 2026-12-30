@@ -2089,6 +2089,34 @@ if event["round"] == 1:
         self.assertEqual(git(self.work, "rev-parse", "loop/issue-12").stdout.strip(), newer)
         self.assertIn("KEPT loop/issue-12 has commits its pull request doesn't", self.lines()[-1])
 
+    def test_a_pull_request_someone_added_to_elsewhere_is_still_tidied(self):
+        """Its last commit was never in this clone, so whether the branch holds more can't be told until it's fetched."""
+        runner, tree, tip = self.opened()
+        other = Path(self.tmp.name) / "other"
+        origin = git(self.work, "remote", "get-url", "origin").stdout.strip()
+        git(self.work, "clone", "-q", "--branch", "loop/issue-12", origin, str(other))
+        (other / "fix.txt").write_text("a person's fix")
+        git(other, "add", "-A")
+        git(other, "commit", "-qm", "a person's fix")
+        git(other, "push", "-q", "origin", "loop/issue-12")
+        head = git(other, "rev-parse", "HEAD").stdout.strip()
+        with self.assertRaises(subprocess.CalledProcessError):
+            git(self.work, "cat-file", "-e", head)
+        (self.state / "pr-state").write_text("MERGED " + head)
+        self.check_tidy(runner, "CLEANUP")
+        self.assertFalse(tree.exists())
+        self.assertEqual(self.branches(), "")
+
+    def test_a_pull_request_whose_last_commit_cant_be_had_is_asked_for_once(self):
+        runner, tree, _ = self.opened()
+        (self.state / "pr-state").write_text("MERGED " + "f" * 40)
+        with mock.patch.object(runner, "git", wraps=runner.git) as ran:
+            self.check_tidy(runner, "KEPT")
+            self.check_tidy(runner)
+        self.assertEqual(len([c for c in ran.call_args_list if c[0][0] == "fetch"]), 1)
+        self.assertIn("KEPT couldn't get its pull request's last commit, so loop/issue-12 may hold work it doesn't", self.lines()[-1])
+        self.assertTrue(tree.exists())
+
     def test_a_missing_checkout_is_no_reason_to_guess_ancestry(self):
         runner, tree, tip = self.opened()
         git(self.work, "worktree", "remove", str(tree))
