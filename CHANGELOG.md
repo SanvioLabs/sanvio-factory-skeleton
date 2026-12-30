@@ -11,6 +11,17 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-29 · evals can be added again, and extensions don't fail your factory's tests
+
+`./factory add evals` was refused in a factory made from `staging` since December 28,
+because the skeleton had its own copy of that extension's examples. The copy is gone.
+And with `azure-devops` on, one of the skeleton's tests failed on a line in that
+extension's guide. That test now leaves an extension's own files alone.
+
+Files: `examples/evals/`, `tests/test_cli.py`, `tests/test_extensions.py`.
+
+**Do:** nothing.
+
 ## 2026-12-29 · One more extension by name: monitor
 
 `./factory add monitor` brings a page on your own machine. It shows each issue the
