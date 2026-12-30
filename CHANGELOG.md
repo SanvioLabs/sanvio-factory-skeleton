@@ -11,6 +11,18 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-30 · A page can tell where your pull requests live
+
+For the `monitor` extension. A code host adapter can now give the address of the
+repo's own page, with `home()`, so a page links a pull request only on that host. GitHub's
+does. An adapter you wrote works as before without it, and `monitor` then shows no
+pull request links. Asking whether a loop is running no longer waits forever when a
+pipe stands where the loop's lock should be.
+
+Files: `scripts/adapters/repo/`, `scripts/processes.py`, `docs/specs/019-monitor/`.
+
+**Do:** nothing. If you wrote a code host adapter, give it `home()`.
+
 ## 2026-12-29 · A pull request you added commits to is tidied up too
 
 Once a pull request is merged or closed, the loop removes its checkout. When someone

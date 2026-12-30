@@ -699,6 +699,22 @@ class TestWithoutGit(LoopCase):
         self.assertIs(loop.running(folder), None)
         self.assertFalse(guard.exists())
 
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "no pipes on disk here")
+    def test_running_cant_tell_from_a_pipe_and_doesnt_wait_on_it(self):
+        """An agent in a container shares .loop with this machine, and opening a pipe waits for whoever writes to it."""
+        folder = self.work / ".loop"
+        for name in ("lock.guard", "lock"):
+            with self.subTest(name):
+                self.assertEqual(self.try_lock_in_child(), "True")
+                (folder / name).unlink()
+                os.mkfifo(folder / name)
+                said = []
+                look = threading.Thread(target=lambda: said.append(loop.running(folder)), daemon=True)
+                look.start()
+                look.join(10)
+                self.assertEqual(said, [None])
+                (folder / name).unlink()
+
     def test_running_cant_tell_where_the_lock_cant_be_asked_for(self):
         self.assertEqual(self.try_lock_in_child(), "True")
         for why in (OSError(errno.ENOLCK, "no locks here"), ImportError("fcntl")):

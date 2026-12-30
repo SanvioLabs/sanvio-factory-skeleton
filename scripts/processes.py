@@ -11,6 +11,7 @@ import errno
 import os
 import platform
 import signal
+import stat
 import subprocess
 import time
 from contextlib import contextmanager
@@ -92,6 +93,8 @@ def running(folder):
     if not (folder / "lock").exists():
         return False
     try:
+        if not all(stat.S_ISREG(os.lstat(folder / name).st_mode) for name in ("lock", "lock.guard")):
+            return None  # not the loop's, and a pipe would hold whoever opens it
         with (folder / "lock.guard").open("rb") as guard:
             for _ in range(5):  # someone else's look holds it too, for an instant
                 if try_lock(guard):

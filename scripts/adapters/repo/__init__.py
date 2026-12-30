@@ -93,6 +93,11 @@ class CodeHost(Adapter):
         """(open, merged or closed; the head commit; when it closed, or None)."""
         raise NotImplementedError
 
+    def home(self):
+        """The repo's own page, as a link, for a page that shows a pull request only where it's on the same host. The
+        loop never asks. None where the adapter can't say, as one from before 2027.01 can't."""
+        return None
+
     def protection(self, base):
         """(whether base needs a pull request, how many checks it needs to pass), or (False, 0) when it isn't
         protected. AdapterError when it can't be read, which isn't the same as unprotected."""

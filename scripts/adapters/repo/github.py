@@ -172,6 +172,9 @@ class CodeHost(GitHubSide, repo.CodeHost):
             raise AdapterError(action, self.NAME, "gh's answer wasn't a state and a commit")
         return words[0].lower(), words[1], words[2] if len(words) == 3 else None
 
+    def home(self):
+        return self.gh("read the repo's address", "repo", "view", "--json", "url", "-q", ".url").strip()
+
     def protection(self, base):
         """(needs a pull request, how many checks it needs). A branch with no protection is (False, 0); one
         whose protection can't be read is an AdapterError, since that isn't the same as unprotected."""
