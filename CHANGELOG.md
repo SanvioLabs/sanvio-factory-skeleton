@@ -11,6 +11,25 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-30 · The loop plans from the newest code, and stops when nothing gets built
+
+The loop's planner now works in the issue's own checkout, made from the newest
+`base`, as the builder and the reviewer do. It used to read your clone, which could
+be many merges behind. For a project in `projects/`, it also read the factory's rule
+for a session started in the wrong folder, so its plans told the builder to restart.
+An issue's old checkout with no commits of its own now moves to the newest `base` too.
+
+Two rounds in a row that leave the branch with no change end the issue as blocked,
+instead of using every round. What the builder last said is kept in
+`.loop/issue-N/build.md`, on your machine only.
+
+**In short:** plans match the code you have now, and an issue that isn't getting built stops sooner.
+
+Files: `scripts/loop.py`, `README.md`, `skills/loop-control/SKILL.md`.
+
+**Do:** if the planner needs a file Git doesn't track, name what matters from it in
+`AGENTS.md`: the planner no longer sees your clone's untracked files.
+
 ## 2026-12-30 · A page can tell where your pull requests live
 
 For the `monitor` extension. A code host adapter can now give the address of the

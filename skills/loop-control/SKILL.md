@@ -64,7 +64,8 @@ it gets read before it's labelled.
 
 1. Read the issue's state and note in `.loop/status.json`. In
    `.loop/issue-<N>/`, check the plan, the end of `test-output.txt` and
-   `review.md` for the steps that finished. If the reviewer failed, there
+   `review.md` for the steps that finished. `build.md` is what the builder
+   last said. If the reviewer failed, there
    is no verdict. Its output is in `review-error.txt` on that machine.
    Keep this file private as it may contain the session transcript.
 2. Report, in this order:

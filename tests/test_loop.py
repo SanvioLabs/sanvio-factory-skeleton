@@ -1794,6 +1794,106 @@ if event["round"] == 1:
         self.assertIn("session transcript", (folder / "reader_agent.stderr.txt").read_text())
         self.assertIn("session transcript", (folder / "agent.stderr.txt").read_text())
 
+    def base_moves(self, name):
+        """Someone else merges a file. This clone doesn't have it yet."""
+        other = self.work.parent / "other"
+        if not other.exists():
+            git(self.work.parent, "clone", "-q", str(self.work.parent / "origin.git"), str(other))
+            git(other, "config", "user.name", "other")
+            git(other, "config", "user.email", "other@example.invalid")
+        (other / name).write_text("x")
+        git(other, "add", "-A")
+        git(other, "commit", "-qm", name)
+        git(other, "push", "-q", "origin", "HEAD:main")
+
+    def agents(self, plan=lambda tree: None, build=lambda tree: None, verdict="PASS"):
+        """Stand in for the agents. Returns the folders the planner and the builder were given."""
+        given = {"plan": [], "build": []}
+
+        def agent(runner, which, prompt, cwd):
+            step = "plan" if "You are planning" in prompt else "review" if "You are the reviewer" in prompt else "build"
+            if step == "review":
+                return 0, "Read it.\nVERDICT: " + verdict
+            given[step].append(Path(cwd))
+            (plan if step == "plan" else build)(Path(cwd))
+            return 0, "Plan: add feature.txt." if step == "plan" else "The plan says to restart, so I stopped."
+        patch = mock.patch.object(loop.Loop, "agent", agent)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return given
+
+    def test_the_plan_is_made_in_the_checkout_from_the_newest_base(self):
+        """This clone can be behind, and a project's is inside the factory, whose rules stop an agent started there."""
+        self.base_moves("merged.txt")
+        seen = []
+        given = self.agents(plan=lambda tree: seen.append((tree / "merged.txt").exists()),
+                            build=lambda tree: (tree / "feature.txt").write_text("done"))
+        self.go()
+        self.assertEqual(self.status()["issues"][0]["state"], "pr")
+        self.assertFalse((self.work / "merged.txt").exists())
+        self.assertEqual((seen, given["plan"]), ([True], given["build"]))
+        self.assertNotIn(self.work, given["plan"])
+
+    def test_an_old_checkout_moves_to_the_newest_base_only_with_no_commits_of_its_own(self):
+        runner = loop.Loop(self.work, self.cfg)
+        tree, _ = runner.worktree(12)
+        self.base_moves("one.txt")
+        self.assertEqual(runner.worktree(12)[0], tree)
+        self.assertTrue((tree / "one.txt").exists())
+        git(self.work, "worktree", "remove", "--force", str(tree))  # its branch is still here
+        self.base_moves("two.txt")
+        runner.worktree(12)
+        self.assertTrue((tree / "two.txt").exists())
+        git(tree, "commit", "-q", "--allow-empty", "-m", "a round's work")
+        tip = git(tree, "rev-parse", "HEAD").stdout
+        self.base_moves("three.txt")
+        runner.worktree(12)
+        self.assertEqual(git(tree, "rev-parse", "HEAD").stdout, tip)
+
+    def test_what_the_planner_writes_goes_and_what_a_cut_short_build_left_stays(self):
+        self.agents(plan=lambda tree: (tree / "sneaky.txt").write_text("x"),
+                    build=lambda tree: (tree / "feature.txt").write_text("done"))
+        tree, _ = loop.Loop(self.work, self.cfg).worktree(12)
+        self.go()
+        self.assertEqual(git(tree, "diff", "--name-only", "origin/main...HEAD").stdout.split(), ["feature.txt"])
+        (self.state / "issues.json").write_text(json.dumps([issue(13)]))
+        tree, _ = loop.Loop(self.work, self.cfg).worktree(13)
+        (tree / "half.txt").write_text("half")
+        self.go()
+        self.assertIn("half.txt", git(tree, "diff", "--name-only", "origin/main...HEAD").stdout.split())
+
+    def test_two_rounds_in_a_row_with_nothing_changed_end_the_issue(self):
+        self.cfg["max_rounds"] = 5
+        given = self.agents(verdict="FIX")
+        self.go()
+        row = self.status()["issues"][0]
+        self.assertEqual((row["state"], row["round"], len(given["build"])), ("blocked", 2, 2))
+        self.assertIn("changed nothing, two rounds in a row", row["note"])
+        self.assertIn(".loop/issue-12/build.md", row["note"])
+        said = (self.work / ".loop" / "issue-12" / "build.md").read_text(encoding="utf-8")
+        self.assertEqual(said, "The plan says to restart, so I stopped.")
+        self.assertNotIn("so I stopped", "".join(self.comments()))  # on this machine only
+
+    def test_one_round_with_nothing_changed_goes_on(self):
+        rounds = []
+
+        def build(tree):
+            rounds.append(tree)
+            if len(rounds) == 2:
+                (tree / "feature.txt").write_text("done")
+        self.cfg["max_rounds"] = 4
+        self.agents(build=build)
+        self.go()  # round 1's tests fail, with nothing built
+        self.assertEqual((self.status()["issues"][0]["state"], len(rounds)), ("pr", 2))
+
+    def test_rounds_that_add_nothing_to_a_change_already_there_all_run(self):
+        """The change can be right and the review wrong, so another look at it is worth having."""
+        self.cfg["max_rounds"] = 4
+        given = self.agents(build=lambda tree: (tree / "feature.txt").write_text("done"), verdict="FIX")
+        self.go()
+        self.assertEqual(len(given["build"]), 4)
+        self.assertIn("still failing after 4 rounds", self.status()["issues"][0]["note"])
+
     def test_a_transcript_without_a_plan_blocks_before_build(self):
         (self.state / "blank-plan").touch()
         (self.state / "record-prompts").touch()
