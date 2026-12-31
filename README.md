@@ -777,6 +777,7 @@ a few tickets, and scans again before a fix's pull request opens.
 [Open Factory Spec](https://github.com/warpdotdev/open-factory-spec)'s format, or brings one in.
 `review-replies` answers review comments on the
 loop's pull requests. `pqc` finds cryptography a quantum computer would break.
+`tickets` has your agent split a spec into tickets the loop can work in order.
 `usage` adds up what your agents used and about what it cost.
 `voice` lets you ask the factory what it's doing, out loud.
 `monitor` opens a page that shows what the loop is doing and what waits for you.

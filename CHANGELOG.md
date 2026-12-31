@@ -11,6 +11,18 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-30 · A spec becomes tickets
+
+`./factory add tickets` finds the new `tickets` extension by name. With it on, ask your
+agent to "create tickets for this spec". It drafts one ticket, or one per phase under a
+parent the loop works in order, and creates none until you say yes.
+
+**In short:** your agent can split a spec into tickets the loop can work.
+
+Files: `extensions/known.json`, `README.md`, `tests/test_extensions.py`.
+
+**Do:** nothing, unless you want it. Then run `./factory add tickets`.
+
 ## 2026-12-30 · The loop plans from the newest code, and stops when nothing gets built
 
 The loop's planner now works in the issue's own checkout, made from the newest
