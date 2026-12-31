@@ -6,10 +6,14 @@ checked by a person when its source changes.
 """
 import json
 import re
+import sys
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tests"))
+from own_repo import ours  # noqa: E402 (beside this file, however it was started)
+
 CATALOG = ROOT / "CATALOG.md"
 TOTALS = re.compile(r"\*\*(\d+) extensions available\. (\d+) skills in the core, (\d+) more across the "
                     r"extensions, (\d+) in all\.\*\*")
@@ -29,18 +33,9 @@ def table_rows(block):
     return [[cell.strip() for cell in row.strip().strip("|").split("|")] for row in rows[2:]]
 
 
-def placed_by_extensions():
-    """Skill folders an extension put in this factory, from factory.json: they're the extension's, not core."""
-    path = ROOT / "factory.json"
-    text = path.read_text(encoding="utf-8") if path.exists() else "{}"
-    return set(re.findall(r"skills/([A-Za-z0-9._-]+)/", text))
-
-
+@unittest.skipUnless(ours(), "only the skeleton's own repo is held to this")
 class Catalog(unittest.TestCase):
     def setUp(self):
-        readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        if not readme.startswith("# Sanvio Factory Skeleton\n") or not CATALOG.exists():
-            self.skipTest("this factory wrote a README of its own, or keeps no catalog")
         self.text = CATALOG.read_text(encoding="utf-8")
         self.known = json.loads((ROOT / "extensions" / "known.json").read_text(encoding="utf-8"))
         self.extensions = table_rows(section(self.text, "Extensions"))
@@ -69,7 +64,7 @@ class Catalog(unittest.TestCase):
                 self.assertEqual(row[5], "`./factory add {}`".format(name))
 
     def test_every_core_skill_has_a_row(self):
-        folders = {path.parent.name for path in (ROOT / "skills").glob("*/SKILL.md")} - placed_by_extensions()
+        folders = {path.parent.name for path in (ROOT / "skills").glob("*/SKILL.md")}
         missing = sorted(folders - set(self.names(self.core)))
         self.assertEqual(missing, [], "a skill in skills/ has no row under Core in CATALOG.md: add one and "
                          "change the totals")

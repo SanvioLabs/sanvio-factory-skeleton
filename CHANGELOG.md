@@ -11,6 +11,17 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-31 · One page lists everything you can switch on
+
+[`CATALOG.md`](CATALOG.md) lists the three core skills and all 18 extensions `add` knows by name: what each
+turns on, the skills it adds, its source and the command that turns it on, with the totals at the top.
+
+**In short:** you can see the whole factory, and how much of it there is, on one page.
+
+Files: `CATALOG.md`, `tests/test_catalog.py`, `tests/own_repo.py`, `README.md`, `skills/README.md`.
+
+**Do:** nothing. If you keep the page and add a skill of your own, you can give it a row under *Core*.
+
 ## 2026-12-31 · The loop waits for an issue's blockers
 
 Mark an issue as blocked by another on GitHub, and the loop leaves it until every blocker
@@ -94,19 +105,6 @@ Files: `scripts/loop.py`, `README.md`, `skills/loop-control/SKILL.md`.
 **Do:** the planner now sees only what's in the repo it plans for: no files Git
 doesn't track, and for a project in `projects/`, not the factory's own `AGENTS.md`. Put
 what its plans need in that repo's `AGENTS.md`.
-## 2026-12-30 · One page lists everything you can switch on
-
-[`CATALOG.md`](CATALOG.md) lists the three core skills and all 16 extensions `add` knows by name: what each
-turns on, the skills it adds, its source and the command that turns it on, with the totals at the top.
-A test keeps it in step with `extensions/known.json` and `skills/`.
-
-**In short:** you can see the whole factory, and how much of it there is, on one page.
-
-Files: `CATALOG.md`, `tests/test_catalog.py`, `README.md`, `skills/README.md`.
-
-**Do:** if you add a skill of your own and kept this README, add a row under *Core* in `CATALOG.md` and change
-the totals, or delete `CATALOG.md` to stop the check.
-
 ## 2026-12-30 · A page can tell where your pull requests live
 
 For the `monitor` extension. A code host adapter can now give the address of the
