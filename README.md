@@ -139,6 +139,7 @@ Inside this repo:
 | [`projects/`](projects/) | Your code repos, each its own clone. Gitignored |
 | [`scripts/`](scripts/) | The loop, the setup check and the extensions command |
 | [`extensions/`](extensions/) | The extensions `add` knows by name. What's on is in [`factory.json`](factory.json) |
+| [`CATALOG.md`](CATALOG.md) | Everything you can switch on: the core skills and every extension, with totals |
 | [`tests/`](tests/) | Tests for the loop, the setup check and your gates |
 | [`docs/`](docs/) | Specs and longer write-ups |
 
@@ -801,7 +802,8 @@ It can start or stop the loop when you say yes.
 [`extensions/known.json`](extensions/known.json) lists the extensions `add`
 finds by name. For any other, name its repo and folder: `add <name> --from
 https://... --path <folder>`. [SPEC-003](docs/specs/003-extensions/SPEC.md)
-has the design.
+has the design. [`CATALOG.md`](CATALOG.md) lists every extension and skill
+in one place, with what each turns on and the command that does it.
 
 ## Updates
 
