@@ -7,6 +7,20 @@ Any noticeable change gets an entry at the top, in the same change: something
 new, something that works differently, something that moved, or anything
 someone has to act on.
 
+## 2026-12-31 · The container's list of allowed hosts can't be changed while it runs
+
+The container's firewall is now set once, at the start. Before, an agent working in the
+container could have set it again with hosts of its own, or used it to act as root inside the
+container. Now a second run changes nothing, the script takes only `loop.json` from the
+workspace, and nothing the loop starts can become root.
+
+Files: `.devcontainer/init-firewall.sh`, `.devcontainer/start.py`,
+`.github/workflows/ci.yml`, `README.md`, `tests/test_container.py`,
+`docs/specs/005-team-run/SPEC.md`.
+
+**Do:** if you run the loop in the container, take the two `.devcontainer/` files and build
+the image again. After you change `egress_allow`, restart the container.
+
 ## 2026-12-25 · A session transcript can no longer approve a change
 
 When an agent finished with a blank reply, the loop read its diagnostics as the

@@ -3,15 +3,29 @@
 # Outbound traffic goes only to GitHub, the agent's API, the hosts in loop.json's "egress_allow" and, when its
 # "tracker" or "code_host" is "azure-devops", Azure DevOps and Microsoft's sign-in;
 # everything else is rejected. It checks itself at the end, and exits 1 if the rules didn't take,
-# so the loop never starts on an open network.
+# so the loop never starts on an open network. It works once in a container's life, before any agent has run: a later
+# run changes nothing, so what an agent writes can't widen the list. Restart the container to read loop.json again.
 # From Sanvio Factory Skeleton by Sanvio Labs, MIT: https://github.com/SanvioLabs/sanvio-factory-skeleton
 set -euo pipefail
 
 WORKSPACE="${1:-/workspace}"
+cd /  # not the folder it was called from, which an agent may be able to write to
+
+# Rules that can't be read count as a reason to stop, never as none.
+if ! RULES=$(iptables -S OUTPUT); then
+  echo "init-firewall: the firewall's rules can't be read" >&2
+  exit 1
+fi
+if [[ "$RULES" == *"-j REJECT"* ]]; then
+  echo "init-firewall: the allowlist is already on, so nothing was changed. Restart the container to read loop.json again" >&2
+  exit 1
+fi
+
 HOSTS="api.anthropic.com console.anthropic.com claude.ai"
 
-# Hosts loop.json adds: a list of names, such as your package registries.
-EXTRA=$(python3 - "$WORKSPACE/loop.json" <<'PY'
+# Hosts loop.json adds: a list of names, such as your package registries. This runs as root, so Python gets -I: it takes
+# no module from the folder it's in or from the environment.
+EXTRA=$(python3 -I - "$WORKSPACE/loop.json" <<'PY'
 import json, re, sys
 try:
     allow = json.load(open(sys.argv[1])).get("egress_allow", [])
@@ -31,7 +45,7 @@ PY
 # "Microsoft 365 URLs and IP address ranges", ID 56. Both read 2026-12-22. management.azure.com is where az looks
 # up subscriptions as it signs in.
 AZURE_RANGES=""
-if python3 - "$WORKSPACE/loop.json" <<'PY'
+if python3 -I - "$WORKSPACE/loop.json" <<'PY'
 import json, sys
 try:
     cfg = json.load(open(sys.argv[1]))
@@ -54,7 +68,7 @@ ipset create allowed hash:net
 # name instead, like the agent's, and the check at the end still proves GitHub answers.
 GITHUB_HOSTS="github.com api.github.com codeload.github.com objects.githubusercontent.com raw.githubusercontent.com uploads.github.com"
 if ! ranges=$(curl -fsS --max-time 20 --retry 2 --retry-all-errors --retry-delay 5 https://api.github.com/meta \
-  | python3 -c 'import json, sys; m = json.load(sys.stdin); print("\n".join(sorted({c for k in ("web", "api", "git") for c in m.get(k, []) if ":" not in c})))'); then
+  | python3 -I -c 'import json, sys; m = json.load(sys.stdin); print("\n".join(sorted({c for k in ("web", "api", "git") for c in m.get(k, []) if ":" not in c})))'); then
   echo "init-firewall: GitHub's address list couldn't be read; allowing its hosts by name instead" >&2
   HOSTS="$HOSTS $GITHUB_HOSTS"
   ranges=""
