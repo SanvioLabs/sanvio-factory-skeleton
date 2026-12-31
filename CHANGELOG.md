@@ -11,6 +11,20 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-31 · A workflow file merged during a build no longer costs the build
+
+GitHub won't let a GitHub App push a branch once the base's files in `.github/workflows`
+have moved past it. So an issue could be built, pass, and then be blocked at its push
+because someone merged a workflow change meanwhile. Now, when those files have changed, the
+loop merges the base into the issue's branch before it runs the tests. The reviewer still
+sees the issue's change alone. A conflict is left for a person, and a merge that lands
+while the tests or the review run can still block the push. A refused push now says why in full.
+
+Files: `scripts/loop.py`.
+
+**Do:** nothing. For an issue already blocked this way, take `loop-blocked` off and put
+`loop-ready` back: its next run merges the base in.
+
 ## 2026-12-31 · The setup check asks whether git can commit
 
 `./factory check` has a new line, `author`. It fails when git has no name and email for

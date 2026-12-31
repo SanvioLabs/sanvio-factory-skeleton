@@ -1794,14 +1794,15 @@ if event["round"] == 1:
         self.assertIn("session transcript", (folder / "reader_agent.stderr.txt").read_text())
         self.assertIn("session transcript", (folder / "agent.stderr.txt").read_text())
 
-    def base_moves(self, name):
+    def base_moves(self, name, text="x"):
         """Someone else merges a file. This clone doesn't have it yet."""
         other = self.work.parent / "other"
         if not other.exists():
             git(self.work.parent, "clone", "-q", str(self.work.parent / "origin.git"), str(other))
             git(other, "config", "user.name", "other")
             git(other, "config", "user.email", "other@example.invalid")
-        (other / name).write_text("x")
+        (other / name).parent.mkdir(parents=True, exist_ok=True)
+        (other / name).write_text(text)
         git(other, "add", "-A")
         git(other, "commit", "-qm", name)
         git(other, "push", "-q", "origin", "HEAD:main")
@@ -1834,6 +1835,55 @@ if event["round"] == 1:
         self.assertFalse((self.work / "merged.txt").exists())
         self.assertEqual((seen, given["plan"]), ([True], given["build"]))
         self.assertNotIn(self.work, given["plan"])
+
+    def built_while_the_base_moves(self, *files, build=None):
+        """One issue, with files merged by someone else while its builder works. Returns what its branch then holds."""
+        def work(tree):
+            (tree / "feature.txt").write_text("done")
+            if build:
+                build(tree)
+            for name in files:
+                self.base_moves(name)
+        self.agents(build=work)
+        self.go()
+        return git(self.work, "ls-tree", "-r", "--name-only", "loop/issue-12").stdout.split()
+
+    def test_a_workflow_file_merged_during_a_build_is_taken_in_before_the_tests(self):
+        """GitHub refuses an App's push of a branch whose workflow files the base has moved past."""
+        self.cfg["test_command"] = "test -f .github/workflows/ci.yml"
+        self.assertIn("feature.txt", self.built_while_the_base_moves(".github/workflows/ci.yml"))
+        self.assertEqual(self.status()["issues"][0]["state"], "pr")
+        tip = git(self.work, "rev-parse", "loop/issue-12").stdout.strip()
+        self.assertEqual(git(self.work, "ls-remote", "origin", "loop/issue-12").stdout.split()[0], tip)
+        diff = (self.work / ".loop" / "issue-12" / "diff.patch").read_text()
+        self.assertIn("feature.txt", diff)
+        self.assertIn("took in origin/main: a workflow file changed there", "\n".join(self.lines()))
+        self.assertNotIn("ci.yml", diff)  # the reviewer still judges this issue's change alone
+
+    def test_finished_work_whose_push_was_refused_gets_through_on_its_next_run(self):
+        tree, _ = loop.Loop(self.work, self.cfg).worktree(12)
+        (tree / "feature.txt").write_text("done")
+        git(tree, "add", "-A")
+        git(tree, "commit", "-qm", "loop: issue 12 round 1")
+        self.base_moves(".github/workflows/ci.yml")
+        self.agents()  # with nothing left to change
+        self.go()
+        row = self.status()["issues"][0]
+        self.assertEqual((row["state"], row["round"]), ("pr", 1))
+        self.assertIn(".github/workflows/ci.yml", git(self.work, "ls-tree", "-r", "--name-only", "loop/issue-12").stdout)
+
+    def test_any_other_merge_during_a_build_is_left_to_the_pull_request(self):
+        self.assertNotIn("merged.txt", self.built_while_the_base_moves("merged.txt"))
+        self.assertEqual(self.status()["issues"][0]["state"], "pr")
+
+    def test_a_workflow_file_that_conflicts_leaves_the_branch_as_the_builder_left_it(self):
+        def build(tree):
+            (tree / ".github" / "workflows").mkdir(parents=True)
+            (tree / ".github" / "workflows" / "ci.yml").write_text("mine")
+        self.built_while_the_base_moves(".github/workflows/ci.yml", build=build)
+        self.assertEqual(git(self.work, "show", "loop/issue-12:.github/workflows/ci.yml").stdout, "mine")
+        tree = Path(self.cfg["worktree_dir"]) / "issue-12"
+        self.assertEqual(git(tree, "status", "--porcelain").stdout, "")
 
     def test_an_old_checkout_moves_to_the_newest_base_only_with_no_commits_of_its_own(self):
         runner = loop.Loop(self.work, self.cfg)
