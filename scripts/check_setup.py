@@ -82,7 +82,7 @@ def check_tools(which=shutil.which, tools=("gh",), sign_in="gh auth login"):
 
 def check_agents(root, which=shutil.which, cfg=None):
     """Whether the program each agent command starts with is installed here."""
-    cfg, missing, unnamed, codex = cfg or {}, {}, [], []
+    cfg, missing, unnamed = cfg or {}, {}, []
     for setting in ("agent", "reader_agent"):
         try:
             name = loop.split_command(cfg.get(setting, loop.DEFAULTS[setting]))[0]
@@ -90,8 +90,6 @@ def check_agents(root, which=shutil.which, cfg=None):
             unnamed.append(setting)
             continue
         found = which(name) or (name if "/" in name.replace("\\", "/") and (Path(root) / name).is_file() else None)
-        if re.fullmatch(r"codex(?:\.(?:cmd|bat|exe|ps1))?", name.replace("\\", "/").split("/")[-1].lower()):
-            codex.append(setting)
         if not found:
             missing.setdefault(name, []).append(setting)
         elif loop.on_windows() and not Path(name).suffix and Path(found).suffix.lower() in (".cmd", ".bat"):
@@ -105,10 +103,17 @@ def check_agents(root, which=shutil.which, cfg=None):
         return ("FAIL", "agents: " + "; ".join("{} isn't installed here, and loop.json's {} start{} with it".format(
             name, " and ".join(settings), "" if len(settings) > 1 else "s") for name, settings in missing.items()),
                 "Install it and sign in, or set another command (README.md, Using Codex)")
-    if codex and loop.cost_budget(cfg)[0] is not None:
-        return ("WARN", "agents: Codex (" + " and ".join(codex) + ") reports no cost, so max_issue_cost_usd "
-                        "cannot limit its spending", "Check usage in your OpenAI account")
     return ("PASS", "agents: the commands loop.json starts are installed", None)
+
+
+def check_author(root):
+    """Whether git has a name and email for the loop's commits. Without them a round is built and
+    paid for, and then can't be committed."""
+    missing = [who for who in ("AUTHOR", "COMMITTER") if not git(root, "var", "GIT_{}_IDENT".format(who))]
+    if missing:
+        return ("FAIL", "author: git doesn't know whose name goes on the loop's commits, so it can't make one",
+                'For this repo only: git config user.name "Your Name" and git config user.email "you@example.com"')
+    return ("PASS", "author: git has a name and email for commits here", None)
 
 
 def check_cost(cfg):
@@ -126,8 +131,9 @@ def check_cost(cfg):
             silent.append(setting)
     if not silent:
         return None
-    return ("WARN", "budget: max_issue_cost_usd is ${:,.2f}, and it can't see what Codex, loop.json's {}, spends".format(
-        limit, " and ".join(silent)), './factory add usage, then set "cost": "usage" in loop.json')
+    return ("WARN", "budget: nothing enforces max_issue_cost_usd, ${:,.2f}, on Codex, loop.json's {}: it doesn't report what "
+                    "it spends".format(limit, " and ".join(silent)),
+            './factory add usage, then set "cost": "usage" in loop.json, to have the loop count an estimate')
 
 
 def check_sign_in(cfg, run=None):
@@ -406,7 +412,7 @@ def run(root=ROOT, which=shutil.which, protection=None, repo=None, sign_in=None,
         signed = (sign_in or (lambda: check_sign_in(cfg, ask)))()
         if signed is None or signed[0] == "PASS":  # signed out, the labels can't be read, and that line says why
             marked = (labels or (lambda: check_labels(cfg, ask)))()
-    results = [check_python(), check_adapters(cfg), tools, check_agents(root, which, cfg), check_cost(cfg), signed,
+    results = [check_python(), check_adapters(cfg), tools, check_author(root) if which("git") else None, check_agents(root, which, cfg), check_cost(cfg), signed,
                (origin or (lambda: check_origin(root, base)))(), repo(), marked, check_hooks(root),
                check_entry(root), check_tests(root), check_sessions(root), check_extensions(root),
                check_loop_hooks(root), check_modes(root), protection(base)]

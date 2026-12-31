@@ -11,6 +11,17 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-31 · The setup check asks whether git can commit
+
+`./factory check` has a new line, `author`. It fails when git has no name and email for
+commits in this clone, and gives the fix for this repo alone. Before, everything could
+pass and the loop would build an issue, then fail to commit it. With Codex and a spending
+limit, `check` now gives one warning that nothing enforces the limit, not two.
+
+Files: `scripts/check_setup.py`, `docs/specs/021-sanvio-command/SPEC.md`.
+
+**Do:** run `./factory check`. If `author` fails, run the two commands it gives.
+
 ## 2026-12-30 · Usage records name the tool a wrapper ran
 
 A tool that runs through a script, as the `agents` extension's do, was recorded as
