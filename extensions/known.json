@@ -105,6 +105,11 @@
     "ref": "main",
     "repo": "https://github.com/SanvioLabs/sanvio-factory-extensions"
   },
+  "tickets": {
+    "path": "extensions/tickets",
+    "ref": "main",
+    "repo": "https://github.com/SanvioLabs/sanvio-factory-extensions"
+  },
   "usage": {
     "commands": [
       "usage"
