@@ -27,6 +27,17 @@ Files: `.devcontainer/init-firewall.sh`, `.devcontainer/start.py`,
 **Do:** if you run the loop in the container, take the two `.devcontainer/` files and build
 the image again. After you change `egress_allow`, restart the container.
 
+## 2026-12-31 · One page lists everything you can switch on
+
+[`CATALOG.md`](CATALOG.md) lists the three core skills and all 18 extensions `add` knows by name: what each
+turns on, the skills it adds, its source and the command that turns it on, with the totals at the top.
+
+**In short:** you can see the whole factory, and how much of it there is, on one page.
+
+Files: `CATALOG.md`, `tests/test_catalog.py`, `tests/own_repo.py`, `README.md`, `skills/README.md`.
+
+**Do:** nothing. If you keep the page and add a skill of your own, you can give it a row under *Core*.
+
 ## 2026-12-31 · OpenCode loads the working rules
 
 Start [OpenCode](https://opencode.ai) in your factory and it now loads
