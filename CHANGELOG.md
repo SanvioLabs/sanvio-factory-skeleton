@@ -21,6 +21,7 @@ turns on, the skills it adds, its source and the command that turns it on, with 
 Files: `CATALOG.md`, `tests/test_catalog.py`, `tests/own_repo.py`, `README.md`, `skills/README.md`.
 
 **Do:** nothing. If you keep the page and add a skill of your own, you can give it a row under *Core*.
+
 ## 2026-12-31 · OpenCode loads the working rules
 
 Start [OpenCode](https://opencode.ai) in your factory and it now loads
@@ -116,6 +117,7 @@ Files: `scripts/loop.py`, `README.md`, `skills/loop-control/SKILL.md`.
 **Do:** the planner now sees only what's in the repo it plans for: no files Git
 doesn't track, and for a project in `projects/`, not the factory's own `AGENTS.md`. Put
 what its plans need in that repo's `AGENTS.md`.
+
 ## 2026-12-30 · A page can tell where your pull requests live
 
 For the `monitor` extension. A code host adapter can now give the address of the
