@@ -100,6 +100,21 @@ jobs:
             curl -sS --max-time 10 -o /dev/null https://api.github.com/zen
             if curl -fsS --max-time 5 -o /dev/null https://example.com; then echo "example.com reachable"; exit 1; fi
             if curl -sS --max-time 5 -o /dev/null https://dev.azure.com; then echo "dev.azure.com reachable"; exit 1; fi'
+      - name: The allowlist is set once, and nothing from the workspace runs as root
+        run: |
+          mkdir -p "$RUNNER_TEMP/once" && echo '{}' > "$RUNNER_TEMP/once/loop.json"
+          echo 'import os; open("/tmp/ran-as", "w").write(str(os.getuid())); raise ValueError' > "$RUNNER_TEMP/once/json.py"
+          docker run --rm --cap-add=NET_ADMIN --cap-add=NET_RAW -v "$RUNNER_TEMP/once:/workspace:ro" --entrypoint bash skeleton-box -c '
+            set -e
+            sudo /usr/local/bin/init-firewall.sh /workspace
+            mkdir /tmp/other && echo "{\"egress_allow\": [\"example.com\"]}" > /tmp/other/loop.json
+            if sudo /usr/local/bin/init-firewall.sh /tmp/other; then echo "it ran twice"; exit 1; fi
+            if (ulimit -v 20000; sudo /usr/local/bin/init-firewall.sh /tmp/other); then echo "it ran twice"; exit 1; fi
+            if curl -fsS --max-time 5 -o /dev/null https://example.com; then echo "example.com reachable"; exit 1; fi
+            curl -sS --max-time 10 -o /dev/null https://api.github.com/zen
+            if [ -e /tmp/ran-as ]; then echo "a file from the workspace ran as uid $(cat /tmp/ran-as)"; exit 1; fi'
+          echo '! sudo -n /usr/local/bin/init-firewall.sh /workspace && grep -qx "NoNewPrivs:.1" /proc/self/status' \
+            | docker run --rm -i --cap-add=NET_ADMIN --cap-add=NET_RAW -v "$PWD:/workspace" -e LOOP_MODE=shell skeleton-box
       - name: Azure DevOps opens only when loop.json asks for it
         run: |
           mkdir -p "$RUNNER_TEMP/azure" && echo '{"tracker": "azure-devops"}' > "$RUNNER_TEMP/azure/loop.json"
