@@ -978,7 +978,7 @@ class TestAPass(LoopCase):
         self.go()
         builds = [p for p in self.prompts() if "Make the change for issue" in p]
         self.assertEqual(["a hole" in p for p in builds], [False, True, True])
-        self.assertIn("still failing after 3 rounds", self.comments()[-1])
+        self.assertIn("stopped on this issue after 3 rounds", self.comments()[-1])
         self.assertNotIn("a hole", self.comments()[-1])
 
     def test_a_hook_that_was_to_find_things_and_couldnt_look_blocks(self):
@@ -1807,12 +1807,13 @@ if event["round"] == 1:
         git(other, "push", "-q", "origin", "HEAD:main")
 
     def agents(self, plan=lambda tree: None, build=lambda tree: None, verdict="PASS"):
-        """Stand in for the agents. Returns the folders the planner and the builder were given."""
-        given = {"plan": [], "build": []}
+        """Stand in for the agents. Returns the folders the planner and the builder were given, and how many reviews ran."""
+        given = {"plan": [], "build": [], "review": 0}
 
         def agent(runner, which, prompt, cwd):
             step = "plan" if "You are planning" in prompt else "review" if "You are the reviewer" in prompt else "build"
             if step == "review":
+                given["review"] += 1
                 return 0, "Read it.\nVERDICT: " + verdict
             given[step].append(Path(cwd))
             (plan if step == "plan" else build)(Path(cwd))
@@ -1886,13 +1887,27 @@ if event["round"] == 1:
         self.go()  # round 1's tests fail, with nothing built
         self.assertEqual((self.status()["issues"][0]["state"], len(rounds)), ("pr", 2))
 
-    def test_rounds_that_add_nothing_to_a_change_already_there_all_run(self):
-        """The change can be right and the review wrong, so another look at it is worth having."""
-        self.cfg["max_rounds"] = 4
+    def test_a_change_already_there_gets_one_more_review_and_then_stops(self):
+        """The change can be right and the review wrong. After two rounds of the same, a person has to look."""
+        self.cfg["max_rounds"] = 5
         given = self.agents(build=lambda tree: (tree / "feature.txt").write_text("done"), verdict="FIX")
         self.go()
-        self.assertEqual(len(given["build"]), 4)
-        self.assertIn("still failing after 4 rounds", self.status()["issues"][0]["note"])
+        row = self.status()["issues"][0]
+        self.assertEqual((row["state"], row["round"], len(given["build"]), given["review"]), ("blocked", 3, 3, 2))
+        self.assertIn("changed nothing, two rounds in a row", row["note"])
+
+    def test_rounds_with_nothing_changed_that_arent_in_a_row_all_run(self):
+        rounds = []
+
+        def build(tree):
+            rounds.append(tree)
+            if len(rounds) % 2:
+                (tree / "feature.txt").write_text(str(len(rounds)))
+        self.cfg["max_rounds"] = 5
+        self.agents(build=build, verdict="FIX")
+        self.go()
+        self.assertEqual(len(rounds), 5)
+        self.assertIn("still failing after 5 rounds", self.status()["issues"][0]["note"])
 
     def test_a_transcript_without_a_plan_blocks_before_build(self):
         (self.state / "blank-plan").touch()

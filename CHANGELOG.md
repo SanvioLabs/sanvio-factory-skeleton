@@ -41,7 +41,7 @@ be many merges behind. For a project in `projects/`, it also read the factory's 
 for a session started in the wrong folder, so its plans told the builder to restart.
 An issue's old checkout with no commits of its own now moves to the newest `base` too.
 
-Two rounds in a row that leave the branch with no change end the issue as blocked,
+Two rounds in a row in which the builder changes nothing end the issue as blocked,
 instead of using every round. What the builder last said is kept in
 `.loop/issue-N/build.md`, on your machine only.
 
