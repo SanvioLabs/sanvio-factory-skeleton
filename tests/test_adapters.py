@@ -316,7 +316,7 @@ class TheLoop(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             for kind in ("tracker", "code_host"):
                 with self.subTest(kind=kind):
-                    cfg = dict(loop.DEFAULTS, **{kind: "jira"})
+                    cfg = dict(loop.DEFAULTS, **{kind: "nowhere"})
                     runner = loop.Loop(Path(tmp), cfg)
                     console = io.StringIO()
                     try:
@@ -324,7 +324,7 @@ class TheLoop(unittest.TestCase):
                             self.assertEqual(runner.run(once=True), 1)
                         said = (Path(tmp) / ".loop" / "loop.log").read_text(encoding="utf-8").splitlines()[-1]
                         self.assertEqual(console.getvalue().splitlines(), [said])
-                        self.assertIn("{} in loop.json is 'jira'".format(kind), said)
+                        self.assertIn("{} in loop.json is 'nowhere'".format(kind), said)
                     except BaseException:
                         print(console.getvalue(), end="", file=sys.stderr)
                         raise

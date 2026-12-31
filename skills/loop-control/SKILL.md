@@ -11,7 +11,8 @@ runs the tests, has a fresh agent review it and opens a pull request.
 `loop.json`'s `"tracker"` and `"code_host"` say where: GitHub by default, where
 the commands below use `gh`. On Azure Boards (`"azure-devops"`) an issue is a
 work item, its labels are tags, and the same steps happen on the work item's
-page; the extension's `docs/azure-devops.md` has the rest.
+page; the extension's `docs/azure-devops.md` has the rest. On Jira (`"jira"`)
+an issue is a ticket, and `docs/jira.md` has the rest.
 [`README.md`](../../README.md) (*The loop*) says how. This skill is the conversation
 around it: what goes on the loop, when it starts, what it did and how it
 stops. Four jobs. Do the one asked for.
@@ -59,6 +60,10 @@ it gets read before it's labelled.
    ready issue (`run` alone, which keeps going until the queue is empty).
 4. Start it in the background, so the conversation stays free. Then say how to
    watch it: `tail -f .loop/loop.log`.
+
+On Jira the person runs all three commands in their own terminal, since each
+needs an API token piped in: give them the lines from `docs/jira.md`, *Signing
+in*. Never ask for the token or fetch it yourself.
 
 ## Say what it did
 

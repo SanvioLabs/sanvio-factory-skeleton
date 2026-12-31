@@ -52,6 +52,11 @@
     "ref": "main",
     "repo": "https://github.com/SanvioLabs/sanvio-factory-extensions"
   },
+  "jira": {
+    "path": "extensions/jira",
+    "ref": "main",
+    "repo": "https://github.com/SanvioLabs/sanvio-factory-extensions"
+  },
   "monitor": {
     "commands": [
       "monitor"

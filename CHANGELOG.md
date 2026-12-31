@@ -75,6 +75,22 @@ Files: `scripts/extension_hooks.py`, `README.md`, `tests/test_extension_hooks.py
 
 **Do:** nothing. If a project has `hooks` of its own, copy in any of the factory's it
 should run too.
+## 2026-12-29 · Jira for the loop
+
+`./factory add jira` finds the new `jira` extension by name. With it the loop takes
+its work from a Jira Cloud project and opens its pull requests on GitHub. A test
+here used `jira` as its made-up name for an adapter that doesn't exist, so it would
+have failed in a factory with the extension on. It uses another name now. The setup
+check gives nothing it starts the token you pipe to it, and `loop-control` leaves
+starting a Jira loop to you.
+
+**In short:** the loop can work your Jira tickets.
+
+Files: `extensions/known.json`, `README.md`, `scripts/check_setup.py`,
+`skills/loop-control/SKILL.md`, `tests/test_adapters.py`, `tests/test_check_setup.py`,
+`tests/test_extensions.py`.
+
+**Do:** nothing, unless your tickets are in Jira. Then run `./factory add jira`.
 
 ## 2026-12-29 · evals can be added again, and extensions don't fail your factory's tests
 
