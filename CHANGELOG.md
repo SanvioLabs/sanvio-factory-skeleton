@@ -26,6 +26,7 @@ Files: `.devcontainer/init-firewall.sh`, `.devcontainer/start.py`,
 
 **Do:** if you run the loop in the container, take the two `.devcontainer/` files and build
 the image again. After you change `egress_allow`, restart the container.
+
 ## 2026-12-31 · OpenCode loads the working rules
 
 Start [OpenCode](https://opencode.ai) in your factory and it now loads
