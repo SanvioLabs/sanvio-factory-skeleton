@@ -11,6 +11,16 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-30 · Usage records name the tool a wrapper ran
+
+A tool that runs through a script, as the `agents` extension's do, was recorded as
+`python3`. The script's result line can now give its name as `"agent"`, and
+`.loop/usage.jsonl` keeps that. Claude Code and Codex are recorded as before.
+
+Files: `scripts/usage_records.py`, `docs/specs/018-usage/TASKS.md`.
+
+**Do:** nothing. If you wrote such a script, add `"agent"` to its result line.
+
 ## 2026-12-30 · A spec becomes tickets
 
 `./factory add tickets` finds the new `tickets` extension by name. With it on, ask your
