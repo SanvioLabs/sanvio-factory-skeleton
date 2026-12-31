@@ -26,6 +26,17 @@ Files: `.devcontainer/init-firewall.sh`, `.devcontainer/start.py`,
 
 **Do:** if you run the loop in the container, take the two `.devcontainer/` files and build
 the image again. After you change `egress_allow`, restart the container.
+## 2026-12-31 · OpenCode loads the working rules
+
+Start [OpenCode](https://opencode.ai) in your factory and it now loads
+`steering/operating.md`, as Claude Code does. Before, it saw only the line that points
+there. Sharing a session online is off. The loop doesn't change.
+
+Files: `opencode.json`, `README.md`, `steering/README.md`, `tests/test_opencode.py`,
+`tests/own_repo.py`.
+
+**Do:** nothing. If you use OpenCode and add an `@steering/` line to `AGENTS.md`, add the same file to
+`instructions` in `opencode.json`.
 
 ## 2026-12-31 · The loop waits for an issue's blockers
 
@@ -57,16 +68,6 @@ Files: `scripts/loop.py`.
 
 **Do:** nothing. For an issue already blocked this way, take `loop-blocked` off and put
 `loop-ready` back: its next run merges the base in.
-## 2026-12-31 · OpenCode loads the working rules
-
-Start [OpenCode](https://opencode.ai) in your factory and it now loads
-`steering/operating.md`, as Claude Code does. Before, it saw only the line that points
-there. Sharing a session online is off. The loop doesn't change.
-
-Files: `opencode.json`, `README.md`, `tests/test_opencode.py`.
-
-**Do:** nothing. If you add an `@steering/` line to `AGENTS.md`, add the same file to
-`instructions` in `opencode.json`.
 
 ## 2026-12-31 · The setup check asks whether git can commit
 
@@ -165,6 +166,7 @@ Files: `scripts/extension_hooks.py`, `README.md`, `tests/test_extension_hooks.py
 
 **Do:** nothing. If a project has `hooks` of its own, copy in any of the factory's it
 should run too.
+
 ## 2026-12-29 · Jira for the loop
 
 `./factory add jira` finds the new `jira` extension by name. With it the loop takes
