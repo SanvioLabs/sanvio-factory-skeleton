@@ -13,6 +13,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 BOX = ROOT / ".devcontainer"
@@ -136,6 +137,21 @@ class Image(unittest.TestCase):
         self.assertRegex(text, r"(?m)^USER loop$")
         self.assertIn("NOPASSWD: /usr/local/bin/init-firewall.sh\"", text)
         self.assertNotIn("NOPASSWD: ALL", text)
+
+    def test_the_firewall_is_set_once_and_takes_nothing_from_the_folder_it_is_run_in(self):
+        """It runs as root. CI tries both in a real container; this holds the lines that settle it."""
+        text = (BOX / "init-firewall.sh").read_text(encoding="utf-8")
+        first = text.index("python3 ")
+        for line in ("\ncd /  #", "if ! RULES=$(iptables -S OUTPUT); then", 'if [[ "$RULES" == *"-j REJECT"* ]]; then'):
+            self.assertLess(text.index(line), first, line)
+        self.assertLess(first, text.index("iptables -F OUTPUT"))
+        self.assertEqual(re.findall(r"python3 (?!-I )\S*", text), [])
+
+    @unittest.skipIf(os.name == "nt", "the start script runs only in the container")
+    def test_nothing_the_loop_starts_can_become_root(self):
+        with mock.patch.object(start.os, "chdir"), mock.patch.object(start.os, "execvp") as became:
+            start.become(["/bin/bash"])
+        became.assert_called_once_with("setpriv", ["setpriv", "--no-new-privs", "/bin/bash"])
 
     def test_an_init_clears_away_ended_processes(self):
         """Without one they count as still running, so the loop waits for agents that have already ended."""

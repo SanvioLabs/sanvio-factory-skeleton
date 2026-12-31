@@ -58,8 +58,10 @@ def azure_sign_in(env, run):
 
 
 def become(command):
-    """Hand this process over to the command, so docker stop's signal reaches the loop itself."""
+    """Hand this process over to the command, so docker stop's signal reaches the loop itself. From here on nothing it
+    starts can become root, by sudo or any other way."""
     os.chdir(WORKSPACE)
+    command = ["setpriv", "--no-new-privs"] + command
     os.execvp(command[0], command)
 
 
