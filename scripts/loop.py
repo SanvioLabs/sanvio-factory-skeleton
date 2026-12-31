@@ -853,16 +853,13 @@ class Loop:
         if path.exists():
             if not self.checkout_head(path, branch):
                 raise RuntimeError("wrong checkout; save any edits and restore this repo's worktree on " + branch)
-            self.git("merge", "-q", "--ff-only", base, cwd=path)
-            return path, branch
-        self.forget(path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        known = self.git("rev-parse", "--verify", "-q", branch)[0] == 0
-        args = ["worktree", "add", "-q", str(path), branch] if known else \
-            ["worktree", "add", "-q", "-b", branch, str(path), base]
-        code, out = self.git(*args)
-        if code != 0:
-            raise RuntimeError("could not make the worktree: " + out.strip()[:200])
+        else:
+            self.forget(path)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            known = self.git("rev-parse", "--verify", "-q", branch)[0] == 0
+            code, out = self.git("worktree", "add", "-q", *([str(path), branch] if known else ["-b", branch, str(path), base]))
+            if code != 0:
+                raise RuntimeError("could not make the worktree: " + out.strip()[:200])
         # A branch with no commits of its own starts from the newest base. Git refuses for any other, which stays as it is.
         self.git("merge", "-q", "--ff-only", base, cwd=path)
         return path, branch
@@ -1021,6 +1018,15 @@ class Loop:
             if self.halt(number, "before round {}'s tests".format(round_no), tree):
                 return
             self.mark(number, step="VALIDATE")
+            # GitHub refuses a GitHub App's push of a branch whose workflow files the base has moved past. So take the base
+            # in then, before the tests, and what's pushed is still what they ran on. A conflict is left for a person.
+            base = "origin/" + self.cfg["base"]
+            self.git("fetch", "-q", "origin", self.cfg["base"])
+            if self.git("diff", "--quiet", "HEAD..." + base, "--", ".github/workflows", cwd=tree)[0] == 1:
+                if self.git("merge", "-q", "--no-edit", base, cwd=tree)[0]:
+                    self.git("merge", "--abort", cwd=tree)
+                else:
+                    self.log("VALIDATE", "took in {}: a workflow file changed there".format(base), number)
             if why := self.hooks("pre:validate", number):
                 return self.block(number, why, rounds=round_no, fix=FIX_MACHINE)
 
@@ -1144,7 +1150,7 @@ class Loop:
             # A branch can move even between the check and git push. Name the commit itself.
             code, out = self.git("push", "-q", "origin", revision + ":refs/heads/" + branch)
             if code != 0:
-                return self.block(number, "push failed: " + out.strip()[:200], fix=FIX_MACHINE)
+                return self.block(number, "push failed: " + " ".join(out.split())[:400], fix=FIX_MACHINE)
             self.git("branch", "--set-upstream-to=origin/" + branch, branch)
             tracker = self.cfg.get("tracker", DEFAULTS["tracker"])
             host = self.cfg.get("code_host", DEFAULTS["code_host"])
@@ -1348,14 +1354,12 @@ class Loop:
 
     def config_problem(self):
         """The first thing in loop.json the loop can't start with, or None."""
-        why = cost_budget(self.cfg)[1]
-        if why:
+        if why := cost_budget(self.cfg)[1]:
             return "max_issue_cost_usd {}. Fix it in loop.json, or set 0 for no budget.".format(why)
         for key in ("stop_on_block", "stop_on_unknown_cost"):
             if not isinstance(self.cfg.get(key, False), bool):
                 return key + " must be true or false in loop.json"
-        why = hooks_problem(self.cfg)
-        if why:
+        if why := hooks_problem(self.cfg):
             return why + ". Fix it in loop.json."
         return self.adapter_problem or fields_problem(self.cfg, self.tracker)
 
@@ -1367,8 +1371,7 @@ class Loop:
             self.level = "info"  # its answer is a log line, so it's said at any level
         self.debug("starting, with these set in loop.json: {}".format(", ".join(sorted(
             key for key in self.cfg if self.cfg[key] != DEFAULTS.get(key))) or "nothing"))
-        why = self.config_problem()
-        if why:
+        if why := self.config_problem():
             self.log("ERROR", why)
             return 1
         if not dry_run and not self.take_lock():  # a dry run changes nothing, so it can look beside a running loop
