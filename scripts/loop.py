@@ -176,8 +176,7 @@ def cost_budget(cfg):
 def hooks_problem(cfg):
     """Why loop.json's hooks can't be used, naming the entry, or None. metrics, which hooks replaced, is refused
     with the entries that do the same."""
-    old = cfg.get("metrics")
-    if old:
+    if old := cfg.get("metrics"):
         command = "python3 scripts/export.py"
         for key in ("file", "url", "token_env"):
             if isinstance(old, dict) and old.get(key):
@@ -206,9 +205,7 @@ def own_hooks(cfg):
 def with_json(cmd):
     """A claude command with --output-format json added, so it reports what it cost. Any other command,
     or a claude command that already names an output format, is left as it is."""
-    if program_name(cmd) != "claude":
-        return cmd
-    if any(word == "--output-format" or word.startswith("--output-format=") for word in cmd):
+    if program_name(cmd) != "claude" or any(word.split("=")[0] == "--output-format" for word in cmd):
         return cmd
     return cmd + ["--output-format", "json"]
 
@@ -271,14 +268,11 @@ def with_fields(body, found, names):
     own heading in a section that says it's the tracker's text (SPEC-008 REQ-007, SEC-003). An empty one is left
     out."""
     found = found if isinstance(found, dict) else {}
-    chosen = [(name, str(found.get(name) or "").strip()) for name in names]
-    chosen = [(name, value) for name, value in chosen if value]
+    chosen = [(name, value) for name in names if (value := str(found.get(name) or "").strip())]
     if not chosen:
         return body or ""
-    text = (body or "").rstrip() + "\n\n## Fields from the tracker\n\nCopied as the tracker holds them, as part of the ticket.\n"
-    for name, value in chosen:
-        text += "\n### {}\n\n{}\n".format(name, value)
-    return text
+    return (body or "").rstrip() + "\n\n## Fields from the tracker\n\nCopied as the tracker holds them, as part of the ticket.\n" \
+        + "".join("\n### {}\n\n{}\n".format(name, value) for name, value in chosen)
 
 
 def shape_prompt(issue):
@@ -443,9 +437,7 @@ class Loop:
             found = json.loads((self.dir / "status.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             found = {}
-        found.setdefault("queue", [])
-        found.setdefault("issues", [])
-        return found
+        return {"queue": [], "issues": [], **found}
 
     def save_status(self, **fields):
         """Rewrite .loop/status.json whole, so a reader never sees half a file."""
@@ -1123,15 +1115,14 @@ class Loop:
         if self.halt(number, "before its pull request"):
             return
         self.mark(number, step="SCALE")
-        for wait in STATE_WAITS + (None,):  # the work is done and paid for, so a brief failure shouldn't lose it
+        state = None
+        for wait in (0,) + STATE_WAITS:  # the work is done and paid for, so a brief failure shouldn't lose it
+            time.sleep(wait)
             try:
                 state = self.tracker.state(number)
                 break
             except adapters.AdapterError as err:
                 self.log("ERROR", str(err), number)
-                state = None
-            if wait is not None:
-                time.sleep(wait)
         if state == "closed":
             self.mark(number, state="skipped", note="issue is closed")
             return self.log("SCALE", "skipped: issue is closed, no pull request opened", number)
@@ -1222,9 +1213,6 @@ class Loop:
                     self.once(number, "KEPT", "could not check its checkout" if code else
                               "its checkout has changes nobody committed")
                     continue
-                if self.git("symbolic-ref", "-q", "HEAD", cwd=path)[1].strip() != "refs/heads/" + branch:
-                    self.once(number, "KEPT", "its checkout no longer holds " + branch)
-                    continue
                 code, out = self.git("worktree", "remove", str(path))
                 if code != 0:
                     self.log("ERROR", "could not remove the checkout: " + out.strip()[:200], number)
@@ -1283,9 +1271,7 @@ class Loop:
         if not isinstance(left, dict):
             return
         pid, recorded, number = left.get("pid"), left.get("started"), left.get("issue")
-        if isinstance(pid, bool) or not isinstance(pid, int) or not isinstance(recorded, (int, float)):
-            return
-        if not pid_alive(pid):
+        if isinstance(pid, bool) or not isinstance(pid, int) or not isinstance(recorded, (int, float)) or not pid_alive(pid):
             return
         began = started_at(pid)
         same = began is not None and began <= recorded + 1  # ps reads to the second
