@@ -59,6 +59,32 @@ class TestPureParts(unittest.TestCase):
         self.assertEqual(loop.ready([], "pat", CFG), [])
         self.assertEqual([i["number"] for i in loop.ready(issues, "sam", CFG)], [3, 7, 9])
 
+    def order(self, *issues, me="pat", cfg=CFG):
+        return [i["number"] for i in loop.ready([github.as_item(i) for i in issues], me, cfg)]
+
+    def test_the_next_label_puts_a_ready_issue_first(self):
+        self.assertEqual(self.order(issue(9), issue(12, labels=("loop-ready", "loop-next")), issue(5)), [12, 5, 9])
+
+    def test_several_issues_labelled_next_go_lowest_number_first(self):
+        nexts = [issue(n, labels=("loop-ready", "loop-next")) for n in (14, 11, 13)]
+        self.assertEqual(self.order(issue(5), *nexts), [11, 13, 14, 5])
+
+    def test_the_next_label_without_the_ready_label_is_never_taken(self):
+        self.assertEqual(self.order(issue(5), issue(3, labels=("loop-next",))), [5])
+
+    def test_an_issue_labelled_next_that_is_blocked_or_someone_elses_is_skipped(self):
+        found = self.order(issue(9), issue(3, labels=("loop-ready", "loop-next", "loop-blocked")),
+                           issue(4, labels=("loop-ready", "loop-next"), assignees=("sam",)),
+                           issue(6, labels=("loop-ready", "loop-next")))
+        self.assertEqual(found, [6, 9])
+
+    def test_with_no_next_label_anywhere_the_order_is_unchanged(self):
+        self.assertEqual(self.order(issue(9), issue(5), issue(12)), [5, 9, 12])
+
+    def test_the_next_label_is_loop_jsons_own(self):
+        cfg = dict(CFG, next_label="urgent")
+        self.assertEqual(self.order(issue(5), issue(9, labels=("loop-ready", "urgent")), cfg=cfg), [9, 5])
+
     def test_github_label_case_does_not_change_the_names_used_for_writes(self):
         cfg = dict(CFG, ready_label="Loop-Ready", blocked_label="Loop-Blocked")
         item = github.as_item(issue(12, labels=("LOOP-READY",)))
@@ -470,6 +496,28 @@ class TestWithoutGit(LoopCase):
         with logged(self, runner, "ERROR"):
             self.assertEqual([runner.discover()["number"] for _ in range(2)], [14, 14])
         self.assertIn("could not read #12's blockers", self.lines()[0])
+
+    def test_an_issue_labelled_next_with_an_open_blocker_waits_and_the_next_one_goes(self):
+        (self.state / "issues.json").write_text(json.dumps([
+            issue(5), issue(12, labels=("loop-ready", "loop-next")), issue(14, labels=("loop-ready", "loop-next"))]))
+        self.blocked_by(12, (13, "open"))
+        runner = loop.Loop(self.work, self.cfg)
+        with logged(self, runner, "WAIT"):
+            self.assertEqual(runner.discover()["number"], 14)
+
+    def test_the_status_queue_and_a_dry_run_show_the_same_order(self):
+        (self.state / "issues.json").write_text(json.dumps([
+            issue(9), issue(12, labels=("loop-ready", "loop-next")), issue(5)]))
+        self.assertEqual(loop.Loop(self.work, self.cfg).discover()["number"], 12)
+        self.assertEqual([row["number"] for row in self.status()["queue"]], [12, 5, 9])
+        self.assertEqual(self.go(dry_run=True), 0)
+        self.assertIn("#12 DISCOVER would pick", self.lines()[-1])
+
+    def test_a_dry_run_leaves_the_next_label_on(self):
+        (self.state / "issues.json").write_text(json.dumps([issue(12, labels=("loop-ready", "loop-next"))]))
+        self.assertEqual(self.go(dry_run=True), 0)
+        self.assertIn("#12 DISCOVER would pick", self.lines()[-1])
+        self.assertFalse(any("loop-next" in c for c in self.calls()), self.calls())
 
     def test_blockers_are_asked_only_up_to_the_issue_it_takes(self):
         (self.state / "issues.json").write_text(json.dumps([issue(12), issue(14)]))
@@ -1337,6 +1385,11 @@ if event["round"] == 1:
         builds = [p for p in self.prompts() if p.startswith("Make the change")]
         self.assertEqual([("anyone can delete it" in p) for p in builds], [False, False])
 
+    def test_the_next_label_comes_off_the_issue_it_picks(self):
+        (self.state / "issues.json").write_text(json.dumps([issue(12, labels=("loop-ready", "loop-next"))]))
+        self.assertEqual(self.go(), 0)
+        self.assertIn("issue edit 12 --remove-label loop-next", self.calls())
+
     def test_a_good_change_opens_a_pull_request_in_five_steps(self):
         self.assertEqual(self.go(), 0)
         steps = [step_of(l) for l in self.lines()]
@@ -1344,6 +1397,7 @@ if event["round"] == 1:
         self.assertIn("#12", self.lines()[0])
         self.assertTrue(any(c.startswith("pr create --base main --head loop/issue-12") for c in self.calls()))
         self.assertIn("issue edit 12 --remove-label loop-ready", self.calls())
+        self.assertFalse(any("loop-next" in c for c in self.calls()), self.calls())
         folder = self.work / ".loop" / "issue-12"
         for name in ("ticket.md", "plan.md", "test-output.txt", "diff.patch", "review.md"):
             self.assertTrue((folder / name).exists(), name)

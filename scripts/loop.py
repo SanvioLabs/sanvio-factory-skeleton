@@ -65,6 +65,7 @@ DEFAULTS = {
     "fields": [],
     "ready_label": "loop-ready",
     "blocked_label": "loop-blocked",
+    "next_label": "loop-next",
     "max_rounds": 5,
     # Dollars one run of an issue may spend, summed over what its agents report as their cost. Checked
     # before each agent starts: once a run is over, the issue is blocked. It can go over by one agent's
@@ -240,14 +241,14 @@ def findings(text, limit=3):
 
 
 def ready(issues, me, cfg):
-    """Every issue the loop may take, lowest number first.
+    """Every issue the loop may take: those labelled next first, then lowest number first.
 
     Skips one already labelled blocked, and one assigned to someone who isn't you.
     """
     eligible = (issue for issue in issues
                 if has_marker(issue, cfg, "ready_label") and not has_marker(issue, cfg, "blocked_label")
                 and (not issue["assignees"] or me in issue["assignees"]))
-    return sorted(eligible, key=lambda issue: issue["number"])
+    return sorted(eligible, key=lambda issue: (not has_marker(issue, cfg, "next_label"), issue["number"]))
 
 
 def fields_problem(cfg, tracker):
@@ -927,6 +928,8 @@ class Loop:
         (folder / "ticket.md").write_text("# #{}: {}\n\n{}\n".format(
             number, issue["title"], issue.get("body") or ""), encoding="utf-8")
         self.log("DISCOVER", 'picked "{}"'.format(issue["title"]), number)
+        if has_marker(issue, self.cfg, "next_label"):
+            self.relabel(number, remove=[self.cfg["next_label"]])
         self.current = number
         self.spent[number] = 0.0
         self.guessed.discard(number)

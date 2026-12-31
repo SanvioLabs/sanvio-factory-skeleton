@@ -412,6 +412,12 @@ class GitHubSignInAndLabelsTest(unittest.TestCase):
         self.assertEqual(self.labels(["go", "stuck here"], cfg)[0], "PASS")
         self.assertEqual(self.labels(["go"], cfg)[2], 'gh label create "stuck here"')
 
+    def test_a_missing_next_label_still_passes_and_says_what_its_for(self):
+        status, line, fix = self.labels(["loop-ready", "loop-blocked"])
+        self.assertEqual((status, fix), ("PASS", None))
+        self.assertIn("loop-next", line)
+        self.assertNotIn("loop-next", self.labels(["loop-ready", "loop-blocked", "Loop-Next"])[1])
+
     def test_labels_that_cant_be_read_warn(self):
         self.assertEqual(self.labels([], code=1)[0], "WARN")
 

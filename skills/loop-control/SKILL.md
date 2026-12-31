@@ -54,6 +54,12 @@ it gets read before it's labelled.
    Azure Boards. Label only issues the person
    has read in this conversation or wrote themselves.
 
+**To put a ready issue first,** ask, then add `loop-next` beside `loop-ready`
+(`gh issue edit <N> --add-label loop-next`). The loop takes it before the
+others, lowest number first among several, and takes `loop-next` off when it
+picks it. It doesn't interrupt the issue under way, and a blocked, waiting or
+someone else's issue still waits. `next_label` in `loop.json` renames it.
+
 ## Start it
 
 1. Run `python3 scripts/check_setup.py`. Fix or name any FAIL before going on.

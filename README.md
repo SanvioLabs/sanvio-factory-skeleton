@@ -229,7 +229,7 @@ One issue is one turn of five steps:
 
 | Step | What happens |
 |---|---|
-| Discover | Takes the lowest-numbered open issue labelled `loop-ready` that isn't blocked, someone else's, or waiting for another issue ([*Issues that wait for others*](#issues-that-wait-for-others)). For an epic, its next sub-issue ([*Epics*](#epics)) |
+| Discover | Takes the lowest-numbered open issue labelled `loop-ready` that isn't blocked, someone else's, or waiting for another issue ([*Issues that wait for others*](#issues-that-wait-for-others)), taking one labelled `loop-next` first ([*Putting an issue first*](#putting-an-issue-first)). For an epic, its next sub-issue ([*Epics*](#epics)) |
 | Shape | A fresh agent writes the smallest plan that would count as done |
 | Build | A fresh agent makes the change in a git worktree in `~/.sanvio-loop/`, outside this clone |
 | Validate | The loop runs your tests itself, then a fresh agent reads the plan, the diff and the test output and ends with `VERDICT: PASS` or `VERDICT: FIX` |
@@ -272,6 +272,16 @@ work was merged if that matters. Two issues that block each other both wait, and
 their `WAIT` lines name each other. If GitHub can't say what blocks an issue, the
 loop logs an `ERROR` line and leaves it. This is for GitHub Issues. On Azure
 Boards or Jira, use an epic.
+
+### Putting an issue first
+
+Add `loop-next` to an issue that's already `loop-ready`, and the loop takes it
+before the others, lowest number first if several have it. It never interrupts
+the issue under way, and a blocked issue, someone else's or one waiting for
+another still waits. The loop takes `loop-next` off when it picks the issue; a
+dry run leaves it on. On an epic it stays on until the epic is done, so the
+epic keeps going first. The label is optional: make it with
+`gh label create loop-next`, or rename it with `next_label` in `loop.json`.
 
 ### Epics
 
@@ -320,6 +330,7 @@ Settings go in a `loop.json` at the root. Every key is optional:
 | `test_command` | `python3 -m unittest discover -s tests`. Empty (`""`) skips the tests |
 | `base` | `main`. The branch every round is built from |
 | `ready_label`, `blocked_label` | `loop-ready`, `loop-blocked` |
+| `next_label` | `loop-next`. A ready issue with it goes first ([*Putting an issue first*](#putting-an-issue-first)) |
 | `poll_seconds` | `60`. How long `./factory run` waits before looking again when nothing is ready |
 | `worktree_dir` | `~/.sanvio-loop/<your factory's folder name>`. Where each issue's checkout goes |
 | `max_rounds` | `5` |

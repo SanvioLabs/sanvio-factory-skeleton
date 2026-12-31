@@ -11,6 +11,26 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-31 · `loop-next` puts a ready issue at the front of the line
+
+Add `loop-next` to an issue that's labelled `loop-ready`, and the loop takes it
+before the others, lowest number first if several have it. A blocked issue,
+someone else's, or one waiting for another still waits, and the issue under way
+is never interrupted. The loop takes the label off when it picks the issue; a
+dry run leaves it on. On an epic the label stays until the epic is done. The
+queue in `.loop/status.json` and `run --dry-run` show the new order. The label
+is optional: the setup check still passes without it and only notes it's
+missing. `next_label` in `loop.json` renames it.
+
+**In short:** you can tell the loop which ready issue to do next.
+
+Files: `scripts/loop.py`, `scripts/check_setup.py`, `tests/test_loop.py`,
+`tests/test_check_setup.py`, `README.md`, `skills/loop-control/SKILL.md`.
+
+**Do:** nothing unless you want it. To use it, make the label
+(`gh label create loop-next`, or the tag on Azure Boards or Jira). Once anyone
+adds it, the loop picks issues in a different order.
+
 ## 2026-12-31 · The container's list of allowed hosts can't be changed while it runs
 
 The container's firewall is now set once, at the start. Before, an agent working in the
