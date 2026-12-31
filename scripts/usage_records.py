@@ -69,13 +69,19 @@ def json_lines(text):
                 yield found
 
 
-def from_result(out):
-    """(session id, [used]) from the last {"type": "result"} line an agent printed. Claude Code's has modelUsage, by
-    model. Another agent's wrapper can give "usage" as a list in this file's own names. ([] when neither is there.)"""
+def last_result(out):
+    """The last {"type": "result"} line an agent printed, or None."""
     result = None
     for found in json_lines(out):
         if found.get("type") == "result":
             result = found
+    return result
+
+
+def from_result(out):
+    """(session id, [used]) from the last {"type": "result"} line an agent printed. Claude Code's has modelUsage, by
+    model. Another agent's wrapper can give "usage" as a list in this file's own names. ([] when neither is there.)"""
+    result = last_result(out)
     if result is None:
         return None, []
     session, models, total = name(result.get("session_id"), SESSION), result.get("modelUsage"), result.get("usage")
@@ -147,8 +153,10 @@ def program(cmd):
 
 def read(cmd, out, err):
     """(agent, session id, [used]) for one agent run. An agent that said nothing has one used of nulls, so its session
-    is still counted."""
+    is still counted. A wrapper runs as python3 or the like, so its result line can say which "agent" it ran."""
     agent = program(cmd)
+    if agent not in READS:
+        agent = name((last_result(out) or {}).get("agent"), SESSION) or agent
     session, found = from_codex(err) if agent == "codex" else from_result(out)
     return agent, session, found or [used()]
 

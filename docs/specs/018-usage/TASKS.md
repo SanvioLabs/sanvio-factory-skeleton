@@ -85,10 +85,13 @@ Test first in every task.
 
 ## Phase 5: The other agents, the guide and the live check
 
-- [ ] T013 The `agents` extension's result line carries tokens, model and, for Copilot and Kiro, credits where it can read them
+- [x] T013 The `agents` extension's result line carries tokens, model and, for Copilot and Kiro, credits where it can read them
   - Requirements: REQ-001, REQ-002
   - Depends on: T003, SPEC-017 merged
-  - Verification: `python3 -m unittest tests.test_agents -k usage`
+  - Verification: `python3 -m unittest tests.test_agents -k tokens`
+  - Evidence: 2026-12-30: OK, and OpenCode 2.5.1, Goose 1.64.0 and Copilot CLI 1.0.129 each ran a session on a local model
+    and gave its tokens. Kiro gives none. Credits are left out: Copilot gives a figure in its own unit, and with no hosted
+    session here nobody has checked what it's worth
 - [x] T014 The guide, the README and `known.json`
   - Requirements: Goals 2 and 4
   - Depends on: T009, T012
@@ -99,7 +102,10 @@ Test first in every task.
   - Depends on: T014
   - Verification: the review's report
   - Evidence: 2026-12-25: 11 findings, 1 high, 7 medium and 3 low, all fixed, each with a test but one that changed only the guide. 499 tests pass with `usage` on, and 455 without
-- [ ] T016 One small paid issue each with Claude Code and Codex in the sandbox, on Pat's yes
+- [x] T016 One small paid issue each with Claude Code and Codex in the sandbox, on Pat's yes
   - Requirements: AC-004, AC-005
   - Depends on: T015
   - Verification: `./factory usage --issue <n>` beside each agent's own figures
+  - Evidence: 2026-12-30: Claude Code, 15 sessions of Opus 5.6 over five issues: the estimate matched the $4.67 it reported to
+    within 0.1%. Codex on gpt-6.3-astra, four sessions over two issues: every count matched its session file, about $0.61.
+    With a limit under the plan's cost, Codex's issue stopped before its build

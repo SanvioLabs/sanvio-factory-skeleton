@@ -108,6 +108,13 @@ class AnotherAgent(Case):
         self.assertEqual(usage.read(["python3", "agents.py"], out, "")[2],
                          [dict(NONE, model="m", input=1, cache_read=2, cache_write=3, output=4, credits=0.5)])
 
+    def test_a_wrapper_can_say_which_agent_it_ran(self):
+        line = lambda agent: json.dumps({"type": "result", "result": "x", "agent": agent})  # noqa: E731
+        self.assertEqual(usage.read(["/usr/bin/python3", "agents.py"], line("goose"), "")[0], "goose")
+        for wrong in ("a long SECRET", "", None, 7, ["goose"]):
+            self.assertEqual(usage.read(["python3", "agents.py"], line(wrong), "")[0], "python3")
+        self.assertEqual(usage.read(["claude"], line("goose"), "")[0], "claude")
+
     def test_plain_text_is_still_counted_and_isnt_warned_about(self):
         self.assertIsNone(usage.keep(self.tmp, ["kiro-cli"], "Plan: do it.", "", ok=True)[1])
         self.assertEqual([(r["agent"], r["output"], r["ok"]) for r in self.records()], [("kiro-cli", None, True)])
