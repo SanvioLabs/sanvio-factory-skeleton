@@ -100,6 +100,21 @@ class CheckSetupTest(unittest.TestCase):
 
     # -- the agents loop.json names
 
+    def test_a_clone_with_no_name_or_email_for_commits_fails_until_it_has_them(self):
+        nobody = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+        kept = {k: v for k, v in os.environ.items() if k != "EMAIL" and not k.startswith(("GIT_AUTHOR", "GIT_COMMITTER"))}
+        git = ["git", "-C", str(self.root), "config"]
+        with mock.patch.dict(os.environ, dict(kept, **nobody), clear=True):
+            # Not left to git's guess from the computer's name, which some computers have a good enough one for.
+            subprocess.run(git + ["user.useConfigOnly", "true"], check=True)
+            code, out = self.run_check()
+            self.assertEqual(code, 1, out)
+            self.assertIn("FAIL  author: git doesn't know whose name", out)
+            self.assertIn("For this repo only: git config user.name", out)
+            subprocess.run(git + ["user.name", "Sam"], check=True)
+            subprocess.run(git + ["user.email", "sam@example.invalid"], check=True)
+            self.assertEqual(check_setup.check_author(self.root)[0], "PASS")
+
     def test_an_agent_that_isnt_installed_fails_and_names_the_setting(self):
         code, out = self.run_check(which=lambda tool: None if tool == "claude" else "/usr/bin/" + tool)
         self.assertEqual(code, 1)
@@ -124,16 +139,17 @@ class CheckSetupTest(unittest.TestCase):
                 (self.root / "loop.json").write_text(json.dumps(cfg))
                 code, out = self.run_check()
                 self.assertEqual(code, 0, out)
-                self.assertIn("WARN  agents: Codex (" + " and ".join(settings) + ")", out)
+                self.assertEqual(out.count("WARN"), 1, out)  # one warning about cost, not two
+                self.assertIn("on Codex, loop.json's " + " and ".join(settings) + ": it", out)
                 self.assertIn("max_issue_cost_usd", out)
                 self.assertNotIn("private-value", out)
 
     def test_the_budget_warning_needs_both_a_limit_and_a_codex_command(self):
         for cfg in ({"agent": "codex exec -"}, {"reader_agent": "codex", "max_issue_cost_usd": 0},
                     {"agent": "claude -p codex", "max_issue_cost_usd": 5}):
-            self.assertEqual(check_setup.check_agents(self.root, lambda tool: "/bin/x", cfg)[0], "PASS")
+            self.assertIsNone(check_setup.check_cost(cfg), cfg)
         cfg = {"agent": "codex exec -", "max_issue_cost_usd": 5}
-        self.assertEqual(check_setup.check_agents(self.root, lambda tool: "/bin/x", cfg)[0], "WARN")
+        self.assertEqual(check_setup.check_cost(cfg)[0], "WARN")
         self.assertEqual(check_setup.check_agents(self.root, lambda tool: None, cfg)[0], "FAIL")
 
     def test_an_agent_by_a_path_in_the_clone_is_found_and_an_empty_one_fails(self):
@@ -148,7 +164,7 @@ class CheckSetupTest(unittest.TestCase):
         codex = {"max_issue_cost_usd": 5, "agent": "codex exec -", "reader_agent": "claude -p"}
         status, line, fix = check_setup.check_cost(codex)
         self.assertEqual(status, "WARN")
-        self.assertIn("loop.json's agent, spends", line)
+        self.assertIn("nothing enforces max_issue_cost_usd, $5.00, on Codex, loop.json's agent:", line)
         self.assertIn("./factory add usage", fix)
         for cfg in ({}, {"max_issue_cost_usd": 5}, dict(codex, cost="usage"), dict(codex, max_issue_cost_usd=0),
                     {"max_issue_cost_usd": 5, "agent": " "}):
