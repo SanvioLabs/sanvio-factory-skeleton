@@ -666,7 +666,10 @@ Commits carry the name and email set in your clone (`git config user.name`), or
 container would call every CRLF file modified; a clone from before
 2026-12-21 needs cloning again to pick that up. The container exits with the loop's code. It keeps your machine's
 credentials and network out; it doesn't limit what runs inside it among the
-hosts it allows, and it can read and change the shared workspace.
+hosts it allows, and it can read and change the shared workspace. The list of
+hosts is read once, at the start, so restart the container after you change
+`egress_allow`. An agent can change `loop.json` in a shared workspace too, for the
+next start, so mount a clone you use for nothing else and check that file.
 
 ### In a Docker Sandbox
 

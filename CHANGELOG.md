@@ -11,6 +11,22 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-31 · The container's list of allowed hosts can't be changed while it runs
+
+The container's firewall is now set once, at the start. Before, an agent working in the
+container could have set it again with hosts of its own, or used it to act as root inside the
+container. Now a second run changes nothing, the script takes only `loop.json` from the
+workspace, and nothing the loop starts can become root.
+
+**In short:** an agent in the container can no longer widen its own network access.
+
+Files: `.devcontainer/init-firewall.sh`, `.devcontainer/start.py`,
+`.github/workflows/ci.yml`, `README.md`, `tests/test_container.py`,
+`docs/specs/005-team-run/SPEC.md`.
+
+**Do:** if you run the loop in the container, take the two `.devcontainer/` files and build
+the image again. After you change `egress_allow`, restart the container.
+
 ## 2026-12-31 · The loop waits for an issue's blockers
 
 Mark an issue as blocked by another on GitHub, and the loop leaves it until every blocker

@@ -114,6 +114,7 @@ REQ-002's `core.symlinks` note left the README in #35: the repo holds no links.
 |---|---|
 | SEC-001 | No credential in the image, a layer, the log or a metrics record (REQ-004, REQ-009). |
 | SEC-002 | The firewall applies before the loop starts, and the loop doesn't start without it (REQ-005). |
+| SEC-003 | The firewall is set once in a container's life, before any agent runs, and takes nothing but `loop.json` from the workspace. Nothing the loop starts can become root. |
 
 ## Constraints
 
