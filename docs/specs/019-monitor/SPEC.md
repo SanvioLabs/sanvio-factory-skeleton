@@ -171,6 +171,8 @@ extensions repo a new `extensions/monitor/` and changes to `projects`, `voice` a
 | REQ-010 | Event-Driven | When an issue ends or its pull request closes, and the hooks are on, one line shall be added to the history. |
 | REQ-011 | Ubiquitous | Trends shall say which day its history starts, how many issues each figure rests on, and show no middle value from fewer than five. |
 | REQ-012 | Unwanted | If the page can't tell whether a loop is running, then it shall say so, give the time of the loop's last write, and offer no Start button. |
+| REQ-013 | Ubiquitous | One line at the top shall say what the loop is working on, by title, and how many issues need the person, or that it can't tell. |
+| REQ-014 | Event-Driven | When a person asks to be shown around, the page shall explain its parts one at a time, with the words on screen. It shall speak them only with a voice kept on that computer. |
 | REQ-009 | Ubiquitous | The page shall work with a keyboard alone, at 400 pixels wide, and never tell a state by colour alone. |
 
 ## Acceptance Criteria

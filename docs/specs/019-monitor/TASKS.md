@@ -101,6 +101,7 @@ Test first in every task.
   - Requirements: Goal 1, AC-006
   - Depends on: T015
   - Verification: what they said, noted here without their name
+  - Note: tried on 2026-12-31 on a page with made-up issues, and not met. The person got both answers right with no help, but took a few minutes: they didn't know where to start. The page now opens with one line that says both, and has a spoken tour (REQ-013, REQ-014). It needs a second person, since the first knows the page now
 
 ## Phase 5: Trends, for `2027.03`
 
