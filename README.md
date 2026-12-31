@@ -174,6 +174,7 @@ the rule.
 |---|---|---|
 | Codex, and any tool that reads `AGENTS.md` | [`AGENTS.md`](AGENTS.md) | The real file |
 | Claude Code | [`CLAUDE.md`](CLAUDE.md) | `@AGENTS.md`, plus one warning for a session started in the wrong folder |
+| OpenCode | [`AGENTS.md`](AGENTS.md), [`opencode.json`](opencode.json) | The real file, plus the steering file its `@` line names, which OpenCode doesn't load by itself. It also keeps OpenCode from sharing sessions online |
 
 Skills and agents work the same way: the real file lives in [`skills/`](skills/) or
 [`agents/`](agents/), and [`AGENTS.md`](AGENTS.md) names it so every tool can find it. For a
