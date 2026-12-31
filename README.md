@@ -227,7 +227,7 @@ One issue is one turn of five steps:
 
 | Step | What happens |
 |---|---|
-| Discover | Takes the lowest-numbered open issue labelled `loop-ready` that isn't blocked or someone else's. For an epic, its next sub-issue ([*Epics*](#epics)) |
+| Discover | Takes the lowest-numbered open issue labelled `loop-ready` that isn't blocked, someone else's, or waiting for another issue ([*Issues that wait for others*](#issues-that-wait-for-others)). For an epic, its next sub-issue ([*Epics*](#epics)) |
 | Shape | A fresh agent writes the smallest plan that would count as done |
 | Build | A fresh agent makes the change in a git worktree in `~/.sanvio-loop/`, outside this clone |
 | Validate | The loop runs your tests itself, then a fresh agent reads the plan, the diff and the test output and ends with `VERDICT: PASS` or `VERDICT: FIX` |
@@ -256,6 +256,20 @@ Two rounds in a row in which the builder changes nothing end the issue as
 blocked, since more would cost the same and end the same. The first of the two is
 still tested and reviewed. What the builder said is in `build.md`, in the
 issue's folder on that machine.
+
+### Issues that wait for others
+
+Mark an issue as blocked by another on GitHub (*Relationships* on its page), and
+the loop leaves it until every issue it's blocked by is closed. So you can label
+a whole set `loop-ready` at once, and their blockers set the order. One `WAIT`
+line names the blockers still open, and other ready issues go meanwhile. An
+epic's blockers hold all of it, and a sub-issue's hold its epic at that point.
+
+A closed blocker counts as done whatever it was closed for, so check that its
+work was merged if that matters. Two issues that block each other both wait, and
+their `WAIT` lines name each other. If GitHub can't say what blocks an issue, the
+loop logs an `ERROR` line and leaves it. This is for GitHub Issues. On Azure
+Boards or Jira, use an epic.
 
 ### Epics
 
@@ -341,8 +355,9 @@ clone.
 
 With `"stop_on_block": true`, the loop takes
 no issue while any open issue carries `loop-blocked`, and logs one `WAIT` line
-naming it. Use it when your issues depend on each other, so a failure isn't
-built on. Take the label off once it's fixed, and the loop goes on.
+naming it. Use it when any failure should stop everything. When only some
+issues depend on others, mark those as blocked instead
+([*Issues that wait for others*](#issues-that-wait-for-others)), and the rest go on. Take the label off once it's fixed, and the loop goes on.
 
 If the loop tries to block an issue and the tracker can't confirm the label
 changes, the loop exits with code 1 even with `stop_on_block` off. Otherwise it
@@ -546,7 +561,7 @@ lines up and estimates the dollars where an agent gives none. Lines are dropped 
 ### Trackers and code hosts
 
 The loop never calls GitHub itself. It asks a
-tracker for its work (ready items, blocked ones, an epic's children, labels,
+tracker for its work (ready items, blocked ones, what each waits for, an epic's children, labels,
 comments) and a code host for pull requests, both through
 [`scripts/adapters/repo/`](scripts/adapters/repo/). `loop.json`'s `"tracker"` and `"code_host"` name
 them, `"github"` by default, so nothing changes on GitHub. Another name loads

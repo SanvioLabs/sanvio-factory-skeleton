@@ -58,6 +58,12 @@ class Tracker(Adapter):
         """An epic's or feature's child items, as item()s, in the tracker's own order. [] when it has none."""
         raise NotImplementedError
 
+    def blockers(self, number):
+        """The open items the tracker says block this one, each as a person names it: #13, or owner/repo#13 for one
+        elsewhere. The loop leaves the item until there are none. Never a title: these go in the log. [] where the
+        adapter can't read them, as one from before 2027.01."""
+        return []
+
     def state(self, number):
         """open or closed."""
         raise NotImplementedError

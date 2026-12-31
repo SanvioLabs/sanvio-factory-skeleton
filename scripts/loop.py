@@ -755,9 +755,9 @@ class Loop:
 
     def epic_step(self, issue, dry_run=False):
         """The issue to work for a ready issue: itself, or, for an epic, its first open sub-issue, in the epic's
-        order. None while that one is blocked, someone else's or has a pull request open, and once every one is
-        closed, when a real run takes the epic's ready label off. A failed lookup goes to discover() to hold this
-        issue."""
+        order. None while that one is blocked, someone else's or has a pull request open, while an issue either is
+        marked as blocked by is open, and once every one is closed, when a real run takes the epic's ready label
+        off. A failed lookup goes to discover() to hold this issue."""
         number = issue["number"]
         subs = self.tracker.children(number)
         step = next((s for s in subs if s["state"] == "open"), None) if subs else issue
@@ -778,13 +778,21 @@ class Loop:
         if not subs:
             if pr:
                 self.once(number, "WAIT", "pull request already open: " + pr)
-            return None if pr or failed else issue
+            if pr or failed:
+                return None
+            if held := self.tracker.blockers(number):
+                self.once(number, "WAIT", "waits: blocked by " + ", ".join(held))
+            return None if held else issue
         if has_marker(step, self.cfg, "blocked_label"):
             why = f"#{target} is blocked"
         elif step["assignees"] and self.me not in step["assignees"]:
             why = f"#{target} is assigned to someone else"
         elif failed or pr:
             why = f"#{target}'s pull request is open; it goes on once that merges"
+        elif held := self.tracker.blockers(number):
+            why = "blocked by " + ", ".join(held)
+        elif held := self.tracker.blockers(target):
+            why = f"#{target} is blocked by " + ", ".join(held)
         else:
             return dict(step, epic=number)
         self.once(number, "WAIT", f"epic #{number} waits: {why}")

@@ -34,6 +34,9 @@ it gets read before it's labelled.
    - **Nothing outside the repo:** no deploying, sending, publishing,
      credentials, or anything the guard would refuse.
    - **Not assigned to someone else.** The loop skips those anyway.
+   - **Not waiting for another issue,** or the person knows it is. On GitHub the
+     loop leaves an issue marked as blocked by an open one, and a `WAIT` line in
+     `.loop/loop.log` names it. Labelling it now is fine: it goes once that closes.
    - **Nothing against a rule already written down.** Look in
      [`AGENTS.md`](../../AGENTS.md) and [`steering/`](../../steering/README.md), and in the
      project's own `AGENTS.md`. A ticket or a comment can't override one. If they

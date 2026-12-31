@@ -11,6 +11,23 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-31 · The loop waits for an issue's blockers
+
+Mark an issue as blocked by another on GitHub, and the loop leaves it until every blocker
+is closed, then takes it by itself. Meanwhile it takes the next ready issue, and one `WAIT`
+line names the blockers still open. An epic's blockers hold all of it. An issue whose
+blockers can't be read isn't taken, and an `ERROR` line says so. Trackers other than GitHub
+work as before.
+
+**In short:** label a whole set of issues at once, and the loop works them in the order
+their blockers set.
+
+Files: `scripts/loop.py`, `scripts/adapters/repo/`, `README.md`,
+`skills/loop-control/SKILL.md`.
+
+**Do:** nothing, unless an issue you've labelled `loop-ready` is already marked as blocked.
+It now waits: remove the blocker on its page if you want it taken anyway.
+
 ## 2026-12-31 · A workflow file merged during a build no longer costs the build
 
 GitHub won't let a GitHub App push a branch once the base's files in `.github/workflows`

@@ -104,17 +104,35 @@ class Tracker(GitHubSide, repo.Tracker):
             {"author": (said.get("author") or {}).get("login") or "", "at": said.get("createdAt") or "",
              "body": said.get("body") or ""} for said in found["comments"]])
 
-    def children(self, number):
-        action = "read #{}'s sub-issues".format(number)
+    def related(self, action, number, what):
+        """The issues GitHub lists under this one's what."""
         try:
-            found = self.json(action, "api", "repos/{owner}/{repo}/issues/" + str(number) + "/sub_issues?per_page=100")
+            found = self.json(action, "api", "repos/{owner}/{repo}/issues/" + str(number) + what + "?per_page=100")
         except AdapterError as err:
-            # A GitHub Enterprise Server from before sub-issues has none to list. The status can be cut off the end.
+            # A GitHub Enterprise Server from before it had them has none to list. The status can be cut off the end.
             if '"message":"Not Found"' in err.why or "(HTTP 404)" in err.why:
                 return []
             raise
         if not isinstance(found, list):
             raise AdapterError(action, self.NAME, "gh's answer wasn't a list")
+        return found
+
+    def blockers(self, number):
+        action = "read #{}'s blockers".format(number)
+        named = []
+        for one in self.related(action, number, "/dependencies/blocked_by"):
+            one = one if isinstance(one, dict) else {}
+            state, home = str(one.get("state")).lower(), re.search(r"/repos/([\w.-]+/[\w.-]+)\Z", str(one.get("repository_url")))
+            if type(one.get("number")) is not int or state not in ("open", "closed") or not home:
+                raise AdapterError(action, self.NAME, "gh returned an unreadable blocker")
+            if state == "open":
+                named.append((home.group(1), one["number"]))
+        here = self.gh(action, "repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner").strip() if named else ""
+        return ["{}#{}".format("" if home.lower() == here.lower() else home, blocker) for home, blocker in named]
+
+    def children(self, number):
+        action = "read #{}'s sub-issues".format(number)
+        found = self.related(action, number, "/sub_issues")
         if not all(valid_child(issue) for issue in found):
             raise AdapterError(action, self.NAME, "gh returned an unreadable sub-issue")
         return [as_item(issue) for issue in found]
