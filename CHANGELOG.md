@@ -52,6 +52,16 @@ Files: `scripts/loop.py`.
 
 **Do:** nothing. For an issue already blocked this way, take `loop-blocked` off and put
 `loop-ready` back: its next run merges the base in.
+## 2026-12-31 · OpenCode loads the working rules
+
+Start [OpenCode](https://opencode.ai) in your factory and it now loads
+`steering/operating.md`, as Claude Code does. Before, it saw only the line that points
+there. Sharing a session online is off. The loop doesn't change.
+
+Files: `opencode.json`, `README.md`, `tests/test_opencode.py`.
+
+**Do:** nothing. If you add an `@steering/` line to `AGENTS.md`, add the same file to
+`instructions` in `opencode.json`.
 
 ## 2026-12-31 · The setup check asks whether git can commit
 
