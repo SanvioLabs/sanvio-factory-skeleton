@@ -212,6 +212,34 @@ class GitHub(unittest.TestCase):
         with self.assertRaises(adapters.AdapterError):
             self.tracker().children(12)
 
+    def test_blockers_are_the_open_ones_and_another_repos_is_named_in_full(self):
+        key = "api repos/{owner}/{repo}/issues/12/dependencies/blocked_by?per_page=100"
+        api = "https://api.github.com/repos/"
+        here = {"number": 13, "state": "open", "title": "private", "repository_url": api + "acme/app"}
+        self.answers["repo view"] = (0, "Acme/app\n")
+        self.answers[key] = (0, json.dumps([here, dict(here, number=14, state="closed"),
+                                            dict(here, number=7, repository_url=api + "acme/other.site")]))
+        self.assertEqual(self.tracker().blockers(12), ["#13", "acme/other.site#7"])
+        self.answers[key] = (0, json.dumps([dict(here, state="closed")]))
+        del self.answers["repo view"]  # with none open, nothing more is asked
+        self.assertEqual(self.tracker().blockers(12), [])
+        self.answers[key] = (1, "gh: Not Found (HTTP 404)")
+        self.assertEqual(self.tracker().blockers(12), [])
+
+    def test_blockers_that_cant_be_read_are_an_error_not_none(self):
+        key = "api repos/{owner}/{repo}/issues/12/dependencies/blocked_by?per_page=100"
+        here = {"number": 13, "state": "open", "repository_url": "https://api.github.com/repos/acme/app"}
+        for said in ((1, "gh: Forbidden (HTTP 403)"), (0, "{}"), (0, ""), (0, "[null]"), (0, json.dumps([dict(here, state="?")])),
+                     (0, json.dumps([dict(here, number="13")])), (0, json.dumps([dict(here, repository_url="x\ny")])),
+                     (0, json.dumps([dict(here, repository_url=None)]))):
+            self.answers[key] = said
+            with self.subTest(said), self.assertRaisesRegex(adapters.AdapterError, "could not read #12's blockers"):
+                self.tracker().blockers(12)
+
+    def test_a_tracker_that_cant_read_blockers_has_none(self):
+        self.assertEqual(repo.Tracker.blockers(None, 12), [])
+        self.assertNotIn("blockers", repo.Tracker.METHODS)
+
     def test_one_unreadable_child_fails_the_whole_lookup(self):
         key = "api repos/{owner}/{repo}/issues/12/sub_issues?per_page=100"
         valid = {"number": 20, "state": "open", "labels": [], "assignees": []}

@@ -204,6 +204,12 @@ elif args[:1] == ["api"] and "/sub_issues" in args[1]:
     number = args[1].split("/sub_issues")[0].split("/")[-1]
     path = os.path.join(state, "sub-{}.json".format(number))
     print(open(path).read() if os.path.exists(path) else "[]")
+elif args[:1] == ["api"] and "/dependencies/blocked_by" in args[1]:
+    number = args[1].split("/dependencies")[0].split("/")[-1]
+    path = os.path.join(state, "blockers-{}.json".format(number))
+    print(open(path).read() if os.path.exists(path) else "[]")
+elif args[:2] == ["repo", "view"]:
+    print("acme/app")
 elif args[:2] == ["pr", "list"]:
     path = os.path.join(state, "open-prs")
     head = args[args.index("--head") + 1] if "--head" in args else ""
@@ -313,6 +319,12 @@ class LoopCase(unittest.TestCase):
     def prompts(self):
         return [p for p in (self.state / "prompts").read_text().split("\n=====\n") if p.strip()]
 
+    def blocked_by(self, number, *blockers):
+        """GitHub's answer about an issue: each blocker as (number, state) or (number, state, repo)."""
+        (self.state / "blockers-{}.json".format(number)).write_text(json.dumps([
+            {"number": one[0], "state": one[1], "title": "A secret title",
+             "repository_url": "https://api.github.com/repos/" + (one[2] if len(one) > 2 else "acme/app")} for one in blockers]))
+
     def sub(self, number, state="open", labels=(), assignees=()):
         found = issue(number, labels=labels, assignees=assignees, title="Step {}".format(number))
         found["state"] = state
@@ -418,6 +430,51 @@ class TestWithoutGit(LoopCase):
         self.go()
         self.assertFalse(any(c.startswith("pr create") for c in self.calls()))
         self.assertTrue(any("epic #12 waits" in l and "#21" in l and "pull request" in l for l in self.lines()))
+
+    def test_an_issue_with_an_open_blocker_waits_and_the_next_one_goes(self):
+        (self.state / "issues.json").write_text(json.dumps([issue(12), issue(14)]))
+        self.blocked_by(12, (11, "closed"), (13, "open"), (7, "open", "acme/other"))
+        runner = loop.Loop(self.work, self.cfg)
+        with logged(self, runner, "WAIT"):  # once a run, though it's asked at every look
+            self.assertEqual([runner.discover()["number"] for _ in range(2)], [14, 14])
+        self.assertTrue(self.lines()[0].endswith("waits: blocked by #13, acme/other#7"), self.lines())
+        self.blocked_by(12, (11, "closed"), (13, "closed"), (7, "closed", "acme/other"))
+        self.assertEqual(runner.discover()["number"], 12)
+
+    def test_an_issue_asked_for_by_number_still_waits_for_its_blocker(self):
+        (self.state / "issues.json").write_text(json.dumps([issue(12), issue(14)]))
+        self.blocked_by(12, (13, "open"))
+        self.assertEqual(self.go(only=12), 0)
+        self.assertEqual([step_of(l) for l in self.lines()], ["WAIT", "IDLE"])
+        self.assertEqual(self.go(dry_run=True), 0)
+        self.assertIn("blocked by #13", self.lines()[-2])
+        self.assertIn("#14 DISCOVER would pick", self.lines()[-1])
+
+    def test_a_blocker_holds_an_epic_whether_its_the_epics_or_its_next_sub_issues(self):
+        (self.state / "issues.json").write_text(json.dumps([issue(12, title="The epic"), issue(14)]))
+        (self.state / "sub-12.json").write_text(json.dumps([self.sub(21), self.sub(22)]))
+        for held, why in ((12, "epic #12 waits: blocked by #13"), (21, "epic #12 waits: #21 is blocked by #13")):
+            with self.subTest(held=held):
+                self.blocked_by(held, (13, "open"))
+                runner = loop.Loop(self.work, self.cfg)
+                with logged(self, runner, "WAIT"):
+                    self.assertEqual(runner.discover()["number"], 14)
+                self.assertTrue(self.lines()[-1].endswith(why), self.lines())
+                self.blocked_by(held)
+        self.assertEqual(loop.Loop(self.work, self.cfg).discover()["number"], 21)
+
+    def test_blockers_that_cant_be_read_hold_the_issue_with_one_error(self):
+        (self.state / "issues.json").write_text(json.dumps([issue(12), issue(14)]))
+        (self.state / "blockers-12.json").write_text("{}")
+        runner = loop.Loop(self.work, self.cfg)
+        with logged(self, runner, "ERROR"):
+            self.assertEqual([runner.discover()["number"] for _ in range(2)], [14, 14])
+        self.assertIn("could not read #12's blockers", self.lines()[0])
+
+    def test_blockers_are_asked_only_up_to_the_issue_it_takes(self):
+        (self.state / "issues.json").write_text(json.dumps([issue(12), issue(14)]))
+        self.assertEqual(loop.Loop(self.work, self.cfg).discover()["number"], 12)
+        self.assertEqual(len([c for c in self.calls() if "blocked_by" in c]), 1)
 
     def test_an_epic_with_every_sub_issue_closed_loses_its_label_and_says_so(self):
         (self.state / "issues.json").write_text(json.dumps([issue(12, title="The epic")]))
