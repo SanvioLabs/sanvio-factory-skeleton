@@ -982,7 +982,7 @@ class Loop:
         # not look again in a round whose tests failed.
         last_review = last_tests = last_found = ""
         sent_back = folder / "findings.txt"
-        nothing = False  # whether the last round ended with no change on the branch at all
+        idle = 0  # how many rounds in a row the builder has changed nothing
         for round_no in range(1, self.cfg["max_rounds"] + 1):
             if self.halt(number, "before round {}".format(round_no)):
                 return
@@ -1011,8 +1011,8 @@ class Loop:
             self.log("BUILD", "round {} done {} file{}".format(
                 round_no, len(changed), "" if len(changed) == 1 else "s"), number)
             (folder / "build.md").write_text(said[-OUTPUT_CAP:], encoding="utf-8")
-            before, nothing = nothing, self.git("diff", "--quiet", "origin/{}...HEAD".format(self.cfg["base"]), cwd=tree)[0] == 0
-            if before and nothing:
+            idle = 0 if changed else idle + 1
+            if idle == 2:  # the first got another review, in case the change was right and the last review wrong
                 problems.append("round {}: the builder changed nothing again".format(round_no))
                 self.lesson(number, round_no, problems, passed=False)
                 return self.block(number, "the builder changed nothing, two rounds in a row. What it said is in "

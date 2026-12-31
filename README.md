@@ -252,9 +252,10 @@ away, even if the reviewer printed PASS. There's no verdict, so
 the machine that ran the loop. The next completed review replaces it with
 `review.md`.
 
-Two rounds in a row that leave the branch with no change at all end the issue
-as blocked, since more would cost the same and end the same. What the builder said
-is in `build.md`, in the issue's folder on that machine.
+Two rounds in a row in which the builder changes nothing end the issue as
+blocked, since more would cost the same and end the same. The first of the two is
+still tested and reviewed. What the builder said is in `build.md`, in the
+issue's folder on that machine.
 
 ### Epics
 
