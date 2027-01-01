@@ -11,6 +11,19 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-31 · `./factory add kanban`
+
+The `kanban` extension is on the list, so `add` finds it by name. It keeps one
+label on each GitHub ticket for where the loop has it, from Backlog to Done, and
+a board that groups by label then shows the loop's work. `CATALOG.md` has it, and
+the `tickets` extension's new `create-ticket` skill.
+
+**In short:** you can see where each ticket is on your own GitHub board.
+
+Files: `extensions/known.json`, `CATALOG.md`, `README.md`, `tests/test_extensions.py`.
+
+**Do:** nothing unless you want it. Then run `./factory add kanban`.
+
 ## 2026-12-31 · `loop-next` puts a ready issue at the front of the line
 
 Add `loop-next` to an issue that's labelled `loop-ready`, and the loop takes it
