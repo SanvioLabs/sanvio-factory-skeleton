@@ -765,7 +765,7 @@ class Loop:
         if step is None:
             if not dry_run:
                 label = self.cfg["ready_label"]
-                self.relabel(number, remove=[label])
+                self.relabel(number, remove=[self.cfg[k] for k in ("ready_label", "next_label") if has_marker(issue, self.cfg, k)])
                 self.comment(number, f"Every sub-issue is closed, so the loop is done with this epic and took {label} off.")
                 self.log("EPIC", f"every sub-issue is closed; took {label} off", number)
             return None

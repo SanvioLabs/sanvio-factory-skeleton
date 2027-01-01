@@ -524,6 +524,16 @@ class TestWithoutGit(LoopCase):
         self.assertEqual(loop.Loop(self.work, self.cfg).discover()["number"], 12)
         self.assertEqual(len([c for c in self.calls() if "blocked_by" in c]), 1)
 
+    def test_an_epic_labelled_next_loses_that_label_too_once_its_done(self):
+        """Or it would go to the front again the day someone puts it back on the loop."""
+        for labels in (("loop-ready",), ("loop-ready", "loop-next")):
+            with self.subTest(labels):
+                runner = loop.Loop(self.work, self.cfg)
+                with mock.patch.object(runner.tracker, "children", return_value=[dict(issue(13), state="closed")]), \
+                        mock.patch.object(runner.tracker, "mark", return_value=None) as mark:
+                    self.assertIsNone(runner.epic_step(github.as_item(issue(12, labels=labels))))
+                mark.assert_called_once_with(12, add=(), remove=list(labels))
+
     def test_an_epic_with_every_sub_issue_closed_loses_its_label_and_says_so(self):
         (self.state / "issues.json").write_text(json.dumps([issue(12, title="The epic")]))
         (self.state / "sub-12.json").write_text(json.dumps([self.sub(20, "closed"), self.sub(21, "closed")]))
