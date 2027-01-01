@@ -11,6 +11,19 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2027-01-01 · A first run in the container, step by step
+
+The README's *In a container* has the steps for a first run on Windows, sign-ins
+included. The container's start also says what it's doing. It checks that its network
+limits refuse `example.com`, and no longer prints that refusal as a `curl` error. With
+`LOOP_MODE=shell` it says the loop isn't running, and how to start it.
+
+Files: `README.md`, `.devcontainer/init-firewall.sh`, `.devcontainer/start.py`,
+`tests/test_container.py`.
+
+**Do:** nothing. To get the new messages, build the image again
+(`docker build -t my-factory .devcontainer`).
+
 ## 2026-12-31 · `add` installs an extension's latest release
 
 A plain `./factory add <name>` now reads the release file the extension's repo

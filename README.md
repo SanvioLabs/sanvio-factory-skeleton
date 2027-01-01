@@ -655,6 +655,32 @@ Both lines work as they are in PowerShell too, braces included.
 `LOOP_MODE` is `run` (until stopped), `once`, `issue:12`, or `shell`. Sign-ins
 come from the environment, never the image: `GH_TOKEN` for `gh` and git, and
 `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` for Claude Code.
+
+**Your first run on Windows.** Do [*Set up*](#set-up) first, so the folder is your own
+factory, with a GitHub repo you can push to. Keep it under your user folder, such
+as `C:\Users\<you>\my-factory`, and not in `C:\Windows\System32`, where a
+PowerShell opened as administrator starts. Label a small issue `loop-ready`, then
+in PowerShell, from that folder, with Docker Desktop running:
+
+```powershell
+docker build -t my-factory .devcontainer
+claude setup-token    # prints a token from your Claude plan, for the next line
+$env:CLAUDE_CODE_OAUTH_TOKEN = Read-Host "Claude token"
+$env:GH_TOKEN = gh auth token
+docker run --rm --cap-add=NET_ADMIN --cap-add=NET_RAW -v "${PWD}:/workspace" -e LOOP_MODE=once -e GH_TOKEN -e CLAUDE_CODE_OAUTH_TOKEN my-factory
+```
+
+Both tokens last as long as that PowerShell window does. With an API key, set
+`ANTHROPIC_API_KEY` instead of the Claude token and name it on the last line. The
+GitHub token reaches every repo you can, so once you run the loop regularly, use a
+fine-grained one for this repo alone.
+
+The container says it checked its network limits, works one issue, opens a pull
+request and exits. Before `2027.01`, that check also printed
+`curl: (7) Failed to connect to example.com`, which means the limits work. With
+`LOOP_MODE=shell` you get a prompt, `loop@...:/workspace$`, and no loop: `exit`
+leaves it.
+
 For Azure DevOps, put the `azure-devops` extension and its `loop.json` settings in
 your clone first ([*Trackers and code hosts*](#trackers-and-code-hosts)). The container then also
 allows Azure DevOps and Microsoft's sign-in, and signs `az` in as a service
