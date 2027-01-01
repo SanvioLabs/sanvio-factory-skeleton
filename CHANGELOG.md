@@ -13,13 +13,14 @@ what they get: **In short:**, on a line of its own above *Files*. The docs site'
 
 ## 2027-01-01 · A first run in the container, step by step
 
-The README's *In a container* has the steps for a first run on Windows, sign-ins
-included. The container's start also says what it's doing. It checks that its network
+[Your first run in a container](docs/first-run-in-a-container.md) has the steps on
+Windows, macOS or Linux, sign-ins included, and what each message means. The
+container's start also says what it's doing. It checks that its network
 limits refuse `example.com`, and no longer prints that refusal as a `curl` error. With
 `LOOP_MODE=shell` it says the loop isn't running, and how to start it.
 
-Files: `README.md`, `.devcontainer/init-firewall.sh`, `.devcontainer/start.py`,
-`tests/test_container.py`.
+Files: `docs/first-run-in-a-container.md`, `docs/README.md`, `README.md`, `INSTALL.md`,
+`.devcontainer/init-firewall.sh`, `.devcontainer/start.py`, `tests/test_container.py`.
 
 **Do:** nothing. To get the new messages, build the image again
 (`docker build -t my-factory .devcontainer`).
