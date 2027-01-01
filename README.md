@@ -809,11 +809,13 @@ a few tickets, and scans again before a fix's pull request opens.
 [Open Factory Spec](https://github.com/warpdotdev/open-factory-spec)'s format, or brings one in.
 `review-replies` answers review comments on the
 loop's pull requests. `pqc` finds cryptography a quantum computer would break.
-`tickets` has your agent split a spec into tickets the loop can work in order.
+`tickets` has your agent turn a rough idea into a ticket, or split a spec into
+tickets the loop can work in order.
 `usage` adds up what your agents used and about what it cost.
 `voice` lets you ask the factory what it's doing, out loud.
 `monitor` opens a page that shows what the loop is doing and what waits for you.
 It can start or stop the loop when you say yes.
+`kanban` labels each GitHub ticket with where the loop has it, for a board.
 [`extensions/known.json`](extensions/known.json) lists the extensions `add`
 finds by name. For any other, name its repo and folder: `add <name> --from
 https://... --path <folder>`. [SPEC-003](docs/specs/003-extensions/SPEC.md)

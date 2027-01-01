@@ -57,6 +57,14 @@
     "ref": "main",
     "repo": "https://github.com/SanvioLabs/sanvio-factory-extensions"
   },
+  "kanban": {
+    "commands": [
+      "kanban"
+    ],
+    "path": "extensions/kanban",
+    "ref": "main",
+    "repo": "https://github.com/SanvioLabs/sanvio-factory-extensions"
+  },
   "monitor": {
     "commands": [
       "monitor"
