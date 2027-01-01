@@ -780,6 +780,13 @@ since is yours: `update` and `remove` leave it and say so, and `remove
 didn't place, and it's refused while another extension needs this one. The
 loop never reads `factory.json` and works the same with no extensions on.
 
+A plain `./factory add <name>` downloads the small release file GitHub keeps
+for the extension's latest release, installs the commit it names, and uses the
+branch as before when there's none; `--from`, `--ref`, `--dry-run`, `update`
+and `remove` never ask for it. GitHub counts those downloads in public, and
+nothing is sent to Sanvio Labs: the request carries no token, name or detail
+of your factory.
+
 When something an extension or its pack brings has `hooks` of its own, the pull
 request lists each one, since a hook is a command that runs as you.
 

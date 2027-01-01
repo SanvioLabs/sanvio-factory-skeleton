@@ -17,6 +17,7 @@ Standard library only, Python 3.9+.
 """
 import argparse
 import hashlib
+import http.client
 import json
 import os
 import posixpath
@@ -29,7 +30,8 @@ from collections import namedtuple
 from datetime import date
 from graphlib import CycleError, TopologicalSorter
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
+import urllib.request
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -55,6 +57,9 @@ HOST = re.compile(r"^https://[A-Za-z0-9.-]+(:[0-9]+)?/[^\s@?#]+$")
 GH = ["gh"]
 ALLOW_FILE = False  # a test sets it, to use local repos through file:// URLs; everyone else gets https only
 MAX_BYTES = 1 << 20  # SEC-003: a source file over 1 MB is refused
+RELEASE_MAX = 10 * 1024  # an extension's release file is a few lines; anything over 10 KB is refused
+RELEASE_TIMEOUT = 10  # seconds, after which add uses the branch as it did before release files
+USER_AGENT = "sanvio-factory"  # all the release request says about who asks: no token, name or factory detail
 Plan = namedtuple("Plan", "writes deletes rows_add rows_remove manifest kept left setup")
 
 
@@ -539,6 +544,71 @@ def default_branch(repo, allow_file=None):
     return found.group(1)
 
 
+def on_github(url):
+    """True when url is https on github.com or a *.githubusercontent.com host, with no user, password or port."""
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return False
+    host = (parts.hostname or "").lower()
+    return (parts.scheme == "https" and "@" not in parts.netloc and port in (None, 443)
+            and (host == "github.com" or host.endswith(".githubusercontent.com")))
+
+
+class GitHubOnly(urllib.request.HTTPRedirectHandler):
+    """Follows a redirect only to https on GitHub's own hosts, where a release download goes. Any other is refused."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not on_github(newurl):
+            raise Refused("the release file redirected to {}, which isn't GitHub, so it wasn't read".format(
+                re.sub(r"//[^/@]*@", "//<credentials>@", newurl)[:200]))
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def release_opener():
+    """What reads a release file: the standard opener with redirects kept to GitHub. A test swaps it."""
+    return urllib.request.build_opener(GitHubOnly())
+
+
+def released_commit(name, known, out, allow_file=None):
+    """The commit the latest release of name's repo names in <name>.json, or None when there's no such file or it
+    can't be reached in time, after one line saying the branch is used as before. The request carries nothing but a
+    generic User-Agent. Refused when the file is over 10 KB, isn't JSON, names another extension's name, repo or
+    folder, or a commit that isn't a full one; only that commit is used, and nothing in the file is run."""
+    check_source({"repo": known.get("repo"), "commit": "0" * 40, "path": known.get("path", "")}, allow_file=allow_file)
+    fallback = "no release file for {}; using {} as before".format(name, known.get("ref") or "its default branch")
+    repo = known["repo"].rstrip("/")
+    repo = repo[:-4] if repo.endswith(".git") else repo
+    url = "{}/releases/latest/download/{}.json".format(repo, name)
+    if not on_github(url):  # only GitHub publishes release files
+        out(fallback)
+        return None
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    try:
+        with release_opener().open(request, timeout=RELEASE_TIMEOUT) as response:
+            data = response.read(RELEASE_MAX + 1)
+    except (OSError, http.client.HTTPException):  # a 404 or other HTTP error, no network, the timeout, a cut-off reply
+        out(fallback)
+        return None
+    if len(data) > RELEASE_MAX:
+        raise Refused("the release file for {} is over 10 KB, so it was refused".format(name))
+    try:
+        found = json.loads(data.decode("utf-8"))
+    except ValueError:
+        raise Refused("the release file for {} isn't JSON".format(name))
+    if not isinstance(found, dict):
+        raise Refused("the release file for {} isn't a JSON object".format(name))
+    for key, want in (("name", name), ("repo", known["repo"]), ("path", known.get("path", ""))):
+        if found.get(key) != want:
+            raise Refused("the release file for {} names the {} {!r}, not {!r}".format(name, key, found.get(key), want))
+    commit = found.get("commit")
+    if not isinstance(commit, str) or not COMMIT.fullmatch(commit):
+        raise Refused("the release file for {} names the commit {!r}, which isn't a full 40-character one".format(
+            name, commit))
+    return commit
+
+
 class Source:
     """A source repo's files at one commit, fetched into a bare repo with no working tree, so no checkout
     happens and no hook, filter or driver, the source's or the person's own, ever runs (SEC-002). Files are read
@@ -921,7 +991,10 @@ def add(root, name, repo=None, path=None, ref=None, pack=None, dry_run=False, al
     source = {"repo": repo, "path": path or "", "ref": ref or ""} if repo else known_source(name, root)
     if ref:
         source["ref"] = ref
-    source["commit"] = resolve(source["repo"], source.get("ref"), allow_file)
+    # A plain add takes the commit the extension's latest release names. --from, --ref and --dry-run never ask for
+    # the file, and neither do update and remove. land() sees dry_run only later, so it's checked here.
+    released = None if repo or ref or dry_run else released_commit(name, source, out, allow_file)
+    source["commit"] = released or resolve(source["repo"], source.get("ref"), allow_file)
     check_source(source, allow_file=allow_file)
     with tempfile.TemporaryDirectory(prefix="sanvio-source-") as tmp:
         fetched = Source(source, tmp, allow_file=allow_file)
