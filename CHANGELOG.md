@@ -11,6 +11,28 @@ The few changes people would take a release for also say, in one plain sentence,
 what they get: **In short:**, on a line of its own above *Files*. The docs site's
 *Coming next* page puts those first.
 
+## 2026-12-31 · `add` installs an extension's latest release
+
+A plain `./factory add <name>` now reads the release file the extension's repo
+publishes with its latest GitHub release, `<name>.json`, and installs the commit
+it names. When there's no release file, or it can't be reached within 10
+seconds, `add` says so in one line and uses the branch in
+`extensions/known.json`, as before. A file over 10 KB, one that names another
+extension's name, repo or folder, a commit that isn't a full one, or a redirect
+anywhere but GitHub is refused, and nothing is changed. Only the commit is
+used; nothing in the file is run. The request sends a generic `User-Agent` and
+nothing else. GitHub counts release downloads in public; nothing is sent to
+Sanvio Labs. `--from`, `--ref`, `--dry-run`, `update` and `remove` never read
+the file.
+
+Once an extension publishes releases, a plain `add` installs the released
+commit, which can be older than its `main`.
+
+Files: `scripts/extensions.py`, `tests/test_extensions.py`, `README.md`.
+
+**Do:** nothing. To get the newest `main` instead, use
+`./factory add <name> --ref main`.
+
 ## 2026-12-31 · `loop-next` puts a ready issue at the front of the line
 
 Add `loop-next` to an issue that's labelled `loop-ready`, and the loop takes it

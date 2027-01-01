@@ -5,6 +5,7 @@ These are its plans, worked out from the manifest, the source's files and the fa
 refusal and every adapted-file decision is checked here without git.
 """
 import contextlib
+import email.message
 import io
 import json
 import os
@@ -13,6 +14,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
+import urllib.request
+import urllib.response
 from pathlib import Path
 from unittest import mock
 
@@ -997,6 +1001,155 @@ class Land(Repos):
         self.add()
         with self.assertRaises(ext.Refused):
             self.add()
+
+
+class Served(urllib.request.HTTPSHandler):
+    """Stands in for https: answers each URL from served, {url: (status, headers, body) or an exception}, and
+    records every request, so no test reaches the internet."""
+
+    def __init__(self, served, seen):
+        super().__init__()
+        self.served, self.seen = served, seen
+
+    def https_open(self, req):
+        self.seen.append(req)
+        answer = self.served.get(req.full_url, (404, {}, b"Not Found"))
+        if isinstance(answer, BaseException):
+            raise answer
+        status, headers, body = answer
+        message = email.message.Message()
+        for key, value in headers.items():
+            message[key] = value
+        response = urllib.response.addinfourl(io.BytesIO(body), message, req.full_url, status)
+        response.msg = "stand-in"
+        return response
+
+
+class Release(Repos):
+    """A plain add takes the commit the extension's latest release names (issue #218). known.json names a GitHub
+    repo; git's insteadOf sends it to the local source, and Served answers for GitHub."""
+    REPO = "https://github.com/example/notes"
+    URL = REPO + "/releases/latest/download/notes.json"
+
+    def setUp(self):
+        super().setUp()
+        known = self.work / "extensions" / "known.json"
+        known.parent.mkdir(exist_ok=True)
+        known.write_text(json.dumps({"notes": {"repo": self.REPO, "path": "extensions/notes", "ref": "main"}}),
+                         encoding="utf-8")
+        self.released = run_git(self.source, "rev-parse", "HEAD").strip()
+        (self.source / "scripts/notes.py").write_bytes(b"# newer than the release\n")
+        commit_all(self.source, "after the release")
+        self.head = run_git(self.source, "rev-parse", "HEAD").strip()
+        self.served, self.seen = {}, []
+        patches = (mock.patch.dict(os.environ, {"GIT_CONFIG_COUNT": "1",
+                                                "GIT_CONFIG_KEY_0": "url.{}.insteadOf".format(self.source.as_uri()),
+                                                "GIT_CONFIG_VALUE_0": self.REPO}),
+                   mock.patch.object(ext, "release_opener", lambda: urllib.request.build_opener(
+                       urllib.request.ProxyHandler({}), ext.GitHubOnly(), Served(self.served, self.seen))))
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def release(self, **changes):
+        found = {"name": "notes", "repo": self.REPO, "path": "extensions/notes", "commit": self.released}
+        found.update(changes)
+        return (200, {"Content-Type": "application/json"}, json.dumps(found).encode())
+
+    def plain_add(self, **kw):
+        return ext.add(self.work, "notes", allow_file=True, out=self.said.append, **kw)
+
+    def pinned(self, plan):
+        return plan.manifest["extensions"]["notes"]["source"]["commit"]
+
+    def assert_nothing_changed(self, attempt):
+        refs = run_git(self.work, "ls-remote", "origin")
+        with self.assertRaises(ext.Refused) as caught:
+            attempt()
+        self.assertEqual(run_git(self.work, "ls-remote", "origin"), refs)
+        self.assertFalse(self.calls.exists(), "gh was called")
+        return str(caught.exception)
+
+    def test_a_good_release_file_installs_its_commit_and_sends_nothing_but_a_generic_agent(self):
+        self.served[self.URL] = self.release()
+        plan = self.plain_add()
+        self.assertEqual(self.pinned(plan), self.released)
+        self.assertNotEqual(self.released, self.head)
+        self.assertEqual([req.full_url for req in self.seen], [self.URL])
+        sent = {k.lower(): v for k, v in self.seen[0].header_items() if k.lower() != "host"}
+        self.assertEqual(sent, {"user-agent": "sanvio-factory"})
+        self.assertNotIn("no release file", "\n".join(self.said))
+
+    def test_a_redirect_to_githubs_download_host_is_followed(self):
+        there = "https://objects.githubusercontent.com/release/notes.json"
+        self.served[self.URL] = (302, {"Location": there}, b"")
+        self.served[there] = self.release()
+        self.assertEqual(self.pinned(self.plain_add()), self.released)
+        self.assertEqual([req.full_url for req in self.seen], [self.URL, there])
+
+    def test_no_release_file_or_a_timeout_uses_the_branch_as_before_and_says_so_once(self):
+        for answer in (None, socket.timeout("timed out"), urllib.error.URLError("no network")):
+            with self.subTest(answer=answer):
+                self.served.clear()
+                if answer is not None:
+                    self.served[self.URL] = answer
+                del self.said[:]
+                plan = self.plain_add()
+                self.assertEqual(self.pinned(plan), self.head)
+                self.assertEqual([line for line in self.said if "release" in line],
+                                 ["no release file for notes; using main as before"])
+                run_git(self.work, "push", "-q", "origin", "--delete", "extension/add-notes")
+
+    def test_a_release_file_over_10_kb_is_refused_with_nothing_changed(self):
+        status, headers, body = self.release()
+        self.served[self.URL] = (status, headers, body[:-1] + b', "pad": "' + b"x" * ext.RELEASE_MAX + b'"}')
+        self.assertIn("over 10 KB", self.assert_nothing_changed(self.plain_add))
+
+    def test_a_release_file_for_another_extension_is_refused_naming_the_field(self):
+        for key, value in (("name", "lists"), ("repo", "https://github.com/example/other"), ("path", "extensions/lists")):
+            with self.subTest(key=key):
+                self.served[self.URL] = self.release(**{key: value})
+                self.assertIn("names the {} {!r}".format(key, value), self.assert_nothing_changed(self.plain_add))
+
+    def test_a_release_file_with_a_bad_commit_or_no_json_is_refused(self):
+        for answer in (self.release(commit="main"), self.release(commit=self.released[:12]),
+                       self.release(commit=self.released + "\n"), self.release(commit=None),
+                       (200, {}, b"<html>not json</html>"), (200, {}, b"[]")):
+            with self.subTest(answer=answer[2][:40]):
+                self.served[self.URL] = answer
+                self.assert_nothing_changed(self.plain_add)
+
+    def test_a_redirect_off_github_is_refused(self):
+        for there in ("https://example.com/notes.json", "http://objects.githubusercontent.com/notes.json",
+                      "https://github.com.example.net/notes.json", "https://me@github.com/notes.json"):
+            with self.subTest(there=there):
+                self.served[self.URL] = (302, {"Location": there}, b"")
+                self.served[there] = self.release()
+                del self.seen[:]
+                self.assertIn("isn't GitHub", self.assert_nothing_changed(self.plain_add))
+                self.assertEqual([req.full_url for req in self.seen], [self.URL])
+
+    def test_from_ref_dry_run_and_update_never_read_the_file(self):
+        self.served[self.URL] = self.release()
+        ext.add(self.work, "notes", ref="main", allow_file=True, out=self.said.append, dry_run=True)
+        plan = self.plain_add(dry_run=True)
+        self.assertEqual(self.pinned(plan), self.head)
+        plan = ext.add(self.work, "notes", ref="main", allow_file=True, out=self.said.append)
+        self.assertEqual(self.pinned(plan), self.head)
+        run_git(self.work, "push", "-q", "origin", "--delete", "extension/add-notes")
+        self.add()  # --from
+        self.merge("extension/add-notes")
+        ext.update(self.work, "notes", allow_file=True, out=self.said.append)
+        self.assertEqual(self.seen, [])
+        self.assertNotIn("no release file", "\n".join(self.said))
+
+    def test_a_repo_not_on_github_has_no_release_file_to_read(self):
+        known = self.work / "extensions" / "known.json"
+        known.write_text(json.dumps({"notes": {"repo": self.source.as_uri(), "path": "extensions/notes",
+                                               "ref": "main"}}), encoding="utf-8")
+        self.assertEqual(self.pinned(self.plain_add()), self.head)
+        self.assertEqual(self.seen, [])
+        self.assertIn("no release file for notes; using main as before", self.said)
 
 
 class RoundTrip(Repos):
