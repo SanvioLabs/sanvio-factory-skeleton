@@ -150,7 +150,8 @@ def check_sign_in(cfg, run=None):
 
 
 def check_labels(cfg, run=None):
-    """Whether the two markers the loop reads and writes exist, on a tracker where each has to be made first."""
+    """Whether the two markers the loop reads and writes exist, on a tracker where each has to be made first. A
+    missing next label is only noted: it's needed just to put an issue first."""
     names = [cfg.get(key) or loop.DEFAULTS[key] for key in ("ready_label", "blocked_label")]
     try:
         tracker = adapters.load("tracker", cfg.get("tracker", "github"), run or gh_api, cfg)
@@ -168,7 +169,9 @@ def check_labels(cfg, run=None):
     have = {name.lower() for name in found}
     missing = [name for name in names if name.lower() not in have]
     if not missing:
-        return ("PASS", "labels: {} exist".format(" and ".join(names)), None)
+        jump = cfg.get("next_label") or loop.DEFAULTS["next_label"]
+        note = "" if jump.lower() in have else "; {} doesn't, and is only needed to put an issue first".format(jump)
+        return ("PASS", "labels: {} exist{}".format(" and ".join(names), note), None)
     if names[0] in missing:
         return ("FAIL", "labels: {} missing, so no issue can be put on the loop".format(
             missing[0] + " is" if len(missing) == 1 else " and ".join(missing) + " are"), fix(missing))
