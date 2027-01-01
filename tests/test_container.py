@@ -57,6 +57,13 @@ class Modes(unittest.TestCase):
         code, calls = self.run_main({"LOOP_MODE": "deploy"})
         self.assertEqual((code, calls), (2, []))
 
+    def test_a_shell_says_the_loop_isnt_running_and_how_to_start_it(self):
+        for mode, said in (("shell", True), ("once", False)):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.run_main({"LOOP_MODE": mode})
+            self.assertEqual("the loop isn't running" in err.getvalue(), said, mode)
+            self.assertEqual("scripts/loop.py run --once" in err.getvalue(), said, mode)
 
     def test_the_loop_can_commit_with_no_git_identity_of_its_own(self):
         """A fresh container has none, and git refuses to commit without one. The clone's own is kept."""
@@ -199,7 +206,7 @@ class Image(unittest.TestCase):
         for host in ("github.com", "api.github.com", "codeload.github.com", "objects.githubusercontent.com"):
             self.assertRegex(text, r"GITHUB_HOSTS=\"[^\"]*\b{}\b".format(host.replace(".", r"\.")))
         for probe in ("https://api.github.com/zen", "https://example.com"):  # any answer counts, a 403 too
-            self.assertRegex(text, r"curl -sS [^\n]*" + re.escape(probe))
+            self.assertRegex(text, r"curl -sS? --max-time \d+ -o /dev/null " + re.escape(probe))
 
     def test_a_host_allowed_by_name_keeps_the_address_that_was_allowed(self):
         """GitHub's list was refused and the next look-up gave another address, so the loop didn't start on a CI

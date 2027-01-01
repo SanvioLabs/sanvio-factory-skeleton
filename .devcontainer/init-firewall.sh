@@ -111,8 +111,10 @@ if ! curl -sS --max-time 10 -o /dev/null https://api.github.com/zen; then
   echo "init-firewall: GitHub isn't reachable through the allowlist" >&2
   exit 1
 fi
-if curl -sS --max-time 5 -o /dev/null https://example.com; then
+# Its error isn't shown: failing is the pass, and "Failed to connect" read as the container being broken.
+if curl -s --max-time 5 -o /dev/null https://example.com; then
   echo "init-firewall: example.com is reachable, so the allowlist isn't working" >&2
   exit 1
 fi
+echo "init-firewall: checked: GitHub answers, and a host off the list is refused"
 echo "init-firewall: outbound traffic limited to GitHub, the agent's API${AZURE_RANGES:+, Azure DevOps} and $(echo $EXTRA | wc -w | tr -d ' ') host(s) from egress_allow"

@@ -655,6 +655,10 @@ Both lines work as they are in PowerShell too, braces included.
 `LOOP_MODE` is `run` (until stopped), `once`, `issue:12`, or `shell`. Sign-ins
 come from the environment, never the image: `GH_TOKEN` for `gh` and git, and
 `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` for Claude Code.
+
+First time? [Your first run in a container](docs/first-run-in-a-container.md) goes step by
+step, on Windows, macOS or Linux, with the sign-ins and what each message means.
+
 For Azure DevOps, put the `azure-devops` extension and its `loop.json` settings in
 your clone first ([*Trackers and code hosts*](#trackers-and-code-hosts)). The container then also
 allows Azure DevOps and Microsoft's sign-in, and signs `az` in as a service

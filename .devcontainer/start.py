@@ -90,6 +90,9 @@ def main(env=os.environ, run=subprocess.run, last=None):
         if why:
             print("start-loop: {}, so the loop won't start".format(why), file=sys.stderr)
             return 1
+    if mode == "shell":
+        print("start-loop: this is a shell in the container, and the loop isn't running. Work one issue with "
+              "`python3 scripts/loop.py run --once`, or leave with `exit`.", file=sys.stderr)
     return last(command) if last else run(command, cwd=WORKSPACE).returncode
 
 

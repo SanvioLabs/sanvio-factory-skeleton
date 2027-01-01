@@ -244,7 +244,8 @@ just wrote, as the user who started it, with that user's sign-ins and files.
   machine is the simplest.
 - **For anything longer,** use a container, a virtual machine or a user of its
   own, with a token that reaches only these two repos. The README's
-  [*The loop*](README.md#the-loop) has the commands under **In a container**. The
+  [*The loop*](README.md#the-loop) has the commands under **In a container**, and
+  [Your first run in a container](docs/first-run-in-a-container.md) has the steps. The
   image holds Python, Node, git, the GitHub CLI and Claude Code. If their tests
   need more, add it to [`.devcontainer/Dockerfile`](.devcontainer/Dockerfile) first. To work a project in it, start
   it with `-it` and `LOOP_MODE=shell`, then run step 8's commands inside.
